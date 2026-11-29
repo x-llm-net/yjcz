@@ -399,6 +399,7 @@ export function DomesticWorkspaceUsage(props: {
                   <label>
                     {t('Per page')}
                     <NativeSelect
+                      className='min-w-14'
                       value={pageSize}
                       onChange={(e) => {
                         setPageSize(Number(e.target.value))
@@ -423,10 +424,10 @@ export function DomesticWorkspaceUsage(props: {
                     >
                       <ChevronLeft size={16} />
                     </Button>
-                    <b>
+                    <span className='min-w-12 rounded border bg-white px-2 py-1 text-center font-medium whitespace-nowrap tabular-nums'>
                       {result.page} /{' '}
                       {Math.max(1, Math.ceil(result.total / result.page_size))}
-                    </b>
+                    </span>
                     <Button
                       variant='ghost'
                       size='icon'
