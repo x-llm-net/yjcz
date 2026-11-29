@@ -910,6 +910,7 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 				viewValue, valueErr := taskPluginProtocolJSONValue(view)
 				if valueErr == nil {
 					if body, callErr := pinned.Plugin.Engine.CallPath(c.Request.Context(), "native", []string{pinned.Route.Render}, requestContext.JSValue(), viewValue); callErr == nil {
+						projectDomesticArkImageModel(c, pinned, outcome, body)
 						if replyErr := middleware.WriteNativeReply(c, http.StatusOK, body); replyErr == nil {
 							diagnostics.present(outcome.Task, "native_presenter")
 							return
@@ -946,6 +947,24 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 		"model":      outcome.RelayInfo.OriginModelName,
 		"created_at": createdAt,
 	})
+}
+
+func projectDomesticArkImageModel(c *gin.Context, pinned pluginruntime.PinnedRoute, outcome *taskSubmissionOutcome, body any) {
+	if !common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) ||
+		pinned.Plugin.Meta.Key != "doubao" || pinned.Route.Method != http.MethodPost ||
+		(pinned.Route.Path != "/api/v3/images/generations" && pinned.Route.Path != "/doubao/api/v3/images/generations") ||
+		outcome.Result.Immediate == nil || outcome.Result.Immediate.Status != model.TaskStatusSuccess {
+		return
+	}
+	info := outcome.RelayInfo
+	if info.ChannelMeta == nil || !info.IsModelMapped || info.OriginModelName == "" {
+		return
+	}
+	if response, ok := body.(map[string]any); ok {
+		if _, ok := response["model"].(string); ok {
+			response["model"] = info.OriginModelName
+		}
+	}
 }
 
 func respondTaskSubmissionError(c *gin.Context, taskErr *taskdto.TaskError) {

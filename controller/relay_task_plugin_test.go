@@ -91,6 +91,58 @@ export function buildSubmitRequest(){return {}} export function parseSubmitRespo
 	assert.JSONEq(t, `{"seconds":5}`, recorder.Header().Get("X-New-Api-Other-Ratios"))
 }
 
+func TestPresentTaskSubmissionProjectsDomesticArkImageModel(t *testing.T) {
+	const publicModel = "doubao-seedream-5-0-pro-260628"
+	const upstreamModel = "ep-20261129000000-local"
+	const vendorResult = `{"model":"ep-20261129000000-local","created":123,"usage":{"generated_images":1},"data":[{"url":"https://cdn.example/ep-20261129000000-local.png","size":"2048x2048"}]}`
+	const nativePath = "/api/v3/images/generations"
+
+	generation := pluginruntime.DefaultRegistry.Generation()
+	require.NotNil(t, generation)
+	for _, tc := range []struct {
+		name       string
+		path       string
+		projectKey bool
+		mapped     bool
+		wantModel  string
+	}{
+		{name: "mapped project key", path: nativePath, projectKey: true, mapped: true, wantModel: publicModel},
+		{name: "plugin prefixed route", path: "/doubao" + nativePath, projectKey: true, mapped: true, wantModel: publicModel},
+		{name: "operator key", path: nativePath, mapped: true, wantModel: upstreamModel},
+		{name: "unmapped project key", path: nativePath, projectKey: true, wantModel: upstreamModel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			binding, found := generation.LookupDeclaredRoute(http.MethodPost, tc.path)
+			require.True(t, found)
+			require.Equal(t, "doubao", binding.Plugin.Meta.Key)
+
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, tc.path, nil)
+			c.Set(pluginruntime.ContextKeyPinnedRoute, pluginruntime.PinnedRoute{Generation: generation, Plugin: binding.Plugin, Route: binding.Route})
+			c.Set(pluginruntime.ContextKeyRouteRequest, pluginruntime.RouteRequestContext{Path: tc.path, Method: http.MethodPost})
+			if tc.projectKey {
+				common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+			}
+			task := &model.Task{TaskID: "task_image", Status: model.TaskStatusSuccess, Data: []byte(vendorResult)}
+			outcome := &taskSubmissionOutcome{
+				Task:   task,
+				Result: &relay.TaskSubmitResult{Immediate: &relaycommon.TaskInfo{Status: model.TaskStatusSuccess}},
+				RelayInfo: &relaycommon.RelayInfo{
+					OriginModelName: publicModel,
+					ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: tc.mapped, UpstreamModelName: upstreamModel},
+				},
+			}
+
+			presentTaskSubmission(c, outcome)
+
+			require.Equal(t, http.StatusOK, recorder.Code)
+			assert.JSONEq(t, strings.Replace(vendorResult, `"model":"`+upstreamModel+`"`, `"model":"`+tc.wantModel+`"`, 1), recorder.Body.String())
+			assert.JSONEq(t, vendorResult, string(task.Data))
+		})
+	}
+}
+
 // The submit presenter may answer with the vendor's status; a native route that
 // already relayed the vendor's event stream gets nothing more.
 func TestPresentTaskSubmissionHonorsReplyWrapperAndRelayedStreams(t *testing.T) {
