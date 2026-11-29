@@ -612,6 +612,63 @@ func TestOaiResponsesStreamHandlerKeepsNonSGLangCreatedAt(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `1786588600.0`)
 }
 
+func TestResponsesHTTPModelProjectionKeepsUsageAndProviderObservation(t *testing.T) {
+	const publicModel = "deepseek-chat"
+	const returnedModel = "deepseek-v4-20261101"
+	const body = `{"id":"resp_alias","object":"response","model":"` + returnedModel + `","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":3,"total_tokens":10},"vendor":{"model":"literal","amount":9007199254740993}}`
+	const delta = `{"type":"response.output_text.delta","delta":"hello","sequence_number":1}`
+	const stream = "data: {\"type\":\"response.created\",\"response\":" + body + "}\n\n" +
+		"data: " + delta + "\n\ndata: {\"type\":\"response.completed\",\"response\":" + body + "}\n\n"
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	for _, tc := range []struct {
+		name       string
+		projectKey bool
+		mapped     bool
+		stream     bool
+		wantModel  string
+	}{
+		{name: "mapped JSON", projectKey: true, mapped: true, wantModel: publicModel},
+		{name: "mapped SSE", projectKey: true, mapped: true, stream: true, wantModel: publicModel},
+		{name: "operator JSON", mapped: true, wantModel: returnedModel},
+		{name: "unmapped SSE", projectKey: true, stream: true, wantModel: returnedModel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, tc.projectKey)
+			info := &relaycommon.RelayInfo{
+				OriginModelName: publicModel, RelayMode: relayconstant.RelayModeResponses,
+				RelayFormat: types.RelayFormatOpenAIResponses, DisablePing: true, IsStream: tc.stream,
+				ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "deepseek-v4", IsModelMapped: tc.mapped},
+			}
+			upstream := body
+			handler := OaiResponsesHandler
+			modelCount := 1
+			if tc.stream {
+				upstream = stream
+				handler = OaiResponsesStreamHandler
+				modelCount = 2
+			}
+			usage, err := handler(c, info, &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(upstream))})
+			require.Nil(t, err)
+			assert.Equal(t, 10, usage.TotalTokens)
+			require.NotNil(t, info.ResponseModel)
+			assert.Equal(t, returnedModel, info.ResponseModel.ReturnedModel)
+			assert.Contains(t, w.Body.String(), `"id":"resp_alias"`)
+			assert.Contains(t, w.Body.String(), `"vendor":{"model":"literal","amount":9007199254740993}`)
+			assert.Equal(t, tc.stream, strings.Contains(w.Body.String(), delta))
+			assert.Equal(t, modelCount, strings.Count(w.Body.String(), `"model":"`+tc.wantModel+`"`))
+			if tc.wantModel != returnedModel {
+				assert.NotContains(t, w.Body.String(), returnedModel)
+			}
+		})
+	}
+}
+
 // A converted hosted web search reaches Azure and Xinference Chat Completions
 // as web_search_options, like OpenAI; the upstream decides whether it applies.
 // Azure Responses bills web search by tool_usage.web_search.num_requests (Bing
