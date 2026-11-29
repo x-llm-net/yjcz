@@ -314,7 +314,7 @@ export function MediaPlayground(props: {
     failed: t('Failed'),
   }
   return (
-    <section className='domestic-play-chat'>
+    <section className='domestic-play-chat' data-media={props.kind}>
       <Collapsible>
         <header className='domestic-play-chat-head'>
           <strong>{props.model.name}</strong>

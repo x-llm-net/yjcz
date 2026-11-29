@@ -87,10 +87,16 @@ For commercial licensing, please contact support@quantumnous.com
   width: 100%;
 }
 .domestic-play-chat {
+  --domestic-play-height: clamp(490px, calc(100svh - 183px), 790px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: clamp(490px, calc(100svh - 183px), 790px);
+  height: var(--domestic-play-height);
   min-width: 0;
+}
+.domestic-play-chat[data-media='video'] {
+  grid-template-rows: auto 1fr auto;
+  height: auto;
+  min-height: var(--domestic-play-height);
 }
 .domestic-play-chat-head {
   border-bottom: 1px solid #ecebf2;
@@ -111,6 +117,9 @@ For commercial licensing, please contact support@quantumnous.com
   flex-direction: column;
   gap: 20px;
   font-size: 14px;
+}
+.domestic-play-chat[data-media='video'] .domestic-play-log {
+  overflow-y: visible;
 }
 .domestic-play-empty {
   display: grid;
@@ -210,7 +219,7 @@ For commercial licensing, please contact support@quantumnous.com
     margin: 0;
   }
   .domestic-play-chat {
-    height: clamp(440px, 65svh, 720px);
+    --domestic-play-height: clamp(440px, 65svh, 720px);
   }
   .domestic-play-log {
     padding: 16px;
