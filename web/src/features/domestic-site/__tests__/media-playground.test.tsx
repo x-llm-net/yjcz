@@ -104,7 +104,7 @@ test('resuming an interrupted H3 task downloads the original video without submi
     .fn()
     .mockResolvedValueOnce(
       Response.json(
-        { id: 'video-original', status: 'queued' },
+        { id: 'task_original+Case', status: 'queued' },
         { headers: { 'X-Oneapi-Request-Id': 'video-request' } }
       )
     )
@@ -112,7 +112,7 @@ test('resuming an interrupted H3 task downloads the original video without submi
       new Response('temporarily unavailable', { status: 503 })
     )
     .mockResolvedValueOnce(
-      Response.json({ id: 'video-original', status: 'completed' })
+      Response.json({ id: 'task_original+Case', status: 'completed' })
     )
     .mockResolvedValueOnce(
       new Response('mp4', { headers: { 'Content-Type': 'video/mp4' } })
@@ -146,10 +146,11 @@ test('resuming an interrupted H3 task downloads the original video without submi
   })
   fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
   await screen.findByRole('button', { name: 'Resume video lookup' })
-  expect(screen.getByText('video-original')).toBeVisible()
-  expect(
-    screen.queryByRole('link', { name: 'View usage' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByText('task_original+Case')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute(
+    'href',
+    '/portal/account/usage?task_id=task_original%2BCase'
+  )
   rerender(
     <MediaPlayground
       kind='video'
@@ -169,9 +170,9 @@ test('resuming an interrupted H3 task downloads the original video without submi
   )
   expect(fetcher.mock.calls.map(([url, { method }]) => [method, url])).toEqual([
     ['POST', '/v1/videos'],
-    ['GET', '/v1/videos/video-original'],
-    ['GET', '/v1/videos/video-original'],
-    ['GET', '/v1/videos/video-original/content'],
+    ['GET', '/v1/videos/task_original%2BCase'],
+    ['GET', '/v1/videos/task_original%2BCase'],
+    ['GET', '/v1/videos/task_original%2BCase/content'],
   ])
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
     size: '2K',

@@ -44,6 +44,7 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 		TokenID   *int   `form:"token_id" binding:"omitempty,gt=0"`
 		Model     string `form:"model_name"`
 		RequestID string `form:"request_id"`
+		TaskID    string `form:"task_id"`
 	}
 	if err := c.ShouldBindQuery(&input); err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
@@ -75,7 +76,7 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 		return
 	}
 	writer := csv.NewWriter(file)
-	if err := writer.Write([]string{"time_beijing", "request_id", "project_id", "project", "key_id", "key_name", "model", "event", "quota", "input_tokens", "output_tokens", "discount_basis_points", "display_amount_at_export", "display_unit_at_export"}); err != nil {
+	if err := writer.Write([]string{"time_beijing", "request_id", "project_id", "project", "key_id", "key_name", "model", "event", "quota", "input_tokens", "output_tokens", "discount_basis_points", "display_amount_at_export", "display_unit_at_export", "task_id"}); err != nil {
 		domesticUsageExportError(c, err)
 		return
 	}
@@ -84,7 +85,7 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 	ctx := c.Request.Context()
 	query := model.DomesticUsageQuery{
 		AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End,
-		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID,
+		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID, TaskID: input.TaskID,
 	}
 	err = model.StreamDomesticScopedUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), userID, projectID, query, func(row model.DomesticUsageItem) error {
 		discount := ""
@@ -96,7 +97,7 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 			domesticCSVText(row.RequestID), strconv.Itoa(row.ProjectID), domesticCSVText(row.ProjectName),
 			strconv.Itoa(row.KeyID), domesticCSVText(row.KeyName), domesticCSVText(row.ModelName),
 			row.EventType, strconv.Itoa(row.Quota), strconv.Itoa(row.InputTokens), strconv.Itoa(row.OutputTokens), discount,
-			display.amount(row.Quota), domesticCSVText(display.unit),
+			display.amount(row.Quota), domesticCSVText(display.unit), domesticCSVText(row.TaskID),
 		})
 	})
 	if err != nil {

@@ -20,10 +20,25 @@ import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 
+export function PlaygroundUsageLink(props: {
+  param: 'request_id' | 'task_id'
+  id: string
+}) {
+  const { t } = useTranslation()
+  const query = new URLSearchParams({ [props.param]: props.id })
+
+  return (
+    <a
+      className='rounded-sm text-[#6439c7] underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-[#6439c7]'
+      href={`/portal/account/usage?${query}`}
+    >
+      {t('View usage')}
+    </a>
+  )
+}
+
 export function PlaygroundRequestDetails(props: { requestId: string }) {
   const { t } = useTranslation()
-  const query = new URLSearchParams({ request_id: props.requestId })
-
   return (
     <div className='mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-600'>
       <span>{t('Request ID')}</span>
@@ -33,12 +48,7 @@ export function PlaygroundRequestDetails(props: { requestId: string }) {
         aria-label={t('Copy to clipboard')}
         className='size-8'
       />
-      <a
-        className='rounded-sm text-[#6439c7] underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-[#6439c7]'
-        href={`/portal/account/usage?${query}`}
-      >
-        {t('View usage')}
-      </a>
+      <PlaygroundUsageLink param='request_id' id={props.requestId} />
     </div>
   )
 }

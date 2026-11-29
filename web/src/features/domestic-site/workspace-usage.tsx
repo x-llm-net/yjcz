@@ -51,7 +51,12 @@ import {
 
 import { monthLabel } from './console-data'
 import { Metrics, PageTitle, Panel } from './console-ui'
-import { normalizeRequestId, requestIdMaxBytes } from './request-id'
+import {
+  normalizeRequestId,
+  normalizeTaskId,
+  requestIdMaxBytes,
+  taskIdMaxBytes,
+} from './request-id'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
 import { WorkspaceUsageTrend, type DailyUsage } from './workspace-usage-trend'
@@ -64,6 +69,7 @@ type Item = {
   project_id: number
   project_name?: string
   request_id: string
+  task_id?: string
   created_at: number
   key_id: number
   key_name: string
@@ -94,7 +100,7 @@ type UsageReport = {
   pagination?: { scope: string; page: number }
 }
 
-const allUsageFilters = { tokenId: 0, modelName: '', requestId: '' }
+const allUsageFilters = { tokenId: 0, modelName: '', requestId: '', taskId: '' }
 const daySeconds = 86_400
 const maxDailyTrendDays = 93
 const beijingDate = new Intl.DateTimeFormat('sv-SE', {
@@ -103,6 +109,44 @@ const beijingDate = new Intl.DateTimeFormat('sv-SE', {
   month: '2-digit',
   day: '2-digit',
 })
+
+function UsageIdFilter(props: {
+  id: 'usage-request-id' | 'usage-task-id'
+  label: string
+  value: string
+  maxBytes: number
+  invalid: boolean
+  onChange: (value: string) => void
+}) {
+  const { t } = useTranslation()
+  const bytes = new TextEncoder().encode(props.value.trim()).length
+  const errorId = `${props.id}-error`
+  return (
+    <label className='grid min-w-0 gap-1 text-sm'>
+      {props.label}
+      <Input
+        id={props.id}
+        autoComplete='off'
+        spellCheck={false}
+        value={props.value}
+        aria-invalid={props.invalid || undefined}
+        aria-describedby={props.invalid ? errorId : undefined}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+      {props.invalid && (
+        <span id={errorId} role='alert' className='text-destructive text-xs'>
+          {bytes > props.maxBytes ? (
+            <>
+              {bytes}/{t('{{bytes}} bytes', { bytes: props.maxBytes })}
+            </>
+          ) : (
+            t('Invalid request parameter format')
+          )}
+        </span>
+      )}
+    </label>
+  )
+}
 
 export function DomesticWorkspaceUsage(props: {
   userId: number
@@ -115,11 +159,17 @@ export function DomesticWorkspaceUsage(props: {
   const requestIds = scope.searchParams.getAll('request_id')
   const linkedRequestId =
     (requestIds.length === 1 && normalizeRequestId(requestIds[0])) || ''
+  const taskIds = scope.searchParams.getAll('task_id')
+  const linkedTaskId =
+    (taskIds.length === 1 && normalizeTaskId(taskIds[0])) || ''
+  const linkedFilters = JSON.stringify([linkedRequestId, linkedTaskId])
   const usageReport = useState<UsageReport>()
   const billingReport = useState<UsageReport>()
   const [report, setReport] = usageMode ? usageReport : billingReport
   const defaultStart =
-    usageMode || linkedRequestId ? '' : `${monthLabel(Date.now())}-01`
+    usageMode || linkedRequestId || linkedTaskId
+      ? ''
+      : `${monthLabel(Date.now())}-01`
   const start = report?.start ?? defaultStart
   const end =
     report?.end ??
@@ -159,51 +209,71 @@ export function DomesticWorkspaceUsage(props: {
     ? `/api/domestic/projects/${project.id}/usage`
     : accountPath
   const filterScope = `${props.userId}/${props.mode}/${path}`
-  const paginationScope = JSON.stringify([filterScope, linkedRequestId])
+  const paginationScope = JSON.stringify([filterScope, linkedFilters])
   const page =
     report?.pagination?.scope === paginationScope ? report.pagination.page : 1
   const setPage = (page: number) =>
     setReport({ start, end, pagination: { scope: paginationScope, page } })
-  const initialFilters = { ...allUsageFilters, requestId: linkedRequestId }
+  const initialFilters = {
+    ...allUsageFilters,
+    requestId: linkedRequestId,
+    taskId: linkedTaskId,
+  }
   const [selection, setSelection] = useState({
     scope: filterScope,
-    linkedRequestId,
+    linkedFilters,
     applied: initialFilters,
     draft: initialFilters,
   })
   const sameScope =
-    selection.scope === filterScope &&
-    selection.linkedRequestId === linkedRequestId
+    selection.scope === filterScope && selection.linkedFilters === linkedFilters
   const applied = sameScope ? selection.applied : initialFilters
   const draft = sameScope ? selection.draft : initialFilters
   const requestId = draft.requestId.trim()
-  const requestIdBytes = new TextEncoder().encode(requestId).length
+  const taskId = draft.taskId.trim()
   const invalidRequestId = Boolean(requestId && !normalizeRequestId(requestId))
+  const invalidTaskId = Boolean(taskId && !normalizeTaskId(taskId))
   const changed =
     applied.tokenId !== draft.tokenId ||
     applied.modelName !== draft.modelName ||
-    applied.requestId !== requestId
+    applied.requestId !== requestId ||
+    applied.taskId !== taskId
   const canClear =
     changed ||
     applied.tokenId > 0 ||
-    Boolean(applied.modelName || applied.requestId || draft.requestId)
+    Boolean(
+      applied.modelName ||
+      applied.requestId ||
+      draft.requestId ||
+      applied.taskId ||
+      draft.taskId
+    )
   function applyFilters(filters: typeof allUsageFilters) {
     const nextLinkedRequestId = linkedRequestId ? filters.requestId : ''
+    const nextLinkedTaskId = linkedTaskId ? filters.taskId : ''
+    const nextLinkedFilters = JSON.stringify([
+      nextLinkedRequestId,
+      nextLinkedTaskId,
+    ])
     setSelection({
       scope: filterScope,
-      linkedRequestId: nextLinkedRequestId,
+      linkedFilters: nextLinkedFilters,
       applied: filters,
       draft: filters,
     })
     setPage(1)
-    if (linkedRequestId !== nextLinkedRequestId) {
-      scope.replaceSearchParam('request_id', nextLinkedRequestId)
+    if (linkedFilters !== nextLinkedFilters) {
+      scope.replaceSearchParams({
+        ...(linkedRequestId ? { request_id: nextLinkedRequestId } : {}),
+        ...(linkedTaskId ? { task_id: nextLinkedTaskId } : {}),
+      })
     }
   }
   const filters = {
     ...(applied.tokenId ? { token_id: applied.tokenId } : {}),
     ...(applied.modelName ? { model_name: applied.modelName } : {}),
     ...(applied.requestId ? { request_id: applied.requestId } : {}),
+    ...(applied.taskId ? { task_id: applied.taskId } : {}),
     start_timestamp: startTimestamp,
     end_timestamp: endTimestamp,
   }
@@ -267,6 +337,7 @@ export function DomesticWorkspaceUsage(props: {
       applied.tokenId,
       applied.modelName,
       applied.requestId,
+      applied.taskId,
       page,
       pageSize,
     ],
@@ -457,8 +528,13 @@ export function DomesticWorkspaceUsage(props: {
                 className='mt-3 flex flex-wrap items-end gap-2'
                 onSubmit={(event) => {
                   event.preventDefault()
-                  if (!invalidRange && !invalidRequestId && changed) {
-                    applyFilters({ ...draft, requestId })
+                  if (
+                    !invalidRange &&
+                    !invalidRequestId &&
+                    !invalidTaskId &&
+                    changed
+                  ) {
+                    applyFilters({ ...draft, requestId, taskId })
                   }
                 }}
               >
@@ -469,7 +545,7 @@ export function DomesticWorkspaceUsage(props: {
                     onChange={(event) =>
                       setSelection({
                         scope: filterScope,
-                        linkedRequestId,
+                        linkedFilters,
                         applied,
                         draft: {
                           ...draft,
@@ -501,7 +577,7 @@ export function DomesticWorkspaceUsage(props: {
                     onChange={(event) =>
                       setSelection({
                         scope: filterScope,
-                        linkedRequestId,
+                        linkedFilters,
                         applied,
                         draft: { ...draft, modelName: event.target.value },
                       })
@@ -523,46 +599,45 @@ export function DomesticWorkspaceUsage(props: {
                     ))}
                   </NativeSelect>
                 </label>
-                <label className='grid min-w-0 gap-1 text-sm'>
-                  {t('Request ID')}
-                  <Input
-                    autoComplete='off'
-                    spellCheck={false}
-                    value={draft.requestId}
-                    aria-invalid={invalidRequestId || undefined}
-                    aria-describedby={
-                      invalidRequestId ? 'usage-request-id-size' : undefined
-                    }
-                    onChange={(event) =>
-                      setSelection({
-                        scope: filterScope,
-                        linkedRequestId,
-                        applied,
-                        draft: { ...draft, requestId: event.target.value },
-                      })
-                    }
-                  />
-                  {invalidRequestId && (
-                    <span
-                      id='usage-request-id-size'
-                      role='alert'
-                      className='text-destructive text-xs'
-                    >
-                      {requestIdBytes > requestIdMaxBytes ? (
-                        <>
-                          {requestIdBytes}/
-                          {t('{{bytes}} bytes', { bytes: requestIdMaxBytes })}
-                        </>
-                      ) : (
-                        t('Invalid request parameter format')
-                      )}
-                    </span>
-                  )}
-                </label>
+                <UsageIdFilter
+                  id='usage-request-id'
+                  label={t('Request ID')}
+                  value={draft.requestId}
+                  maxBytes={requestIdMaxBytes}
+                  invalid={invalidRequestId}
+                  onChange={(requestId) =>
+                    setSelection({
+                      scope: filterScope,
+                      linkedFilters,
+                      applied,
+                      draft: { ...draft, requestId },
+                    })
+                  }
+                />
+                <UsageIdFilter
+                  id='usage-task-id'
+                  label={t('Task ID')}
+                  value={draft.taskId}
+                  maxBytes={taskIdMaxBytes}
+                  invalid={invalidTaskId}
+                  onChange={(taskId) =>
+                    setSelection({
+                      scope: filterScope,
+                      linkedFilters,
+                      applied,
+                      draft: { ...draft, taskId },
+                    })
+                  }
+                />
                 <Button
                   type='submit'
                   size='sm'
-                  disabled={!changed || invalidRange || invalidRequestId}
+                  disabled={
+                    !changed ||
+                    invalidRange ||
+                    invalidRequestId ||
+                    invalidTaskId
+                  }
                 >
                   {t('Apply')}
                 </Button>
@@ -654,6 +729,7 @@ export function DomesticWorkspaceUsage(props: {
                     <TableRow>
                       <TableHead>{t('Time')}</TableHead>
                       <TableHead>{t('Request ID')}</TableHead>
+                      <TableHead>{t('Task ID')}</TableHead>
                       <TableHead>{t('Project')}</TableHead>
                       <TableHead>{t('Key')}</TableHead>
                       <TableHead>{t('Model')}</TableHead>
@@ -675,6 +751,9 @@ export function DomesticWorkspaceUsage(props: {
                           {dateFormat.format(row.created_at * 1000)}
                         </TableCell>
                         <TableCell>{row.request_id || '—'}</TableCell>
+                        <TableCell className='max-w-48 break-all whitespace-normal'>
+                          {row.task_id || '—'}
+                        </TableCell>
                         <TableCell>
                           {projectNames.get(row.project_id) ??
                             row.project_name ??
@@ -712,7 +791,7 @@ export function DomesticWorkspaceUsage(props: {
                     {!result.items.length && (
                       <TableRow>
                         <TableCell
-                          colSpan={usageMode ? 10 : 8}
+                          colSpan={usageMode ? 11 : 9}
                           className='dc-empty'
                         >
                           {t('No usage for these filters')}

@@ -25,9 +25,12 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 
-import { PlaygroundRequestDetails } from './playground-request-details'
+import {
+  PlaygroundRequestDetails,
+  PlaygroundUsageLink,
+} from './playground-request-details'
 import type { PublicModel } from './public-models'
-import { readGatewayRequestId } from './request-id'
+import { normalizeTaskId, readGatewayRequestId } from './request-id'
 
 type GeneratedImage = { url?: string; b64_json?: string }
 type ImageResult = { sources: string[]; requestId?: string }
@@ -121,6 +124,7 @@ export function MediaPlayground(props: {
   const post = useRef<AbortController | null>(null)
   const taskOwner = useRef('')
   const taskId = task?.id
+  const taskUsageId = normalizeTaskId(taskId)
   const apiKey = props.apiKey.trim()
   const leaf = props.model.id.split('/').at(-1)?.toLowerCase()
   const seedream =
@@ -292,7 +296,10 @@ export function MediaPlayground(props: {
           <p>
             {t('Task ID')} <code className='break-all'>{task.id}</code> ·{' '}
             {statuses[task.state]}{' '}
-            <CopyButton value={task.id} aria-label={t('Copy to clipboard')} />
+            <CopyButton value={task.id} aria-label={t('Copy to clipboard')} />{' '}
+            {taskUsageId && (
+              <PlaygroundUsageLink param='task_id' id={taskUsageId} />
+            )}
           </p>
         )}
         {imageResult?.sources.map((src) => (

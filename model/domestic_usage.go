@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"math"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -17,6 +18,7 @@ type DomesticUsageQuery struct {
 	TokenID        *int
 	ModelName      string
 	RequestID      string
+	TaskID         string
 	Page           int
 	PageSize       int
 	Daily          bool
@@ -27,6 +29,7 @@ type DomesticUsageItem struct {
 	ProjectName         string `json:"project_name"`
 	ID                  int    `json:"id"`
 	RequestID           string `json:"request_id"`
+	TaskID              string `json:"task_id,omitempty"`
 	CreatedAt           int64  `json:"created_at"`
 	KeyID               int    `json:"key_id"`
 	KeyName             string `json:"key_name"`
@@ -69,6 +72,8 @@ type DomesticUsageFilters struct {
 }
 
 var ErrDomesticUsageQuery = errors.New("Invalid usage time range or pagination")
+var domesticUsageSimpleTaskID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var domesticUsageGeneratedTaskID = regexp.MustCompile(`^task_[A-Za-z0-9]{32}$`)
 
 // Charge and refund quotas are both stored as positive magnitudes on the original logs.
 const domesticUsageTotalsSQL = `COUNT(*) AS total,
@@ -105,6 +110,37 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		return page, err
 	}
 	scope.query = q.filterRows(scope.query)
+	offset := (q.Page - 1) * q.PageSize
+	if q.TaskID != "" {
+		err := scope.eachRow(logDB, q.TaskID, func(row Log, metadata domesticUsageLogMetadata, index int) error {
+			page.Total++
+			var charge, refund int64
+			if row.Type == LogTypeRefund {
+				refund = int64(row.Quota)
+			} else {
+				charge = int64(row.Quota)
+			}
+			if !addDomesticUsageTotal(&page.InputTokens, int64(row.PromptTokens)) ||
+				!addDomesticUsageTotal(&page.OutputTokens, int64(row.CompletionTokens)) ||
+				!addDomesticUsageTotal(&page.ChargedQuota, charge) ||
+				!addDomesticUsageTotal(&page.RefundedQuota, refund) {
+				return errors.New("Task usage total exceeds integer bounds")
+			}
+			if len(page.Daily) > 0 {
+				day := &page.Daily[(row.CreatedAt-firstDay)/domesticUsageDaySeconds]
+				if !addDomesticUsageTotal(&day.ChargedQuota, charge) || !addDomesticUsageTotal(&day.RefundedQuota, refund) {
+					return errors.New("Task usage daily total exceeds integer bounds")
+				}
+				day.NetQuota = day.ChargedQuota - day.RefundedQuota
+			}
+			if index > offset && len(page.Items) < q.PageSize {
+				page.Items = append(page.Items, scope.item(row, metadata, index))
+			}
+			return nil
+		})
+		page.NetQuota = page.ChargedQuota - page.RefundedQuota
+		return page, err
+	}
 	query := scope.query
 	if len(page.Daily) > 0 {
 		page.DomesticUsageTotals, err = aggregateDomesticUsageDays(query, firstDay, page.Daily)
@@ -115,7 +151,6 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		return page, err
 	}
 	page.NetQuota = page.ChargedQuota - page.RefundedQuota
-	offset := (q.Page - 1) * q.PageSize
 	if int64(offset) >= page.Total {
 		return page, nil
 	}
@@ -124,9 +159,17 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		return page, err
 	}
 	for i, row := range entries {
-		page.Items = append(page.Items, scope.item(row, offset+i+1))
+		page.Items = append(page.Items, scope.item(row, readDomesticUsageLogMetadata(row.Other), offset+i+1))
 	}
 	return page, nil
+}
+
+func addDomesticUsageTotal(total *int64, delta int64) bool {
+	if delta > 0 && *total > math.MaxInt64-delta || delta < 0 && *total < math.MinInt64-delta {
+		return false
+	}
+	*total += delta
+	return true
 }
 
 type domesticUsageScope struct {
@@ -142,6 +185,9 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q Dome
 		return scope, ErrDomesticUsageQuery
 	}
 	if len(q.RequestID) > 64 || !utf8.ValidString(q.RequestID) || strings.IndexByte(q.RequestID, 0) >= 0 {
+		return scope, ErrDomesticUsageQuery
+	}
+	if len(q.TaskID) > 191 || !utf8.ValidString(q.TaskID) || strings.IndexByte(q.TaskID, 0) >= 0 {
 		return scope, ErrDomesticUsageQuery
 	}
 	if userID <= 0 || projectID < 0 || accountID < 0 || accountID > 0 && projectID > 0 {
@@ -240,6 +286,29 @@ func (q DomesticUsageQuery) filterRows(query *gorm.DB) *gorm.DB {
 			query = query.Where("CAST(request_id AS BINARY) = ?", q.RequestID)
 		}
 	}
+	if q.TaskID != "" {
+		if !strings.HasPrefix(q.TaskID, "task_") {
+			return query.Where("1 = 0")
+		}
+		// A literal or Unicode-escaped JSON key might decode to task_id.
+		// Exact matching happens while decoding candidate rows in Go.
+		position := "instr(other, ?)"
+		switch common.LogDatabaseType() {
+		case common.DatabaseTypeMySQL:
+			position = "instr(CAST(other AS BINARY), ?)"
+		case common.DatabaseTypePostgreSQL:
+			position = "strpos(other, ?)"
+		case common.DatabaseTypeClickHouse:
+			position = "position(other, ?)"
+		}
+		keyMatches := position + " > 0"
+		if domesticUsageSimpleTaskID.MatchString(q.TaskID) {
+			// An alphanumeric ID with underscores/hyphens needs no JSON escaping.
+			query = query.Where("("+position+" > 0 OR ("+keyMatches+" AND "+position+" > 0))", `\u`, `"task_id"`, `"`+q.TaskID+`"`)
+		} else {
+			query = query.Where("("+keyMatches+" OR "+position+" > 0)", `"task_id"`, `\u`)
+		}
+	}
 	return query
 }
 
@@ -251,7 +320,41 @@ func (scope domesticUsageScope) rows() *gorm.DB {
 	return scope.query.Select("id", "request_id", "created_at", "token_id", "token_name", "model_name", "type", "quota", "prompt_tokens", "completion_tokens", "other").Order(order)
 }
 
-func (scope domesticUsageScope) item(row Log, displayIndex int) DomesticUsageItem {
+type domesticUsageLogMetadata struct {
+	DiscountBasisPoints int
+	TaskID              string
+}
+
+func readDomesticUsageLogMetadata(data string) domesticUsageLogMetadata {
+	var metadata domesticUsageLogMetadata
+	if data == "" {
+		return metadata
+	}
+	var fields map[string]common.RawMessage
+	if common.UnmarshalJsonStr(data, &fields) != nil {
+		return metadata
+	}
+	if value := fields["domestic_discount_basis_points"]; len(value) > 0 {
+		_ = common.Unmarshal(value, &metadata.DiscountBasisPoints)
+	}
+	if value := fields["task_id"]; len(value) > 0 {
+		var taskID string
+		if common.Unmarshal(value, &taskID) == nil && strings.HasPrefix(taskID, "task_") {
+			var markedTask bool
+			if flag := fields["is_task"]; len(flag) > 0 {
+				_ = common.Unmarshal(flag, &markedTask)
+			}
+			// Dedicated legacy integrations can store a supplier task ID in
+			// the same field. Only project gateway IDs in the customer ledger.
+			if markedTask || domesticUsageGeneratedTaskID.MatchString(taskID) {
+				metadata.TaskID = taskID
+			}
+		}
+	}
+	return metadata
+}
+
+func (scope domesticUsageScope) item(row Log, metadata domesticUsageLogMetadata, displayIndex int) DomesticUsageItem {
 	event := "charge"
 	if row.Type == LogTypeRefund {
 		event = "refund"
@@ -260,17 +363,11 @@ func (scope domesticUsageScope) item(row Log, displayIndex int) DomesticUsageIte
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		id = displayIndex
 	}
-	var pricing struct {
-		DiscountBasisPoints int `json:"domestic_discount_basis_points"`
-	}
-	if row.Other != "" {
-		_ = common.UnmarshalJsonStr(row.Other, &pricing)
-	}
 	link := scope.keyLinks[row.TokenId]
 	return DomesticUsageItem{
-		ProjectID: link.ProjectID, ProjectName: scope.names[link.ProjectID], ID: id, RequestID: row.RequestId,
+		ProjectID: link.ProjectID, ProjectName: scope.names[link.ProjectID], ID: id, RequestID: row.RequestId, TaskID: metadata.TaskID,
 		CreatedAt: row.CreatedAt, KeyID: row.TokenId, KeyName: row.TokenName, KeyKind: link.Kind,
-		CreatorUserID: link.CreatorUserID, DiscountBasisPoints: pricing.DiscountBasisPoints, ModelName: row.ModelName,
+		CreatorUserID: link.CreatorUserID, DiscountBasisPoints: metadata.DiscountBasisPoints, ModelName: row.ModelName,
 		EventType: event, Quota: row.Quota, InputTokens: row.PromptTokens, OutputTokens: row.CompletionTokens,
 	}
 }
@@ -285,17 +382,29 @@ func StreamDomesticScopedUsage(mainDB, logDB *gorm.DB, userID, projectID int, q 
 		return err
 	}
 	scope.query = q.filterRows(scope.query)
+	return scope.eachRow(logDB, q.TaskID, func(row Log, metadata domesticUsageLogMetadata, index int) error {
+		return write(scope.item(row, metadata, index))
+	})
+}
+
+func (scope domesticUsageScope) eachRow(logDB *gorm.DB, taskID string, visit func(Log, domesticUsageLogMetadata, int) error) error {
 	rows, err := scope.rows().Rows()
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	for index := 1; rows.Next(); index++ {
+	index := 0
+	for rows.Next() {
 		var row Log
 		if err := logDB.ScanRows(rows, &row); err != nil {
 			return err
 		}
-		if err := write(scope.item(row, index)); err != nil {
+		metadata := readDomesticUsageLogMetadata(row.Other)
+		if taskID != "" && metadata.TaskID != taskID {
+			continue
+		}
+		index++
+		if err := visit(row, metadata, index); err != nil {
 			return err
 		}
 	}

@@ -33,6 +33,7 @@ func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 		TokenID   *int   `form:"token_id" binding:"omitempty,gt=0"`
 		Model     string `form:"model_name"`
 		RequestID string `form:"request_id"`
+		TaskID    string `form:"task_id"`
 		Page      int    `form:"page,default=1"`
 		PageSize  int    `form:"page_size,default=20"`
 		Daily     bool   `form:"daily"`
@@ -44,7 +45,7 @@ func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 	ctx := c.Request.Context()
 	query := model.DomesticUsageQuery{
 		AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End,
-		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID,
+		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID, TaskID: input.TaskID,
 		Page: input.Page, PageSize: input.PageSize, Daily: input.Daily,
 	}
 	data, err := model.GetDomesticUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), c.GetInt("id"), projectID, query)

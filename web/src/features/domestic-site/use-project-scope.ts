@@ -105,10 +105,12 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
     else url.searchParams.delete('project_id')
     history.push(url.pathname + url.search + url.hash)
   }
-  function replaceSearchParam(name: string, value: string) {
+  function replaceSearchParams(values: Record<string, string>) {
     const url = new URL(history.location.href, window.location.origin)
-    if (value) url.searchParams.set(name, value)
-    else url.searchParams.delete(name)
+    for (const [name, value] of Object.entries(values)) {
+      if (value) url.searchParams.set(name, value)
+      else url.searchParams.delete(name)
+    }
     history.replace(url.pathname + url.search + url.hash)
   }
   return {
@@ -125,6 +127,6 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
       (!!project || (showAll && projectId === undefined)),
     select,
     searchParams: params,
-    replaceSearchParam,
+    replaceSearchParams,
   }
 }

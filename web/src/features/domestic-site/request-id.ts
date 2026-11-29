@@ -17,14 +17,29 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 export const requestIdMaxBytes = 64
+export const taskIdMaxBytes = 191
+
+function normalizeUsageId(
+  value: string | null | undefined,
+  maxBytes: number
+): string | undefined {
+  const id = value?.trim()
+  if (!id || id.includes('\0')) return undefined
+  if (new TextEncoder().encode(id).length > maxBytes) return undefined
+  return id
+}
 
 export function normalizeRequestId(
   value: string | null | undefined
 ): string | undefined {
-  const id = value?.trim()
-  if (!id || id.includes('\0')) return undefined
-  if (new TextEncoder().encode(id).length > requestIdMaxBytes) return undefined
-  return id
+  return normalizeUsageId(value, requestIdMaxBytes)
+}
+
+export function normalizeTaskId(
+  value: string | null | undefined
+): string | undefined {
+  const id = normalizeUsageId(value, taskIdMaxBytes)
+  return id?.startsWith('task_') ? id : undefined
 }
 
 export function readGatewayRequestId(headers: Headers): string | undefined {

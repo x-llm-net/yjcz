@@ -259,6 +259,14 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 				assert.Equal(t, model.LogTypeRefund, logs[1].Type)
 				assert.Equal(t, tc.reservation-tc.charge, logs[1].Quota)
 			}
+			ledger, err := model.GetDomesticUsage(db, db, user.Id, 0, model.DomesticUsageQuery{TaskID: info.PublicTaskID, Page: 1, PageSize: 20})
+			require.NoError(t, err)
+			require.Len(t, ledger.Items, len(logs))
+			assert.EqualValues(t, tc.charge, ledger.NetQuota)
+			for _, item := range ledger.Items {
+				assert.Equal(t, info.PublicTaskID, item.TaskID)
+				assert.NotEmpty(t, item.RequestID)
+			}
 		})
 	}
 }

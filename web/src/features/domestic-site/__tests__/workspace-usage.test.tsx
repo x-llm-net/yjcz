@@ -342,7 +342,7 @@ test('the Beijing seven-day trend drills into a refund day with the same filters
   ).not.toBeInTheDocument()
 })
 
-test('applied key, model and exact request ID filter totals, rows and CSV for the selected project and month', async () => {
+test('applied key, model, Request ID and Task ID filter totals, rows and CSV for the selected project and month', async () => {
   const file = new Blob(['request_id,quota\r\n'], {
     type: 'text/csv;charset=utf-8',
   })
@@ -380,7 +380,8 @@ test('applied key, model and exact request ID filter totals, rows and CSV for th
         const filtered =
           config?.params?.token_id === 9 &&
           config?.params?.model_name === 'deepseek-chat' &&
-          config?.params?.request_id === 'Request-42'
+          config?.params?.request_id === 'Request-42' &&
+          config?.params?.task_id === 'task_47'
         return {
           data: {
             success: true,
@@ -391,6 +392,7 @@ test('applied key, model and exact request ID filter totals, rows and CSV for th
                       id: 42,
                       project_id: 21,
                       request_id: 'Request-42',
+                      task_id: 'task_47',
                       created_at: 1833033600,
                       key_id: 9,
                       key_name: 'service',
@@ -444,17 +446,27 @@ test('applied key, model and exact request ID filter totals, rows and CSV for th
       target: { value: 'deepseek-chat' },
     })
     const request = screen.getByRole('textbox', { name: 'Request ID' })
+    const task = screen.getByRole('textbox', { name: 'Task ID' })
     fireEvent.change(request, { target: { value: '例'.repeat(22) } })
     expect(request).toHaveAttribute('aria-invalid', 'true')
     expect(apply).toBeDisabled()
     fireEvent.change(request, { target: { value: '  Request-42  ' } })
     expect(request).not.toHaveAttribute('aria-invalid')
+    fireEvent.change(task, { target: { value: `task_${'例'.repeat(63)}` } })
+    expect(task).toHaveAttribute('aria-invalid', 'true')
+    expect(apply).toBeDisabled()
+    fireEvent.change(task, { target: { value: 'TASK_47' } })
+    expect(task).toHaveAttribute('aria-invalid', 'true')
+    expect(apply).toBeDisabled()
+    fireEvent.change(task, { target: { value: '  task_47  ' } })
+    expect(task).not.toHaveAttribute('aria-invalid')
     expect(apply).toBeEnabled()
     expect(screen.queryByText(formatLogQuota(42000))).not.toBeInTheDocument()
     fireEvent.click(apply)
     expect(
       await screen.findByRole('cell', { name: 'Request-42' })
     ).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'task_47' })).toBeVisible()
     expect(screen.getAllByText(formatLogQuota(42000))).toHaveLength(2)
     expect(request).toHaveValue('Request-42')
     fireEvent.click(button)
@@ -468,6 +480,7 @@ test('applied key, model and exact request ID filter totals, rows and CSV for th
           token_id: 9,
           model_name: 'deepseek-chat',
           request_id: 'Request-42',
+          task_id: 'task_47',
           start_timestamp: Date.UTC(2028, 0, 31, 16) / 1000,
           end_timestamp: Date.UTC(2028, 1, 29, 16) / 1000,
         },
@@ -489,6 +502,7 @@ test('applied key, model and exact request ID filter totals, rows and CSV for th
     expect(screen.getByRole('combobox', { name: 'API Key' })).toHaveValue('0')
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('')
     expect(request).toHaveValue('')
+    expect(task).toHaveValue('')
   } finally {
     download.mockRestore()
     vi.unstubAllGlobals()
@@ -613,11 +627,87 @@ test('request ID links follow browser history and authorized workspaces', async 
   ).toHaveValue('')
 })
 
+test('a Task ID link opens all dates and clears linked filters together', async () => {
+  const history = createMemoryHistory({
+    initialEntries: [
+      '/portal/account/bills?task_id=task_Video%2B43&request_id=Request-42',
+    ],
+  })
+  const root = createRootRoute()
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: '/portal/account/bills',
+    component: () => <DomesticWorkspaceUsage userId={4} mode='bills' />,
+  })
+  const router = createRouter({ routeTree: root.addChildren([route]), history })
+  await router.load()
+  get.mockImplementation(async (path: string) => ({
+    data: {
+      success: true,
+      data: path.endsWith('/usage') ? { items: [] } : { projects: [] },
+    },
+  }))
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+  const taskField = await screen.findByRole('textbox', { name: 'Task ID' })
+  const requestField = screen.getByRole('textbox', { name: 'Request ID' })
+  expect(taskField).toHaveValue('task_Video+43')
+  expect(requestField).toHaveValue('Request-42')
+  expect(screen.getByLabelText('Billing month')).toHaveValue('')
+  await waitFor(() => {
+    const latest = get.mock.calls.find(([path]) => path.endsWith('/usage'))
+    expect(latest).toMatchObject([
+      '/api/domestic/usage',
+      {
+        params: {
+          task_id: 'task_Video+43',
+          request_id: 'Request-42',
+          start_timestamp: undefined,
+          end_timestamp: undefined,
+          page: 1,
+        },
+      },
+    ])
+  })
+  act(() => history.push('/portal/account/bills?task_id=task_Another%2BTask'))
+  await waitFor(() => expect(taskField).toHaveValue('task_Another+Task'))
+  expect(requestField).toHaveValue('')
+  expect(screen.getByLabelText('Billing month')).toHaveValue('')
+  await waitFor(() => {
+    const latest = get.mock.lastCall
+    expect(latest?.[0]).toBe('/api/domestic/usage')
+    expect(latest?.[1].params).toMatchObject({
+      task_id: 'task_Another+Task',
+      page: 1,
+    })
+    expect(latest?.[1].params).not.toHaveProperty('request_id')
+  })
+  act(() => history.back())
+  await waitFor(() => expect(taskField).toHaveValue('task_Video+43'))
+  expect(requestField).toHaveValue('Request-42')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(taskField).toHaveValue('')
+  expect(requestField).toHaveValue('')
+  expect(history.location.search).toBe('')
+})
+
 test.each([
-  'request_id=first&request_id=second',
-  'request_id=%00',
-  `request_id=${encodeURIComponent('例'.repeat(22))}`,
-])('ignores invalid request ID searches %s', async (search) => {
+  ['Request ID', 'request_id=first&request_id=second'],
+  ['Request ID', 'request_id=%00'],
+  ['Request ID', `request_id=${encodeURIComponent('例'.repeat(22))}`],
+  ['Task ID', 'task_id=task_first&task_id=task_second'],
+  ['Task ID', 'task_id=task_%00'],
+  ['Task ID', 'task_id=TASK_wrong_case'],
+  ['Task ID', `task_id=task_${encodeURIComponent('例'.repeat(63))}`],
+])('ignores invalid %s searches %s', async (label, search) => {
   window.history.replaceState(null, '', `/portal/account/usage?${search}`)
   try {
     get.mockImplementation(async (path: string) => ({
@@ -640,8 +730,9 @@ test.each([
       )
       expect(usageCall).toBeDefined()
       expect(usageCall?.[1].params).not.toHaveProperty('request_id')
+      expect(usageCall?.[1].params).not.toHaveProperty('task_id')
     })
-    expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: label })).toHaveValue('')
   } finally {
     window.history.replaceState(null, '', '/')
   }
