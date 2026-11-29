@@ -324,6 +324,25 @@
   background: #f6f5fa;
   border-radius: 11px;
 }
+.dp-public .dp-card-description,
+.dp-public .dp-list-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.dp-public .dp-card-description {
+  margin: -10px 0 12px;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+}
+.dp-public .dp-list-description {
+  max-width: 26ch;
+  margin: 6px 0 0 32px;
+  -webkit-line-clamp: 1;
+  font-size: 12px;
+}
 .dp-card-data {
   display: flex;
   align-items: center;
@@ -562,6 +581,8 @@
 .dp-model-description {
   margin-top: 18px !important;
   line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 .dp-facts {
   display: flex;

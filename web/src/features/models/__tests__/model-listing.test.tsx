@@ -34,6 +34,7 @@ import {
   screen,
   within,
   cleanup,
+  fireEvent,
   waitFor,
   act,
 } from '@testing-library/react'
@@ -123,6 +124,7 @@ async function renderList(
     waitForPricing?: boolean
     initialUrl?: string
     total?: number
+    modelDetail?: Model
   } = {}
 ) {
   useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
@@ -136,7 +138,7 @@ async function renderList(
       }
     }
     if (url === '/api/models/7') {
-      return { data: { success: true, data: metadata } }
+      return { data: { success: true, data: options.modelDetail ?? metadata } }
     }
     if (url === '/api/option/model_pricing') {
       return {
@@ -334,6 +336,72 @@ it('explains which requests are blocked before delisting a model', async () => {
     await screen.findByRole('menuitem', { name: 'Hide from model square' })
   ).toHaveAccessibleDescription(
     'Delisting blocks new requests made with domestic project API keys.'
+  )
+})
+
+it('saves and clears a public description independently of the model description', async () => {
+  const model = {
+    ...metadata,
+    model_name: 'deepseek-chat',
+    description: 'Existing model metadata',
+    public_description: 'Previously published',
+  }
+  await renderList([model], { modelDetail: model })
+  const put = vi.spyOn(api, 'put').mockResolvedValue({
+    data: { success: true, data: { ...model, public_description: '' } },
+  })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const description = await screen.findByRole('textbox', {
+    name: 'Public model description',
+  })
+  expect(description).toHaveValue('Previously published')
+  expect(description).toHaveAccessibleDescription(
+    'Shown in the public model catalog and on the model page. Up to 300 characters.'
+  )
+  await user.clear(description)
+  fireEvent.change(description, { target: { value: '   ' } })
+  await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/models/',
+      expect.objectContaining({
+        description: 'Existing model metadata',
+        public_description: '',
+      }),
+      expect.anything()
+    )
+  )
+})
+
+it('enforces the 300-character public description limit using Unicode code points', async () => {
+  await renderList([channel])
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, data: { ...channel, id: 9, has_metadata: true } },
+  })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Add metadata' }))
+  const description = screen.getByRole('textbox', {
+    name: 'Public model description',
+  })
+  fireEvent.change(description, { target: { value: '🧪'.repeat(301) } })
+  await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+  expect(
+    await screen.findByText(
+      'Public model description must be 300 characters or fewer.'
+    )
+  ).toBeVisible()
+  expect(post).not.toHaveBeenCalled()
+
+  const valid = '🧪'.repeat(300)
+  fireEvent.change(description, { target: { value: ` ${valid} ` } })
+  await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/models/',
+      expect.objectContaining({ public_description: valid }),
+      expect.anything()
+    )
   )
 })
 

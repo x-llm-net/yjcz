@@ -48,6 +48,9 @@ export function PublicModelCard(props: { model: PublicModel }) {
         </div>
         <ArrowUpRight size={16} />
       </div>
+      {model.record.public_description && (
+        <p className='dp-card-description'>{model.record.public_description}</p>
+      )}
       {!!outputs?.length && (
         <div className='dp-card-data'>
           <span>{t('Output modality')}</span>
@@ -404,6 +407,11 @@ export function PublicCatalog(props: {
                               {copiedText === m.id ? <Check /> : <Copy />}
                             </Button>
                           </div>
+                          {m.record.public_description && (
+                            <p className='dp-list-description'>
+                              {m.record.public_description}
+                            </p>
+                          )}
                         </td>
                         <td>
                           {m.record.output_modalities

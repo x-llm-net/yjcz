@@ -28,26 +28,37 @@ import { parseModelTags as parseTagsFromUtils } from './model-utils'
 /**
  * Model form validation schema
  */
-export const modelFormSchema = z.object({
-  id: z.number().optional(),
-  model_name: z.string().min(1, 'Model name is required'),
-  description: z.string().default(''),
-  icon: z.string().default(''),
-  tags: z.array(z.string()).default([]),
-  vendor_id: z.number(),
-  endpoints: z.string().default(''),
-  name_rule: z.number().min(0).max(3).default(0),
-  status: z.boolean().default(true),
-  sync_official: z.boolean().default(true),
-  enable_groups: z.array(z.string()).default([]),
-  quota_types: z.array(z.number()).default([]),
-})
+export const modelFormSchema = z
+  .object({
+    id: z.number().optional(),
+    model_name: z.string().min(1, 'Model name is required'),
+    description: z.string().default(''),
+    public_description: z.string().trim().default(''),
+    icon: z.string().default(''),
+    tags: z.array(z.string()).default([]),
+    vendor_id: z.number(),
+    endpoints: z.string().default(''),
+    name_rule: z.number().min(0).max(3).default(0),
+    status: z.boolean().default(true),
+    sync_official: z.boolean().default(true),
+    enable_groups: z.array(z.string()).default([]),
+    quota_types: z.array(z.number()).default([]),
+  })
+  .refine(
+    (values) =>
+      values.name_rule !== 0 || [...values.public_description].length <= 300,
+    {
+      path: ['public_description'],
+      message: 'Public model description must be 300 characters or fewer.',
+    }
+  )
 
 export type ModelFormValues = z.infer<typeof modelFormSchema>
 
 export const MODEL_FORM_DEFAULT_VALUES: ModelFormValues = {
   model_name: '',
   description: '',
+  public_description: '',
   icon: '',
   tags: [],
   vendor_id: 0,
@@ -88,6 +99,7 @@ export function transformModelToFormDefaults(model: Model): ModelFormValues {
     id: model.id,
     model_name: model.model_name,
     description: model.description || '',
+    public_description: model.public_description ?? '',
     icon: model.icon || '',
     tags: parseTagsFromUtils(model.tags),
     vendor_id: model.vendor_id ?? 0,
@@ -110,6 +122,9 @@ export function transformFormDataToModelPayload(
     id: formData.id,
     model_name: formData.model_name,
     description: formData.description || '',
+    ...(formData.name_rule === 0 && {
+      public_description: formData.public_description,
+    }),
     icon: formData.icon || '',
     tags: formatTagsArray(formData.tags),
     vendor_id: formData.vendor_id,

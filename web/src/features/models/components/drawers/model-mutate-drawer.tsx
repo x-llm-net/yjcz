@@ -211,6 +211,9 @@ export function ModelMutateDrawer(props: {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: modelsQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['pricing'] }),
+        queryClient.invalidateQueries({
+          queryKey: ['domestic-public-catalog'],
+        }),
         queryClient.invalidateQueries({ queryKey: vendorsQueryKeys.all }),
       ])
       toast.success(t('Model metadata saved'))
@@ -358,6 +361,29 @@ export function ModelMutateDrawer(props: {
                           </FormItem>
                         )}
                       />
+
+                      {form.watch('name_rule') === 0 && (
+                        <FormField
+                          control={form.control}
+                          name='public_description'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                {t('Public model description')}
+                              </FormLabel>
+                              <FormControl>
+                                <Textarea rows={3} {...field} />
+                              </FormControl>
+                              <FormDescription>
+                                {t(
+                                  'Shown in the public model catalog and on the model page. Up to 300 characters.'
+                                )}
+                              </FormDescription>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
 
                       <FormField
                         control={form.control}

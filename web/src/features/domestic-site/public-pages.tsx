@@ -429,8 +429,8 @@ function ModelPage(props: {
           </a>
         </div>
       </header>
-      {record.description && (
-        <p className='dp-model-description'>{record.description}</p>
+      {record.public_description && (
+        <p className='dp-model-description'>{record.public_description}</p>
       )}
       {facts.length > 0 && (
         <div className='dp-facts'>

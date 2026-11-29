@@ -106,3 +106,58 @@ test('a Responses-only model detail links directly to its playground', () => {
     '/portal/playground/qwen-responses'
   )
 })
+
+test('only displays the public model description in list, card and detail views', () => {
+  const client = new QueryClient()
+  const description = '模型介绍 <strong>as text</strong>'
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: 'deepseek-chat',
+        family: 'deepseek',
+        supported_endpoint_types: ['openai'],
+        public_description: description,
+        description: 'Unpublished description',
+      },
+      {
+        model_name: 'qwen-chat',
+        family: 'qwen',
+        supported_endpoint_types: ['openai'],
+        public_description: '',
+        description: 'Unpublished fallback',
+      },
+    ]
+  )
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='catalog' />
+    </QueryClientProvider>
+  )
+  const table = within(screen.getByRole('table'))
+  expect(
+    within(table.getByRole('row', { name: /deepseek-chat/ })).getByText(
+      description
+    )
+  ).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '卡片视图' }))
+  expect(screen.getAllByText(description).length).toBeGreaterThan(0)
+  expect(screen.queryByText(/Unpublished/)).not.toBeInTheDocument()
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='deepseek-chat' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText(description)).toBeVisible()
+  expect(screen.queryByText('as text', { exact: true })).not.toBeInTheDocument()
+  expect(screen.queryByText('Unpublished description')).not.toBeInTheDocument()
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='qwen-chat' />
+    </QueryClientProvider>
+  )
+  expect(screen.queryByText('Unpublished fallback')).not.toBeInTheDocument()
+  expect(screen.queryByText(description)).not.toBeInTheDocument()
+})

@@ -63,6 +63,7 @@ export type MediaPrice = {
   included_units?: number
 }
 type PublicPricing = {
+  public_description?: string
   pricing_available?: boolean
   media_prices?: MediaPrice[]
 }
