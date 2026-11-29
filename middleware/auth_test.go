@@ -167,7 +167,7 @@ func TestDashboardAuthRejectsRedisRoleTampering(t *testing.T) {
 			require.NoError(t, model.DB.Model(user).Update("role", role).Error)
 			bundle, err := service.CreateLoginSession(user.Id, "password", "127.0.0.1", "cache-integrity-test")
 			require.NoError(t, err)
-			pat, _ := createMiddlewareScopedToken(t, user.Id, 0, "profile:read", "user:read")
+			pat, _ := createMiddlewareScopedToken(t, user.Id, 0, "profile:read", "user:read", "log:read")
 
 			router := gin.New()
 			router.GET("/api/perf-metrics", RootAuth(), func(c *gin.Context) { c.Status(http.StatusNoContent) })

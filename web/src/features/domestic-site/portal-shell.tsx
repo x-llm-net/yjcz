@@ -37,7 +37,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -83,7 +83,7 @@ function isConsoleSection(section: string): section is Section {
   return consoleSections.some((candidate) => candidate === section)
 }
 
-export function DomesticPortalLayout() {
+export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
   const { t } = useTranslation()
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -188,7 +188,7 @@ export function DomesticPortalLayout() {
           </form>
         )}
       </header>
-      <Outlet />
+      {children ?? <Outlet />}
       {!console && (
         <footer className='domestic-footer'>
           <span>
