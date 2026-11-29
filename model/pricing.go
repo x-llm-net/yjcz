@@ -31,6 +31,9 @@ type Pricing struct {
 	ModelName              string                               `json:"model_name"`
 	Description            string                               `json:"description,omitempty"`
 	PublicDescription      string                               `json:"-"`
+	ContextLength          *int32                               `json:"-"`
+	MaxOutputTokens        *int32                               `json:"-"`
+	InputModalities        ModelInputModalities                 `json:"-"`
 	Icon                   string                               `json:"icon,omitempty"`
 	Tags                   string                               `json:"tags,omitempty"`
 	VendorID               int                                  `json:"vendor_id,omitempty"`
@@ -377,8 +380,17 @@ func updatePricing() {
 				continue
 			}
 			pricing.Description = meta.Description
-			if meta.NameRule == NameRuleExact && meta.PublicDescription != nil {
-				pricing.PublicDescription = *meta.PublicDescription
+			if meta.NameRule == NameRuleExact {
+				if meta.PublicDescription != nil {
+					pricing.PublicDescription = *meta.PublicDescription
+				}
+				if meta.ContextLength != nil && *meta.ContextLength > 0 {
+					pricing.ContextLength = meta.ContextLength
+				}
+				if meta.MaxOutputTokens != nil && *meta.MaxOutputTokens > 0 {
+					pricing.MaxOutputTokens = meta.MaxOutputTokens
+				}
+				pricing.InputModalities = meta.InputModalities
 			}
 			pricing.Icon = meta.Icon
 			pricing.Tags = meta.Tags

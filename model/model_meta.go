@@ -48,6 +48,10 @@ type Model struct {
 	UpdatedTime        int64          `json:"updated_time" gorm:"bigint"`
 	DeletedAt          gorm.DeletedAt `json:"-" gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
 
+	ContextLength   *int32               `json:"context_length,omitempty"`
+	MaxOutputTokens *int32               `json:"max_output_tokens,omitempty"`
+	InputModalities ModelInputModalities `json:"input_modalities,omitempty" gorm:"type:text"`
+
 	BoundChannels []BoundChannel `json:"bound_channels,omitempty" gorm:"-"`
 	EnableGroups  []string       `json:"enable_groups,omitempty" gorm:"-"`
 	QuotaTypes    []int          `json:"quota_types,omitempty" gorm:"-"`
@@ -235,6 +239,9 @@ func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offs
 }
 
 func (mi *Model) Insert() error {
+	if !mi.validPublicSpecs() {
+		return common.NewMessage("Invalid request parameter format")
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
@@ -260,6 +267,9 @@ func IsModelNameDuplicated(id int, name string) (bool, error) {
 }
 
 func (mi *Model) Update() error {
+	if !mi.validPublicSpecs() {
+		return common.NewMessage("Invalid request parameter format")
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
@@ -269,6 +279,35 @@ func (mi *Model) Update() error {
 		// Older clients omit the field. An explicit empty string clears it.
 		if mi.PublicDescription != nil {
 			fields = append(fields, "public_description")
+		}
+		if mi.ContextLength != nil || mi.MaxOutputTokens != nil {
+			contextLength, maxOutput := mi.ContextLength, mi.MaxOutputTokens
+			if contextLength == nil || maxOutput == nil {
+				// The metadata transaction serializes writers across nodes so
+				// two partial updates cannot leave incompatible limits.
+				var current Model
+				if err := tx.Select("context_length", "max_output_tokens").First(&current, mi.Id).Error; err != nil {
+					return err
+				}
+				if contextLength == nil {
+					contextLength = current.ContextLength
+				}
+				if maxOutput == nil {
+					maxOutput = current.MaxOutputTokens
+				}
+			}
+			if !publicTokenLimitsValid(contextLength, maxOutput) {
+				return common.NewMessage("Invalid request parameter format")
+			}
+			if mi.ContextLength != nil {
+				fields = append(fields, "context_length")
+			}
+			if mi.MaxOutputTokens != nil {
+				fields = append(fields, "max_output_tokens")
+			}
+		}
+		if mi.InputModalities != nil {
+			fields = append(fields, "input_modalities")
 		}
 		return tx.Model(&Model{}).Where("id = ?", mi.Id).Select(fields).Updates(mi).Error
 	})
