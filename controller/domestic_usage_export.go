@@ -4,6 +4,8 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
+	"math"
+	"math/big"
 	"net/http"
 	"os"
 	"strconv"
@@ -15,7 +17,9 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -70,11 +74,12 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 		return
 	}
 	writer := csv.NewWriter(file)
-	if err := writer.Write([]string{"time_beijing", "request_id", "project_id", "project", "key_id", "key_name", "model", "event", "quota", "input_tokens", "output_tokens", "discount_basis_points"}); err != nil {
+	if err := writer.Write([]string{"time_beijing", "request_id", "project_id", "project", "key_id", "key_name", "model", "event", "quota", "input_tokens", "output_tokens", "discount_basis_points", "display_amount_at_export", "display_unit_at_export"}); err != nil {
 		domesticUsageExportError(c, err)
 		return
 	}
 	beijing := time.FixedZone("CST", 8*60*60)
+	display := currentDomesticExportCurrency()
 	ctx := c.Request.Context()
 	query := model.DomesticUsageQuery{AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End, TokenID: input.TokenID, ModelName: input.Model}
 	err = model.StreamDomesticScopedUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), userID, projectID, query, func(row model.DomesticUsageItem) error {
@@ -87,6 +92,7 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 			domesticCSVText(row.RequestID), strconv.Itoa(row.ProjectID), domesticCSVText(row.ProjectName),
 			strconv.Itoa(row.KeyID), domesticCSVText(row.KeyName), domesticCSVText(row.ModelName),
 			row.EventType, strconv.Itoa(row.Quota), strconv.Itoa(row.InputTokens), strconv.Itoa(row.OutputTokens), discount,
+			display.amount(row.Quota), domesticCSVText(display.unit),
 		})
 	})
 	if err != nil {
@@ -115,6 +121,51 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 		"Content-Disposition":    "attachment; filename=usage.csv",
 		"X-Content-Type-Options": "nosniff",
 	})
+}
+
+// This conversion describes the site display settings at export time. Logs
+// store the posted quota and event direction, including positive refund amounts.
+type domesticExportCurrency struct {
+	unit     string
+	perQuota *big.Rat
+}
+
+func currentDomesticExportCurrency() domesticExportCurrency {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	settings := operation_setting.GetGeneralSetting()
+	unit, rate := "USD", 1.0
+	switch settings.QuotaDisplayType {
+	case operation_setting.QuotaDisplayTypeTokens:
+		return domesticExportCurrency{unit: "QUOTA", perQuota: big.NewRat(1, 1)}
+	case operation_setting.QuotaDisplayTypeCNY:
+		unit, rate = "CNY", operation_setting.USDExchangeRate
+	case operation_setting.QuotaDisplayTypeCustom:
+		unit, rate = strings.TrimSpace(settings.CustomCurrencySymbol), settings.CustomCurrencyExchangeRate
+		if unit == "" {
+			unit = "¤"
+		}
+	}
+	// Match the bills page defaults for invalid display settings.
+	quotaPerUSD := common.QuotaPerUnit
+	if !(quotaPerUSD > 0) || math.IsInf(quotaPerUSD, 0) {
+		quotaPerUSD = 500000
+	}
+	if !(rate > 0) || math.IsInf(rate, 0) {
+		rate = 1
+	}
+	perQuota := new(big.Rat).Quo(decimal.NewFromFloat(rate).Rat(), decimal.NewFromFloat(quotaPerUSD).Rat())
+	return domesticExportCurrency{unit: unit, perQuota: perQuota}
+}
+
+func (currency domesticExportCurrency) amount(quota int) string {
+	amount := new(big.Rat).Mul(big.NewRat(int64(quota), 1), currency.perQuota)
+	if digits, exact := amount.FloatPrec(); exact {
+		return amount.FloatString(digits)
+	}
+	// A repeating decimal has no finite exact representation. Keep 24
+	// significant digits even for tiny amounts. The quota column remains exact.
+	return new(big.Float).SetPrec(128).SetRat(amount).Text('g', 24)
 }
 
 func domesticUsageExportError(c *gin.Context, err error) {

@@ -171,7 +171,13 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
                     )
                   : t(
                       'The key is used only for this page and is sent to this site when you send a message.'
-                    )}
+                    )}{' '}
+                <a
+                  className='font-medium underline underline-offset-2'
+                  href='/portal/account/keys'
+                >
+                  {t('API Keys')}
+                </a>
               </p>
               {!liveReady && (
                 <div className='domestic-play-info' role='status'>
