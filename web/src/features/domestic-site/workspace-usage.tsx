@@ -49,6 +49,7 @@ import {
   requireServerSuccess,
 } from '@/lib/server-error-message'
 
+import { monthLabel } from './console-data'
 import { Metrics, PageTitle, Panel } from './console-ui'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
@@ -90,9 +91,20 @@ export function DomesticWorkspaceUsage(props: {
   const { t, i18n } = useTranslation()
   const scope = useProjectScope(props.userId, true)
   const { project, projects, workspace } = scope
-  const [start, setStart] = useState('')
-  const [end, setEnd] = useState('')
-  const [page, setPage] = useState(1)
+  const usageMode = props.mode === 'usage'
+  const usageReport = useState({ start: '', end: '', page: 1 })
+  const billingReport = useState(() => {
+    const start = `${monthLabel(Date.now())}-01`
+    return {
+      start,
+      end: dayjs(start).endOf('month').format('YYYY-MM-DD'),
+      page: 1,
+    }
+  })
+  const [{ start, end, page }, setReport] = usageMode
+    ? usageReport
+    : billingReport
+  const setPage = (page: number) => setReport((report) => ({ ...report, page }))
   const [pageSize, setPageSize] = useState(20)
   const projectNames = new Map(
     projects.map((item) => [
@@ -197,17 +209,17 @@ export function DomesticWorkspaceUsage(props: {
     dateStyle: 'short',
     timeStyle: 'medium',
   })
-  const usageMode = props.mode === 'usage'
   return (
     <section className='dc'>
       <PageTitle
         title={usageMode ? t('Usage analytics') : t('Bills')}
-        description={t(
-          'Recorded usage and billing for API keys in your projects.',
-          {
-            defaultValue: '账户下项目密钥的实际用量与计费流水。',
-          }
-        )}
+        description={
+          usageMode
+            ? t('Recorded usage and billing for API keys in your projects.', {
+                defaultValue: '账户下项目密钥的实际用量与计费流水。',
+              })
+            : t('Totals update as charges and refunds are recorded.')
+        }
       >
         <Button
           variant='outline'
@@ -289,13 +301,13 @@ export function DomesticWorkspaceUsage(props: {
                     onChange={(event) => {
                       const month = event.target.value
                       const firstDay = month ? `${month}-01` : ''
-                      setStart(firstDay)
-                      setEnd(
-                        firstDay
+                      setReport({
+                        start: firstDay,
+                        end: firstDay
                           ? dayjs(firstDay).endOf('month').format('YYYY-MM-DD')
-                          : ''
-                      )
-                      setPage(1)
+                          : '',
+                        page: 1,
+                      })
                     }}
                   />
                 </label>
@@ -311,8 +323,7 @@ export function DomesticWorkspaceUsage(props: {
                   value={start}
                   max={end || undefined}
                   onChange={(e) => {
-                    setStart(e.target.value)
-                    setPage(1)
+                    setReport({ start: e.target.value, end, page: 1 })
                   }}
                 />
                 <span aria-hidden='true'>–</span>
@@ -323,8 +334,7 @@ export function DomesticWorkspaceUsage(props: {
                   value={end}
                   min={start || undefined}
                   onChange={(e) => {
-                    setEnd(e.target.value)
-                    setPage(1)
+                    setReport({ start, end: e.target.value, page: 1 })
                   }}
                 />
                 <Button
@@ -332,9 +342,7 @@ export function DomesticWorkspaceUsage(props: {
                   variant='ghost'
                   disabled={!start && !end}
                   onClick={() => {
-                    setStart('')
-                    setEnd('')
-                    setPage(1)
+                    setReport({ start: '', end: '', page: 1 })
                   }}
                 >
                   {t('Reset')}

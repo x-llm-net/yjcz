@@ -23,13 +23,21 @@ import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
 import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
 
-import { ConsoleDialog, DataTable, PageTitle, Panel, Tabs } from './console-ui'
+import {
+  ConsoleDialog,
+  DataTable,
+  PageTitle,
+  Panel,
+  SearchBox,
+  Tabs,
+} from './console-ui'
 
 import './console-pages.css'
 
@@ -263,6 +271,8 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
   const { t } = useTranslation()
   const cache = useQueryClient()
   const [tab, setTab] = useState('members')
+  const [search, setSearch] = useState('')
+  const [role, setRole] = useState('')
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
   const [confirmation, setConfirmation] =
@@ -330,7 +340,10 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
       setOpen(false)
       setUsername('')
       setConfirmation(undefined)
-      if (operation.kind === 'invite') setTab('pending')
+      if (operation.kind === 'invite') {
+        setSearch('')
+        setTab('pending')
+      }
       await Promise.all([
         cache.invalidateQueries({ queryKey: teamKey }),
         cache.invalidateQueries({ queryKey: incomingKey }),
@@ -350,6 +363,21 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
   const received = incoming.data ?? []
   const showingIncoming = tab === 'received'
   const current = showingIncoming ? incoming : team
+  const query = search.trim().toLowerCase()
+  const filteredMembers = members.filter(
+    (member) =>
+      (!role || member.role === role) &&
+      member.username.toLowerCase().includes(query)
+  )
+  const filteredPending = pending.filter((invitation) =>
+    invitation.username.toLowerCase().includes(query)
+  )
+  const filteredReceived = received.filter((invitation) =>
+    invitation.company_name.toLowerCase().includes(query)
+  )
+  const invitationsEmpty = query
+    ? t('No matching results')
+    : t('No invitations', { defaultValue: '暂无邀请' })
   const company = t('Company name', { defaultValue: '企业全称' })
   const canInvite = props.info.kind === 'enterprise'
   return (
@@ -357,7 +385,12 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
       <div className='dc-toolbar'>
         <Tabs
           active={tab}
-          onChange={setTab}
+          onChange={(next) => {
+            if (next !== tab) {
+              setSearch('')
+              setTab(next)
+            }
+          }}
           items={[
             {
               id: 'members',
@@ -386,6 +419,34 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
             {t('Invite members')}
           </Button>
         )}
+      </div>
+      <div className='dc-toolbar'>
+        <SearchBox
+          value={search}
+          onChange={setSearch}
+          placeholder={
+            showingIncoming
+              ? t('Search by company name')
+              : t('Search by username')
+          }
+        />
+        {tab === 'members' && (
+          <label className='flex items-center gap-2'>
+            {t('Role')}
+            <NativeSelect
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+            >
+              <NativeSelectOption value=''>{t('All')}</NativeSelectOption>
+              <NativeSelectOption value='owner'>
+                {t('Owner')}
+              </NativeSelectOption>
+              <NativeSelectOption value='member'>
+                {t('Member')}
+              </NativeSelectOption>
+            </NativeSelect>
+          </label>
+        )}
         <Button
           size='sm'
           variant='ghost'
@@ -408,7 +469,7 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
         <DataTable
           headers={[t('Username'), t('Role'), t('Joined at'), t('Actions')]}
           empty={t('No matching members')}
-          rows={members.map((m) => ({
+          rows={filteredMembers.map((m) => ({
             id: String(m.user_id),
             cells: [
               m.username,
@@ -440,8 +501,8 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
       {team.isSuccess && tab === 'pending' && (
         <DataTable
           headers={[t('Username'), t('Created at'), t('Actions')]}
-          empty={t('No invitations', { defaultValue: '暂无邀请' })}
-          rows={pending.map((v) => ({
+          empty={invitationsEmpty}
+          rows={filteredPending.map((v) => ({
             id: String(v.id),
             cells: [
               v.username,
@@ -469,8 +530,8 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
       {incoming.isSuccess && showingIncoming && (
         <DataTable
           headers={[company, t('Created at'), t('Actions')]}
-          empty={t('No invitations', { defaultValue: '暂无邀请' })}
-          rows={received.map((v) => ({
+          empty={invitationsEmpty}
+          rows={filteredReceived.map((v) => ({
             id: String(v.id),
             cells: [
               v.company_name,

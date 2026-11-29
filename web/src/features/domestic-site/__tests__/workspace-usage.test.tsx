@@ -118,7 +118,13 @@ test('the account ledger keeps its server totals across pages and filters by pro
   expect(reads).toHaveLength(beforeInvalidRange)
 })
 
-test('the bills month selector covers the whole Beijing month and stays consistent with manual dates', async () => {
+test('billing defaults to the current Beijing month and keeps custom dates separate from usage', async ({
+  onTestFinished,
+}) => {
+  const now = vi
+    .spyOn(Date, 'now')
+    .mockReturnValue(Date.parse('2028-02-29T16:00:00Z'))
+  onTestFinished(() => now.mockRestore())
   get.mockImplementation(
     async (
       path: string,
@@ -146,12 +152,18 @@ test('the bills month selector covers the whole Beijing month and stays consiste
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <DomesticWorkspaceUsage userId={5} mode='bills' />
     </QueryClientProvider>
   )
   const month = await screen.findByLabelText('Billing month')
+  expect(month).toHaveValue('2028-03')
+  expect(screen.getByLabelText('Start')).toHaveValue('2028-03-01')
+  expect(screen.getByLabelText('End')).toHaveValue('2028-03-31')
+  expect(
+    screen.getByText('Totals update as charges and refunds are recorded.')
+  ).toBeVisible()
   fireEvent.change(month, { target: { value: '2028-02' } })
   expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
   expect(screen.getByLabelText('End')).toHaveValue('2028-02-29')
@@ -171,9 +183,24 @@ test('the bills month selector covers the whole Beijing month and stays consiste
     target: { value: '2028-02-18' },
   })
   expect(month).toHaveValue('')
-  fireEvent.change(month, { target: { value: '2028-12' } })
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceUsage userId={5} mode='usage' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByLabelText('Start')).toHaveValue('')
+  expect(screen.getByLabelText('End')).toHaveValue('')
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceUsage userId={5} mode='bills' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
+  expect(screen.getByLabelText('End')).toHaveValue('2028-02-18')
+  const restoredMonth = screen.getByLabelText('Billing month')
+  fireEvent.change(restoredMonth, { target: { value: '2028-12' } })
   expect(screen.getByLabelText('End')).toHaveValue('2028-12-31')
-  fireEvent.change(month, { target: { value: '' } })
+  fireEvent.change(restoredMonth, { target: { value: '' } })
   expect(screen.getByLabelText('Start')).toHaveValue('')
   expect(screen.getByLabelText('End')).toHaveValue('')
 })

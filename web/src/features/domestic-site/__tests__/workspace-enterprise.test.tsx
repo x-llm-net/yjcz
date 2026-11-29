@@ -144,6 +144,78 @@ test('enterprise owners invite an exact username and revoke only after confirmin
     ).not.toBeInTheDocument()
   )
 })
+test('member search combines with role and invitation tabs search their own rows', async () => {
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/enterprise') {
+      return ok({ account_id: 3, kind: 'enterprise', application: null })
+    }
+    if (path === '/api/domestic/invitations') {
+      return ok([
+        { id: 12, company_name: 'Enterprise A', created_at: 1000 },
+        { id: 13, company_name: 'Enterprise B', created_at: 1000 },
+      ])
+    }
+    return ok({
+      members: [
+        { user_id: 4, username: 'NorthLead', role: 'owner', created_at: 1000 },
+        { user_id: 5, username: 'NorthDev', role: 'member', created_at: 1000 },
+        { user_id: 6, username: 'SouthDev', role: 'member', created_at: 1000 },
+      ],
+      invitations: [
+        { id: 7, username: 'Ming', status: 'pending', created_at: 1000 },
+        { id: 8, username: 'Lin', status: 'pending', created_at: 1000 },
+      ],
+    })
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  await screen.findByRole('cell', { name: 'NorthLead' })
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Search by username' }),
+    {
+      target: { value: ' NORTH ' },
+    }
+  )
+  fireEvent.change(screen.getByRole('combobox', { name: 'Role' }), {
+    target: { value: 'member' },
+  })
+  expect(screen.getByRole('cell', { name: 'NorthDev' })).toBeVisible()
+  expect(screen.queryByRole('cell', { name: 'NorthLead' })).toBeNull()
+  expect(screen.queryByRole('cell', { name: 'SouthDev' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'All members (3)' })).toBeVisible()
+
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Pending invitations (2)' })
+  )
+  expect(screen.getByRole('cell', { name: 'Lin' })).toBeVisible()
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Search by username' }),
+    {
+      target: { value: 'min' },
+    }
+  )
+  expect(screen.getByRole('cell', { name: 'Ming' })).toBeVisible()
+  expect(screen.queryByRole('cell', { name: 'Lin' })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: '收到的邀请' }))
+  expect(
+    await screen.findByRole('cell', { name: 'Enterprise A' })
+  ).toBeVisible()
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Search by company name' }),
+    {
+      target: { value: 'rise b' },
+    }
+  )
+  expect(screen.queryByRole('cell', { name: 'Enterprise A' })).toBeNull()
+  expect(screen.getByRole('cell', { name: 'Enterprise B' })).toBeVisible()
+})
 test('a personal account can accept an invitation received from an enterprise', async () => {
   let accepted = false
   transport.get.mockImplementation(async (path: string) => {
