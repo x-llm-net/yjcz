@@ -176,7 +176,7 @@ func TestDashboardAuthRejectsRedisRoleTampering(t *testing.T) {
 				c.JSON(http.StatusOK, gin.H{"id": c.GetInt("id"), "role": c.GetInt("role")})
 			}
 			router.GET("/api/user/self", UserAuth(), showIdentity)
-			router.GET("/api/pricing", TryUserAuth(), showIdentity)
+			router.GET("/api/domestic/catalog", TryUserAuth(), showIdentity)
 			rootStatus, adminStatus := http.StatusForbidden, http.StatusForbidden
 			if role == common.RoleRootUser {
 				rootStatus = http.StatusNoContent
@@ -202,7 +202,7 @@ func TestDashboardAuthRejectsRedisRoleTampering(t *testing.T) {
 					assert.Equal(t, rootStatus, response.Code, response.Body.String())
 					response = middlewareBearerRequest(router, "/api/user/", credential.raw)
 					assert.Equal(t, adminStatus, response.Code, response.Body.String())
-					for _, path := range []string{"/api/user/self", "/api/pricing"} {
+					for _, path := range []string{"/api/user/self", "/api/domestic/catalog"} {
 						response = middlewareBearerRequest(router, path, credential.raw)
 						require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 						var body struct {

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef } from 'react'
 
 import {
   getSavedLanguage,
+  loginDestination,
   sanitizeAuthRedirect,
 } from '@/features/auth/lib/auth-redirect'
 import { applyAuthBundle, isAuthBundle } from '@/lib/api'
@@ -63,8 +64,11 @@ export function useAuthRedirect() {
         await i18n.changeLanguage(savedLang)
       }
 
-      const targetPath =
-        sanitizeAuthRedirect(redirectTo, window.location.origin) ?? '/dashboard'
+      const targetPath = loginDestination(
+        bundle.user.role,
+        redirectTo,
+        window.location.origin
+      )
       await navigate({ href: targetPath, replace: true })
     },
     [navigate, sessionID]
@@ -107,9 +111,20 @@ export function useAuthRedirect() {
   /**
    * Redirect to login page
    */
-  const redirectToLogin = useCallback(() => {
-    void navigate({ to: '/sign-in', replace: true })
-  }, [navigate])
+  const redirectToLogin = useCallback(
+    (redirectTo?: string) => {
+      void navigate({
+        to: '/sign-in',
+        search: {
+          redirect:
+            sanitizeAuthRedirect(redirectTo, window.location.origin) ??
+            undefined,
+        },
+        replace: true,
+      })
+    },
+    [navigate]
+  )
 
   /**
    * Redirect to register page

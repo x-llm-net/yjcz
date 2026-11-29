@@ -20,9 +20,24 @@ import { describe, expect, test } from 'vitest'
 
 import type { AuthUser } from '@/stores/auth-store'
 
-import { getSavedLanguage, sanitizeAuthRedirect } from './auth-redirect'
+import {
+  getSavedLanguage,
+  loginDestination,
+  sanitizeAuthRedirect,
+} from './auth-redirect'
 
 const origin = 'https://dashboard.example.com'
+
+test('default destinations separate operator and buyer sessions and preserve intentional returns', () => {
+  expect(loginDestination(1, undefined, origin)).toBe('/portal/account')
+  expect(loginDestination(10, undefined, origin)).toBe('/dashboard')
+  expect(loginDestination(100, undefined, origin)).toBe('/dashboard')
+  const project = '/portal/account/keys?account_id=12&project_id=3#new'
+  expect(loginDestination(10, project, origin)).toBe(project)
+  expect(loginDestination(1, 'https://external.example/', origin)).toBe(
+    '/portal/account'
+  )
+})
 
 describe('authentication redirect validation', () => {
   test('preserves safe internal paths, search parameters, and fragments', () => {

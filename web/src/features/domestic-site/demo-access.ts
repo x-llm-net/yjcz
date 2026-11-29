@@ -18,6 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 export const domesticPreviewPath = '/portal/account'
 
+export function isDomesticLocalPreview() {
+  const host = typeof window === 'undefined' ? '' : window.location.hostname
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+}
+
 const campaignKey = 'domestic-portal.campaigns.v1'
 const previewKey = 'domestic-portal.preview.v1'
 const awardsKey = 'domestic-portal.awards.v1'
@@ -103,7 +108,9 @@ export function domesticCampaignStatus(
 }
 
 export function getDomesticPreview(): DomesticPreview | null {
-  return readLocal<DomesticPreview>(previewKey)
+  return isDomesticLocalPreview()
+    ? readLocal<DomesticPreview>(previewKey)
+    : null
 }
 
 export function getDomesticCampaignAwards(): DomesticCampaignAward[] {
@@ -111,6 +118,7 @@ export function getDomesticCampaignAwards(): DomesticCampaignAward[] {
 }
 
 export function enterDomesticPreview(inviteCode = ''): void {
+  if (!isDomesticLocalPreview()) throw new Error('preview_unavailable')
   if (getDomesticPreview()) return
 
   const code = inviteCode.trim().toUpperCase()

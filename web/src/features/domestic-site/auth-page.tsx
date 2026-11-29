@@ -34,6 +34,7 @@ import {
   domesticPreviewPath,
   enterDomesticPreview,
   getDomesticCampaign,
+  isDomesticLocalPreview,
 } from './demo-access'
 
 import './auth-page.css'
@@ -42,6 +43,26 @@ const previewCode = '123456'
 const mobilePattern = /^1[3-9]\d{9}$/
 
 export function DomesticAuthPage() {
+  const { t } = useTranslation()
+  if (isDomesticLocalPreview()) return <LocalAuthPreview />
+  return (
+    <main className='domestic-auth'>
+      <section className='domestic-auth-card'>
+        <header className='domestic-auth-heading'>
+          <h1>{t('Sign in or register')}</h1>
+        </header>
+        <Button className='domestic-auth-submit' render={<a href='/sign-in' />}>
+          {t('Sign In')}
+        </Button>
+        <footer className='domestic-auth-account'>
+          <a href='/sign-up'>{t('Register')}</a>
+        </footer>
+      </section>
+    </main>
+  )
+}
+
+function LocalAuthPreview() {
   const { t } = useTranslation()
   const [phone, setPhone] = useState('')
   const [issuedPhone, setIssuedPhone] = useState('')

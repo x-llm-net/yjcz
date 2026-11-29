@@ -16,9 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { ROLE } from '@/lib/roles'
 import type { AuthUser } from '@/stores/auth-store'
 
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
+
+export function loginDestination(
+  role: number,
+  requested: unknown,
+  origin: string
+): string {
+  const destination = sanitizeAuthRedirect(requested, origin)
+  if (destination) return destination
+  return role >= ROLE.ADMIN ? '/dashboard' : '/portal/account'
+}
 
 export function getSavedLanguage(user: AuthUser): string | undefined {
   if (typeof user.language === 'string') {

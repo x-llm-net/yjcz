@@ -8,6 +8,8 @@ import { api } from '@/lib/api'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
+import { isDomesticLocalPreview } from './demo-access'
+
 export const publicFamilies = [
   {
     key: 'deepseek',
@@ -161,7 +163,11 @@ export function usePublicModels() {
       }),
     [pricing.data]
   )
-  const preview = !pricing.isLoading && !pricing.error && live.length === 0
+  const preview =
+    isDomesticLocalPreview() &&
+    !pricing.isLoading &&
+    !pricing.error &&
+    live.length === 0
   return {
     models: preview ? publicPreview : live,
     preview,

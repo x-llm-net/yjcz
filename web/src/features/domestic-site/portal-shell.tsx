@@ -162,9 +162,7 @@ export function DomesticPortalLayout() {
                 className='domestic-enter'
                 render={
                   <a
-                    href={
-                      user || hasPreview ? '/portal/account' : '/portal/auth'
-                    }
+                    href={user || hasPreview ? '/portal/account' : '/sign-in'}
                   />
                 }
               >
@@ -254,7 +252,14 @@ function ConsoleShell({ section }: { section: Section }) {
             defaultValue: '登录后查看账户',
           })}
         </h1>
-        <Button className='domestic-enter' render={<a href='/portal/auth' />}>
+        <Button
+          className='domestic-enter'
+          render={
+            <a
+              href={`/sign-in?redirect=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`}
+            />
+          }
+        >
           {t('Sign In')}
         </Button>
       </div>

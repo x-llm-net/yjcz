@@ -209,8 +209,25 @@
 }
 
 @media (max-width: 620px) {
+  .domestic-portal[data-layout='public'] .domestic-topbar-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 10px;
+  }
+  .domestic-portal[data-layout='public'] .domestic-brand,
+  .domestic-portal[data-layout='public'] .domestic-topbar-actions {
+    grid-row: 1;
+    min-height: 55px;
+  }
   .domestic-top-nav {
     display: none;
+  }
+  .domestic-portal[data-layout='public'] .domestic-top-nav {
+    display: flex;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding-block: 8px 11px;
+    overflow-x: auto;
   }
   .domestic-console {
     display: flex;
