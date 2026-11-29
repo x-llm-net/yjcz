@@ -164,8 +164,20 @@ test('member search combines with role and invitation tabs search their own rows
     return ok({
       members: [
         { user_id: 4, username: 'NorthLead', role: 'owner', created_at: 1000 },
-        { user_id: 5, username: 'NorthDev', role: 'member', created_at: 1000 },
-        { user_id: 6, username: 'SouthDev', role: 'member', created_at: 1000 },
+        {
+          user_id: 5,
+          username: 'NorthDev',
+          display_name: '小林',
+          role: 'member',
+          created_at: 1000,
+        },
+        {
+          user_id: 6,
+          username: 'SouthDev',
+          display_name: '小林',
+          role: 'member',
+          created_at: 1000,
+        },
       ],
       invitations: [
         { id: 7, username: 'Ming', status: 'pending', created_at: 1000 },
@@ -182,18 +194,20 @@ test('member search combines with role and invitation tabs search their own rows
     </QueryClientProvider>
   )
   await screen.findByRole('cell', { name: 'NorthLead' })
-  fireEvent.change(
-    screen.getByRole('textbox', { name: 'Search by username' }),
-    {
-      target: { value: ' NORTH ' },
-    }
-  )
+  const memberSearch = screen.getByRole('textbox', {
+    name: 'Search by display name or username',
+  })
+  fireEvent.change(memberSearch, { target: { value: '小林' } })
+  expect(screen.getByRole('cell', { name: /小林 NorthDev/ })).toBeVisible()
+  expect(screen.getByRole('cell', { name: /小林 SouthDev/ })).toBeVisible()
+  expect(screen.queryByRole('cell', { name: 'NorthLead' })).toBeNull()
+  fireEvent.change(memberSearch, { target: { value: ' NORTH ' } })
   fireEvent.change(screen.getByRole('combobox', { name: 'Role' }), {
     target: { value: 'member' },
   })
-  expect(screen.getByRole('cell', { name: 'NorthDev' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: /小林 NorthDev/ })).toBeVisible()
   expect(screen.queryByRole('cell', { name: 'NorthLead' })).toBeNull()
-  expect(screen.queryByRole('cell', { name: 'SouthDev' })).toBeNull()
+  expect(screen.queryByRole('cell', { name: /SouthDev/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'All members (3)' })).toBeVisible()
 
   fireEvent.click(

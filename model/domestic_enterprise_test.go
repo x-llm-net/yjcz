@@ -304,7 +304,7 @@ func TestDomesticAccountAdminDowngradeRevokesOnlyLostPersonalKeys(t *testing.T) 
 	require.NoError(t, err)
 	require.NoError(t, SetDomesticProjectMemberRole(db, 1, granted.ID, 2, "member"))
 	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "admin"))
-	app, err := IssueDomesticKey(db, 2, lost.ID, "project-service", "project")
+	app, err := IssueDomesticKey(db, 2, lost.ID, "project-service", DomesticKeyOptions{Kind: "project"})
 	require.NoError(t, err)
 	var keys []DomesticKeyIssued
 	for _, project := range []int{lost.ID, granted.ID, workspace.Projects[0].ID} {

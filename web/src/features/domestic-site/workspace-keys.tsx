@@ -49,6 +49,8 @@ type KeyRow = {
   name: string
   masked_key: string
   enabled: boolean
+  expired?: boolean
+  expired_time?: number
   created_at: number
 }
 
@@ -134,6 +136,8 @@ function ProjectKeys(props: {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
+  const [expiry, setExpiry] = useState('')
+  const [invalidExpiry, setInvalidExpiry] = useState(false)
   const [kind, setKind] = useState<KeyKind>('personal')
   const [secret, setSecret] = useState('')
   const [toDisable, setToDisable] = useState<KeyRow>()
@@ -154,7 +158,11 @@ function ProjectKeys(props: {
   })
   const create = useMutation({
     retry: false,
-    mutationFn: async (input: { name: string; kind?: KeyKind }) => {
+    mutationFn: async (input: {
+      name: string
+      kind?: KeyKind
+      expired_time?: number
+    }) => {
       const { data } = await api.post<Result<KeyRow & { key: string }>>(
         path,
         input,
@@ -192,13 +200,23 @@ function ProjectKeys(props: {
   })
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (name.trim() && !create.isPending) {
-      create.mutate(
-        props.enterprise
-          ? { name: name.trim(), kind: props.canManage ? kind : 'personal' }
-          : { name: name.trim() }
-      )
+    if (!name.trim() || create.isPending) return
+    const expiredTime = expiry
+      ? Math.floor(Date.parse(expiry) / 1000)
+      : undefined
+    if (
+      expiredTime !== undefined &&
+      (!Number.isFinite(expiredTime) ||
+        expiredTime <= Math.floor(Date.now() / 1000))
+    ) {
+      setInvalidExpiry(true)
+      return
     }
+    create.mutate({
+      name: name.trim(),
+      ...(props.enterprise && { kind: props.canManage ? kind : 'personal' }),
+      ...(expiredTime !== undefined && { expired_time: expiredTime }),
+    })
   }
   return (
     <>
@@ -207,6 +225,8 @@ function ProjectKeys(props: {
           onClick={() => {
             create.reset()
             setName('')
+            setExpiry('')
+            setInvalidExpiry(false)
             setKind('personal')
             setCreating(true)
           }}
@@ -236,55 +256,63 @@ function ProjectKeys(props: {
             ...(props.enterprise ? [t('Type')] : []),
             t('Status'),
             t('Created at'),
+            t('Expires at'),
             t('Actions'),
           ]}
           empty={t('No API keys in this project')}
-          rows={keys.data.map((row) => ({
-            id: String(row.id),
-            cells: [
-              props.enterprise ? (
-                <div key='name'>
-                  {row.name}
-                  <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
-                    {t('Owner')} ·{' '}
-                    {row.kind === 'project'
-                      ? props.projectName
-                      : row.creator_username || '—'}
-                  </small>
-                </div>
-              ) : (
-                row.name
-              ),
-              <code key='key'>{row.masked_key}</code>,
-              ...(props.enterprise
-                ? [
-                    row.kind === 'personal'
-                      ? t('Personal key')
-                      : t('Project key'),
-                  ]
-                : []),
-              row.enabled ? t('Enabled') : t('Disabled'),
-              new Date(row.created_at * 1000).toLocaleString(),
-              row.enabled &&
-              (props.canManage ||
-                (row.kind === 'personal' &&
-                  row.creator_user_id === props.userId)) ? (
-                <Button
-                  key='disable'
-                  size='sm'
-                  variant='outline'
-                  onClick={() => {
-                    disable.reset()
-                    setToDisable(row)
-                  }}
-                >
-                  {t('Disable')}
-                </Button>
-              ) : (
-                '—'
-              ),
-            ],
-          }))}
+          rows={keys.data.map((row) => {
+            let status = row.enabled ? t('Enabled') : t('Disabled')
+            if (row.expired) status = t('Expired')
+            return {
+              id: String(row.id),
+              cells: [
+                props.enterprise ? (
+                  <div key='name'>
+                    {row.name}
+                    <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
+                      {t('Owner')} ·{' '}
+                      {row.kind === 'project'
+                        ? props.projectName
+                        : row.creator_username || '—'}
+                    </small>
+                  </div>
+                ) : (
+                  row.name
+                ),
+                <code key='key'>{row.masked_key}</code>,
+                ...(props.enterprise
+                  ? [
+                      row.kind === 'personal'
+                        ? t('Personal key')
+                        : t('Project key'),
+                    ]
+                  : []),
+                status,
+                new Date(row.created_at * 1000).toLocaleString(),
+                row.expired_time && row.expired_time > 0
+                  ? new Date(row.expired_time * 1000).toLocaleString()
+                  : t('Never expires'),
+                row.enabled &&
+                (props.canManage ||
+                  (row.kind === 'personal' &&
+                    row.creator_user_id === props.userId)) ? (
+                  <Button
+                    key='disable'
+                    size='sm'
+                    variant='outline'
+                    onClick={() => {
+                      disable.reset()
+                      setToDisable(row)
+                    }}
+                  >
+                    {t('Disable')}
+                  </Button>
+                ) : (
+                  '—'
+                ),
+              ],
+            }
+          })}
         />
       )}
       <ConsoleDialog
@@ -328,6 +356,23 @@ function ProjectKeys(props: {
                 <span>{t('Personal key')}</span>
               )}
             </label>
+          )}
+          <label>
+            {t('Expires at')} ({t('Optional')})
+            <Input
+              type='datetime-local'
+              value={expiry}
+              onChange={(event) => {
+                setExpiry(event.target.value)
+                setInvalidExpiry(false)
+              }}
+              aria-invalid={invalidExpiry}
+            />
+          </label>
+          {invalidExpiry && (
+            <p role='alert'>
+              {t('Expiration time cannot be earlier than current time')}
+            </p>
           )}
           {create.isError && (
             <p role='alert'>{getServerErrorMessage(create.error)}</p>

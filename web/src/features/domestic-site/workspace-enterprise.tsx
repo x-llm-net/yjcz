@@ -60,6 +60,7 @@ type Enterprise = {
 type Member = {
   user_id: number
   username: string
+  display_name?: string
   role: WorkspaceChoice['role']
   created_at: number
 }
@@ -434,7 +435,8 @@ function EnterpriseMembers(props: {
   const filteredMembers = members.filter(
     (member) =>
       (!role || member.role === role) &&
-      member.username.toLowerCase().includes(query)
+      (member.username.toLowerCase().includes(query) ||
+        member.display_name?.toLowerCase().includes(query))
   )
   const filteredPending = pending.filter((invitation) =>
     invitation.username.toLowerCase().includes(query)
@@ -446,13 +448,18 @@ function EnterpriseMembers(props: {
     ? t('No matching results')
     : t('No invitations', { defaultValue: '暂无邀请' })
   const company = t('Company name', { defaultValue: '企业全称' })
+  const searchLabels: Record<string, string> = {
+    members: t('Search by display name or username'),
+    pending: t('Search by username'),
+    received: t('Search by company name'),
+  }
   const roleNames = {
     owner: t('Owner'),
     admin: t('Administrator'),
     member: t('Member'),
   }
   const memberList = (
-    <Panel>
+    <Panel className='max-sm:[&_td]:px-2! max-sm:[&_th]:px-2!'>
       <div className='dc-toolbar'>
         <Tabs
           active={tab}
@@ -490,16 +497,13 @@ function EnterpriseMembers(props: {
         <SearchBox
           value={search}
           onChange={setSearch}
-          placeholder={
-            showingIncoming
-              ? t('Search by company name')
-              : t('Search by username')
-          }
+          placeholder={searchLabels[tab]}
         />
         {tab === 'members' && (
           <label className='flex items-center gap-2'>
             {t('Role')}
             <NativeSelect
+              className='w-max [&>select]:w-auto'
               value={role}
               onChange={(e) => setRole(e.target.value)}
             >
@@ -536,18 +540,26 @@ function EnterpriseMembers(props: {
       )}
       {team.isSuccess && tab === 'members' && (
         <DataTable
-          headers={[t('Username'), t('Role'), t('Joined at'), t('Actions')]}
+          headers={[t('Member'), t('Role'), t('Joined at'), t('Actions')]}
           empty={t('No matching members')}
           rows={filteredMembers.map((m) => ({
             id: String(m.user_id),
             cells: [
-              m.username,
+              m.display_name && m.display_name !== m.username ? (
+                <div key='member' className='grid'>
+                  <span>{m.display_name}</span>{' '}
+                  <small className='text-muted-foreground'>{m.username}</small>
+                </div>
+              ) : (
+                m.username
+              ),
               canInvite &&
               isOwner &&
               m.user_id !== props.userId &&
               m.role !== 'owner' ? (
                 <NativeSelect
                   key='role'
+                  className='w-max [&>select]:w-auto max-sm:[&>select]:pr-5 max-sm:[&>select]:pl-1.5 max-sm:[&>svg]:right-1 max-sm:[&>svg]:size-3'
                   aria-label={t('Enterprise role for {{username}}', {
                     username: m.username,
                   })}

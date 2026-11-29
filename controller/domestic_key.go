@@ -21,6 +21,8 @@ func domesticKeyError(c *gin.Context, err error) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Key name must contain 1 to 50 bytes"))
 	case errors.Is(err, model.ErrDomesticKeyKind):
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
+	case errors.Is(err, model.ErrDomesticKeyExpiry):
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Expiration time cannot be earlier than current time"))
 	case errors.Is(err, model.ErrDomesticProjectPermission):
 		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("You do not have permission to perform this action."))
 	case errors.Is(err, model.ErrDomesticKeyLimit):
@@ -59,14 +61,17 @@ func CreateDomesticKey(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Name string `json:"name"`
-		Kind string `json:"kind"`
+		Name        string `json:"name"`
+		Kind        string `json:"kind"`
+		ExpiredTime *int64 `json:"expired_time"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
 		return
 	}
-	key, err := model.IssueDomesticKey(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), projectID, input.Name, input.Kind)
+	key, err := model.IssueDomesticKey(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), projectID, input.Name, model.DomesticKeyOptions{
+		Kind: input.Kind, ExpiredTime: input.ExpiredTime,
+	})
 	if err != nil {
 		domesticKeyError(c, err)
 		return

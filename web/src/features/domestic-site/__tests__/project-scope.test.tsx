@@ -58,7 +58,9 @@ function openScope(
           name: 'Integration',
           masked_key: 'sk-****2222',
           created_at: 1,
-          enabled: true,
+          enabled: false,
+          expired: true,
+          expired_time: 1500000000,
         },
       ]
     } else if (path === '/api/domestic/projects/9/usage') {
@@ -142,6 +144,46 @@ test('identically named enterprise keys show their member or project owner', asy
   const project = screen.getByRole('row', { name: /2222/ })
   expect(within(personal).getByText(/Alex/)).toBeVisible()
   expect(within(project).getByText(/Service/)).toBeVisible()
+})
+
+test('project keys show permanent and expired states and accept an optional future expiry', async () => {
+  openScope('keys', 'admin', 9)
+  const permanent = await screen.findByRole('row', { name: /1111/ })
+  const expired = screen.getByRole('row', { name: /2222/ })
+  expect(within(permanent).getByText('Never expires')).toBeVisible()
+  expect(within(expired).getByText('Expired')).toBeVisible()
+  expect(
+    within(expired).getByText(new Date(1500000000000).toLocaleString())
+  ).toBeVisible()
+  expect(
+    within(expired).queryByRole('button', { name: 'Disable' })
+  ).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Create API key' }))
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.change(dialog.getByLabelText('Name'), {
+    target: { value: 'Trial' },
+  })
+  const date = dialog.getByLabelText(/Expires at/)
+  fireEvent.change(date, { target: { value: '2000-01-01T12:00' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+  expect(dialog.getByRole('alert')).toHaveTextContent(
+    'Expiration time cannot be earlier than current time'
+  )
+  expect(transport.post).not.toHaveBeenCalled()
+  const future = '2099-03-02T12:30'
+  fireEvent.change(date, { target: { value: future } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(transport.post).toHaveBeenCalledWith(
+      '/api/domestic/projects/9/keys',
+      {
+        name: 'Trial',
+        kind: 'personal',
+        expired_time: Date.parse(future) / 1000,
+      },
+      expect.anything()
+    )
+  )
 })
 
 test('an inaccessible project URL never falls back to the personal wallet or a different project', async () => {

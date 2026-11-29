@@ -68,6 +68,42 @@ func TestDomesticKeysAuthenticateMaskAndRevoke(t *testing.T) {
 	assert.ErrorIs(t, err, ErrTokenInvalid)
 }
 
+func TestDomesticKeyExpiryAppliesToListingAndAuthorization(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	projectID := workspace.Projects[0].ID
+	now := common.GetTimestamp()
+	past := now - 1
+	_, err = IssueDomesticKey(db, 1, projectID, "already expired", DomesticKeyOptions{ExpiredTime: &past})
+	require.ErrorIs(t, err, ErrDomesticKeyExpiry)
+
+	future := now + 300
+	issued, err := IssueDomesticKey(db, 1, projectID, "temporary", DomesticKeyOptions{ExpiredTime: &future})
+	require.NoError(t, err)
+	assert.Equal(t, future, issued.ExpiredTime)
+	assert.True(t, issued.Enabled)
+	assert.False(t, issued.Expired)
+
+	cached := Token{Id: issued.ID, UserId: 1, Status: common.TokenStatusEnabled, ExpiredTime: future}
+	domestic, err := ValidateDomesticKeyAccess(db, &cached)
+	require.NoError(t, err)
+	assert.True(t, domestic)
+	require.NoError(t, db.Model(&Token{}).Where("id = ?", issued.ID).Update("expired_time", past).Error)
+
+	keys, err := ListDomesticKeys(db, 1, projectID)
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	assert.Equal(t, past, keys[0].ExpiredTime)
+	assert.False(t, keys[0].Enabled)
+	assert.True(t, keys[0].Expired)
+	domestic, err = ValidateDomesticKeyAccess(db, &cached)
+	require.ErrorIs(t, err, ErrTokenInvalid)
+	assert.True(t, domestic)
+}
+
 func TestDomesticKeyIssuanceCountsAllTokensAndRollsBack(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, db.AutoMigrate(&Token{}))

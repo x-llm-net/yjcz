@@ -28,7 +28,14 @@ type DomesticKeyView struct {
 	Name            string `json:"name"`
 	MaskedKey       string `json:"masked_key"`
 	Enabled         bool   `json:"enabled"`
+	Expired         bool   `json:"expired"`
+	ExpiredTime     int64  `json:"expired_time"`
 	CreatedAt       int64  `json:"created_at"`
+}
+
+type DomesticKeyOptions struct {
+	Kind        string
+	ExpiredTime *int64
 }
 
 type DomesticKeyIssued struct {
@@ -37,9 +44,10 @@ type DomesticKeyIssued struct {
 }
 
 var (
-	ErrDomesticKeyKind  = errors.New("Unknown project key kind")
-	ErrDomesticKeyName  = errors.New("Key name must contain 1 to 50 bytes")
-	ErrDomesticKeyLimit = errors.New("Maximum number of tokens reached")
+	ErrDomesticKeyKind   = errors.New("Unknown project key kind")
+	ErrDomesticKeyExpiry = errors.New("Expiration time cannot be earlier than current time")
+	ErrDomesticKeyName   = errors.New("Key name must contain 1 to 50 bytes")
+	ErrDomesticKeyLimit  = errors.New("Maximum number of tokens reached")
 )
 
 func MigrateDomesticKeys(db *gorm.DB) error {
@@ -53,7 +61,14 @@ func MigrateDomesticKeys(db *gorm.DB) error {
 }
 
 func domesticKeyView(mapping DomesticProjectKey, token Token) DomesticKeyView {
-	return DomesticKeyView{ID: token.Id, ProjectID: mapping.ProjectID, Kind: mapping.Kind, CreatorUserID: mapping.CreatorUserID, Name: token.Name, MaskedKey: "sk-" + token.GetMaskedKey(), Enabled: token.Status == common.TokenStatusEnabled && mapping.RevokedAt == 0, CreatedAt: token.CreatedTime}
+	expired := mapping.RevokedAt == 0 && (token.Status == common.TokenStatusExpired ||
+		(token.Status == common.TokenStatusEnabled && token.ExpiredTime != -1 && token.ExpiredTime <= common.GetTimestamp()))
+	return DomesticKeyView{
+		ID: token.Id, ProjectID: mapping.ProjectID, Kind: mapping.Kind, CreatorUserID: mapping.CreatorUserID,
+		Name: token.Name, MaskedKey: "sk-" + token.GetMaskedKey(), CreatedAt: token.CreatedTime,
+		Enabled: token.Status == common.TokenStatusEnabled && mapping.RevokedAt == 0 && !expired,
+		Expired: expired, ExpiredTime: token.ExpiredTime,
+	}
 }
 
 func ListDomesticKeys(db *gorm.DB, userID, projectID int) ([]DomesticKeyView, error) {
@@ -89,16 +104,22 @@ func ListDomesticKeys(db *gorm.DB, userID, projectID int) ([]DomesticKeyView, er
 	return result, nil
 }
 
-func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, kinds ...string) (DomesticKeyIssued, error) {
+func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options ...DomesticKeyOptions) (DomesticKeyIssued, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 50 {
 		return DomesticKeyIssued{}, ErrDomesticKeyName
 	}
 	kind := "personal"
-	if len(kinds) == 1 && kinds[0] != "" {
-		kind = kinds[0]
+	expires := int64(-1)
+	if len(options) == 1 {
+		if options[0].Kind != "" {
+			kind = options[0].Kind
+		}
+		if options[0].ExpiredTime != nil {
+			expires = *options[0].ExpiredTime
+		}
 	}
-	if len(kinds) > 1 || (kind != "project" && kind != "personal") {
+	if len(options) > 1 || (kind != "project" && kind != "personal") {
 		return DomesticKeyIssued{}, ErrDomesticKeyKind
 	}
 	var token Token
@@ -123,7 +144,10 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, kinds ...
 			return err
 		}
 		now := common.GetTimestamp()
-		token = Token{UserId: access.PayerUserID, Name: name, Key: secret, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now, ExpiredTime: -1, UnlimitedQuota: true, AllowUserQuotaQuery: access.PayerUserID == userID && kind == "personal"}
+		if expires != -1 && expires <= now {
+			return ErrDomesticKeyExpiry
+		}
+		token = Token{UserId: access.PayerUserID, Name: name, Key: secret, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now, ExpiredTime: expires, UnlimitedQuota: true, AllowUserQuotaQuery: access.PayerUserID == userID && kind == "personal"}
 		if err := tx.Create(&token).Error; err != nil {
 			return err
 		}
@@ -194,12 +218,12 @@ func ValidateDomesticKeyAccess(db *gorm.DB, token *Token) (bool, error) {
 		Joins("LEFT JOIN domestic_project_grants AS g ON g.project_id = p.id AND g.user_id = m.user_id").
 		Where("k.token_id = ?", token.Id).
 		Select(`k.token_id, CASE WHEN COALESCE(k.revoked_at, 0) = 0
-			AND t.status = ? AND payer.id = ?
+			AND t.status = ? AND (t.expired_time = -1 OR t.expired_time > ?) AND payer.id = ?
 			AND (k.kind = ? OR (k.kind = ? AND m.user_id IS NOT NULL AND (
 				m.user_id = a.owner_user_id OR (a.kind = ? AND
 				(m.role = ? OR (m.role = ? AND (p.is_default = ? OR g.role IN ?))))
 			))) THEN 1 ELSE 0 END AS allowed`,
-			common.TokenStatusEnabled, token.UserId, "project", "personal", "enterprise", "admin", "member", true, []string{"admin", "member"}).Scan(&state).Error
+			common.TokenStatusEnabled, common.GetTimestamp(), token.UserId, "project", "personal", "enterprise", "admin", "member", true, []string{"admin", "member"}).Scan(&state).Error
 	if err != nil {
 		return false, fmt.Errorf("%w: %v", ErrDatabase, err)
 	}
