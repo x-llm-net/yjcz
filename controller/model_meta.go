@@ -173,6 +173,7 @@ func UpdateModelMeta(c *gin.Context) {
 	}
 
 	if statusOnly {
+		m.PublicDescription = nil
 		if m.Status != 0 && m.Status != 1 {
 			common.ApiErrorMsg(c, "invalid catalog visibility")
 			return

@@ -1026,6 +1026,7 @@ export function parseTaskResult() { return {}; }
 					"id": id, "status": 1, "public_description": "Discard this status-only value",
 				}, nil)
 				require.Contains(t, response.Body.String(), `"success":true`)
+				assert.NotContains(t, response.Body.String(), "public_description")
 				assert.Equal(t, markup, readCatalog()[exactName]["public_description"])
 
 				const count = 300
