@@ -82,7 +82,10 @@ type Usage = {
   input_tokens: number
   output_tokens: number
   items: Item[]
+  filters?: { keys: { id: number; name: string }[]; models: string[] }
 }
+
+const allUsageFilters = { tokenId: 0, modelName: '' }
 
 export function DomesticWorkspaceUsage(props: {
   userId: number
@@ -125,7 +128,24 @@ export function DomesticWorkspaceUsage(props: {
   const path = project
     ? `/api/domestic/projects/${project.id}/usage`
     : accountPath
-  const dates = {
+  const filterScope = `${props.userId}/${props.mode}/${path}`
+  const [selection, setSelection] = useState({
+    scope: filterScope,
+    applied: allUsageFilters,
+    draft: allUsageFilters,
+  })
+  const sameScope = selection.scope === filterScope
+  const applied = sameScope ? selection.applied : allUsageFilters
+  const draft = sameScope ? selection.draft : allUsageFilters
+  const changed =
+    applied.tokenId !== draft.tokenId || applied.modelName !== draft.modelName
+  function applyFilters(filters: typeof allUsageFilters) {
+    setSelection({ scope: filterScope, applied: filters, draft: filters })
+    setPage(1)
+  }
+  const filters = {
+    ...(applied.tokenId ? { token_id: applied.tokenId } : {}),
+    ...(applied.modelName ? { model_name: applied.modelName } : {}),
     start_timestamp: start
       ? Date.parse(`${start}T00:00:00+08:00`) / 1000
       : undefined,
@@ -140,7 +160,7 @@ export function DomesticWorkspaceUsage(props: {
       let file: Blob
       try {
         const response = await api.get<Blob>(`${path}/export`, {
-          params: dates,
+          params: filters,
           responseType: 'blob',
           skipErrorHandler: true,
         })
@@ -190,6 +210,8 @@ export function DomesticWorkspaceUsage(props: {
       project?.project_role,
       start,
       end,
+      applied.tokenId,
+      applied.modelName,
       page,
       pageSize,
     ],
@@ -198,7 +220,7 @@ export function DomesticWorkspaceUsage(props: {
       const { data } = await api.get<Result<Usage>>(path, {
         signal,
         skipErrorHandler: true,
-        params: { ...dates, page, page_size: pageSize },
+        params: { ...filters, page, page_size: pageSize },
       })
       const reply = requireServerSuccess(data).data
       if (!reply || !Array.isArray(reply.items)) {
@@ -208,6 +230,8 @@ export function DomesticWorkspaceUsage(props: {
     },
   })
   const result = usage.data
+  const keyOptions = result?.filters?.keys ?? []
+  const modelOptions = result?.filters?.models ?? []
   const dateFormat = new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
     timeZone: 'Asia/Shanghai',
     dateStyle: 'short',
@@ -353,6 +377,91 @@ export function DomesticWorkspaceUsage(props: {
                 </Button>
               </fieldset>
             </div>
+            {scope.canRead && (
+              <form
+                className='mt-3 flex flex-wrap items-end gap-2'
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!invalidRange && changed) applyFilters(draft)
+                }}
+              >
+                <label className='grid min-w-0 gap-1 text-sm'>
+                  {t('API Key')}
+                  <NativeSelect
+                    value={draft.tokenId}
+                    onChange={(event) =>
+                      setSelection({
+                        scope: filterScope,
+                        applied,
+                        draft: {
+                          ...draft,
+                          tokenId: Number(event.target.value),
+                        },
+                      })
+                    }
+                  >
+                    <NativeSelectOption value={0}>
+                      {t('All keys')}
+                    </NativeSelectOption>
+                    {draft.tokenId > 0 &&
+                      !keyOptions.some((key) => key.id === draft.tokenId) && (
+                        <NativeSelectOption value={draft.tokenId}>
+                          #{draft.tokenId}
+                        </NativeSelectOption>
+                      )}
+                    {keyOptions.map((key) => (
+                      <NativeSelectOption key={key.id} value={key.id}>
+                        {key.name ? `${key.name} · #${key.id}` : `#${key.id}`}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </label>
+                <label className='grid min-w-0 gap-1 text-sm'>
+                  {t('Model')}
+                  <NativeSelect
+                    value={draft.modelName}
+                    onChange={(event) =>
+                      setSelection({
+                        scope: filterScope,
+                        applied,
+                        draft: { ...draft, modelName: event.target.value },
+                      })
+                    }
+                  >
+                    <NativeSelectOption value=''>
+                      {t('All models')}
+                    </NativeSelectOption>
+                    {draft.modelName &&
+                      !modelOptions.includes(draft.modelName) && (
+                        <NativeSelectOption value={draft.modelName}>
+                          {draft.modelName}
+                        </NativeSelectOption>
+                      )}
+                    {modelOptions.map((model) => (
+                      <NativeSelectOption key={model} value={model}>
+                        {model}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </label>
+                <Button
+                  type='submit'
+                  size='sm'
+                  disabled={!changed || invalidRange}
+                >
+                  {t('Apply')}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='ghost'
+                  disabled={!changed && !applied.tokenId && !applied.modelName}
+                  onClick={() => applyFilters(allUsageFilters)}
+                >
+                  {t('Clear filters')}
+                </Button>
+              </form>
+            )}
             {invalidRange && (
               <p role='alert'>{t('End time must be after start time.')}</p>
             )}

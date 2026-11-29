@@ -205,7 +205,7 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   expect(screen.getByLabelText('End')).toHaveValue('')
 })
 
-test('exports the filtered project and complete Beijing billing month without list pagination', async () => {
+test('applied key and model filter totals, rows and CSV for the selected project and month', async () => {
   const file = new Blob(['request_id,quota\r\n'], {
     type: 'text/csv;charset=utf-8',
   })
@@ -224,38 +224,47 @@ test('exports the filtered project and complete Beijing billing month without li
   )
   let finish: (() => void) | undefined
   try {
-    get.mockImplementation(async (path: string) => {
-      if (path === '/api/domestic/workspace') {
+    get.mockImplementation(
+      async (path: string, config: { params?: Record<string, unknown> }) => {
+        if (path === '/api/domestic/workspace') {
+          return {
+            data: {
+              success: true,
+              data: { projects: [{ id: 21, name: 'App', is_default: false }] },
+            },
+          }
+        }
+        if (path.endsWith('/export')) {
+          await new Promise<void>((resolve) => {
+            finish = resolve
+          })
+          return { data: file }
+        }
+        const filtered =
+          config?.params?.token_id === 9 &&
+          config?.params?.model_name === 'deepseek-chat'
         return {
           data: {
             success: true,
-            data: { projects: [{ id: 21, name: 'App', is_default: false }] },
+            data: {
+              items: [],
+              filters: {
+                keys: [{ id: 9, name: 'service' }],
+                models: ['deepseek-chat'],
+              },
+              total: 0,
+              page: 1,
+              page_size: 20,
+              charged_quota: filtered ? 42000 : 100000,
+              refunded_quota: 0,
+              net_quota: 0,
+              input_tokens: 0,
+              output_tokens: 0,
+            },
           },
         }
       }
-      if (path.endsWith('/export')) {
-        await new Promise<void>((resolve) => {
-          finish = resolve
-        })
-        return { data: file }
-      }
-      return {
-        data: {
-          success: true,
-          data: {
-            items: [],
-            total: 0,
-            page: 1,
-            page_size: 20,
-            charged_quota: 0,
-            refunded_quota: 0,
-            net_quota: 0,
-            input_tokens: 0,
-            output_tokens: 0,
-          },
-        },
-      }
-    })
+    )
     render(
       <QueryClientProvider
         client={
@@ -273,6 +282,19 @@ test('exports the filtered project and complete Beijing billing month without li
     })
     const button = screen.getByRole('button', { name: /CSV/ })
     await waitFor(() => expect(button).toBeEnabled())
+    expect(screen.getByText(formatLogQuota(100000))).toBeVisible()
+    const apply = screen.getByRole('button', { name: 'Apply' })
+    expect(apply).toBeDisabled()
+    fireEvent.change(screen.getByRole('combobox', { name: 'API Key' }), {
+      target: { value: '9' },
+    })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
+      target: { value: 'deepseek-chat' },
+    })
+    expect(apply).toBeEnabled()
+    expect(screen.queryByText(formatLogQuota(42000))).not.toBeInTheDocument()
+    fireEvent.click(apply)
+    expect(await screen.findByText(formatLogQuota(42000))).toBeVisible()
     fireEvent.click(button)
     await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'))
     expect(button).toBeDisabled()
@@ -281,6 +303,8 @@ test('exports the filtered project and complete Beijing billing month without li
       expect.objectContaining({
         responseType: 'blob',
         params: {
+          token_id: 9,
+          model_name: 'deepseek-chat',
           start_timestamp: Date.UTC(2028, 0, 31, 16) / 1000,
           end_timestamp: Date.UTC(2028, 1, 29, 16) / 1000,
         },
@@ -295,6 +319,12 @@ test('exports the filtered project and complete Beijing billing month without li
       download: 'bills-project-21-2028-02-01-2028-02-29.csv',
       href: 'blob:usage-export',
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(await screen.findByText(formatLogQuota(100000))).toBeVisible()
+    expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('21')
+    expect(screen.getByLabelText('Billing month')).toHaveValue('2028-02')
+    expect(screen.getByRole('combobox', { name: 'API Key' })).toHaveValue('0')
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('')
   } finally {
     download.mockRestore()
     vi.unstubAllGlobals()

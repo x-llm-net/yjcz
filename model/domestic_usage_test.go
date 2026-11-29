@@ -33,9 +33,9 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	// Model token no longer exists; historical ownership and the billed key name survive.
 	entries := []Log{
 		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 100, Quota: 70, TokenName: "deleted-key", ModelName: "sample", PromptTokens: 14, CompletionTokens: 3, RequestId: "req-charge", Content: "private-prompt", Other: "hidden-route", UpstreamRequestId: "upstream-identity", ChannelId: 88},
-		{UserId: 1, TokenId: 11, Type: LogTypeRefund, CreatedAt: 110, Quota: 25, RequestId: "req-refund"},
-		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 120, Quota: 5, RequestId: "req-delta"},
-		{UserId: 1, TokenId: 12, Type: LogTypeConsume, CreatedAt: 105, Quota: 10, RequestId: "other-project"},
+		{UserId: 1, TokenId: 11, Type: LogTypeRefund, CreatedAt: 110, Quota: 25, ModelName: "sample", RequestId: "req-refund"},
+		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 120, Quota: 5, ModelName: "sample_%", RequestId: "req-delta"},
+		{UserId: 1, TokenId: 12, Type: LogTypeConsume, CreatedAt: 105, Quota: 10, ModelName: "sample", RequestId: "other-project"},
 		{UserId: 2, TokenId: 11, Type: LogTypeConsume, CreatedAt: 104, Quota: 1000, RequestId: "wrong-owner"},
 		{UserId: 1, TokenId: 13, Type: LogTypeConsume, CreatedAt: 107, Quota: 1000, RequestId: "wrong-project"},
 		{UserId: 2, TokenId: 13, Type: LogTypeConsume, CreatedAt: 107, Quota: 30, RequestId: "other-owner"},
@@ -95,6 +95,45 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	require.Len(t, account.Items, 4)
 	assert.Equal(t, second.ID, account.Items[2].ProjectID)
 	assert.Equal(t, "Analytics", account.Items[2].ProjectName)
+
+	keyID := 11
+	selection := DomesticUsageQuery{TokenID: &keyID, ModelName: "sample", Page: 1, PageSize: 20}
+	filtered, err := GetDomesticUsage(mainDB, logDB, 1, 0, selection)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, filtered.Total)
+	assert.EqualValues(t, 45, filtered.NetQuota)
+	assert.EqualValues(t, 25, filtered.RefundedQuota)
+	assert.EqualValues(t, 14, filtered.InputTokens)
+	assert.Equal(t, []string{"sample", "sample_%"}, filtered.Filters.Models)
+	assert.Equal(t, []DomesticUsageKeyChoice{{ID: 12}, {ID: 11, Name: "deleted-key"}}, filtered.Filters.Keys)
+	var selectedExport []DomesticUsageItem
+	require.NoError(t, StreamDomesticScopedUsage(mainDB, logDB, 1, 0, selection, func(item DomesticUsageItem) error {
+		selectedExport = append(selectedExport, item)
+		return nil
+	}))
+	assert.Equal(t, filtered.Items, selectedExport)
+	selection.ModelName = "sample_%"
+	literal, err := GetDomesticUsage(mainDB, logDB, 1, project, selection)
+	require.NoError(t, err)
+	require.Len(t, literal.Items, 1)
+	assert.Equal(t, "req-delta", literal.Items[0].RequestID)
+	selection.ModelName = "SAMPLE_%"
+	missing, err := GetDomesticUsage(mainDB, logDB, 1, project, selection)
+	require.NoError(t, err)
+	assert.Zero(t, missing.Total)
+	assert.Empty(t, missing.Items)
+	foreignKey := 13
+	selection.TokenID = &foreignKey
+	selection.ModelName = ""
+	foreignPage, err := GetDomesticUsage(mainDB, logDB, 1, project, selection)
+	require.NoError(t, err)
+	assert.Zero(t, foreignPage.Total)
+	assert.Zero(t, foreignPage.NetQuota)
+	assert.Equal(t, []DomesticUsageKeyChoice{{ID: 11, Name: "deleted-key"}}, foreignPage.Filters.Keys)
+	require.NoError(t, StreamDomesticScopedUsage(mainDB, logDB, 1, project, selection, func(item DomesticUsageItem) error {
+		t.Fatalf("foreign key filter returned a record: %v", item.RequestID)
+		return nil
+	}))
 
 	require.NoError(t, mainDB.Model(&DomesticAccount{}).Where("id = ?", first.Account.ID).Update("kind", "enterprise").Error)
 	member := DomesticAccountMember{AccountID: first.Account.ID, UserID: 2, Role: "member"}

@@ -12,6 +12,8 @@ type DomesticUsageQuery struct {
 	AccountID      int
 	StartTimestamp int64
 	EndTimestamp   int64
+	TokenID        *int
+	ModelName      string
 	Page           int
 	PageSize       int
 }
@@ -44,10 +46,21 @@ type DomesticUsageTotals struct {
 
 type DomesticUsagePage struct {
 	DomesticUsageTotals
-	Page     int                 `json:"page"`
-	PageSize int                 `json:"page_size"`
-	NetQuota int64               `json:"net_quota"`
-	Items    []DomesticUsageItem `json:"items"`
+	Page     int                  `json:"page"`
+	PageSize int                  `json:"page_size"`
+	NetQuota int64                `json:"net_quota"`
+	Items    []DomesticUsageItem  `json:"items"`
+	Filters  DomesticUsageFilters `json:"filters"`
+}
+
+type DomesticUsageKeyChoice struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+type DomesticUsageFilters struct {
+	Keys   []DomesticUsageKeyChoice `json:"keys"`
+	Models []string                 `json:"models"`
 }
 
 var ErrDomesticUsageQuery = errors.New("Invalid usage time range or pagination")
@@ -56,14 +69,25 @@ var ErrDomesticUsageQuery = errors.New("Invalid usage time range or pagination")
 // initial charge plus later debits or refunds, each with its own log request ID.
 // The span totals can therefore include refunds for charges from a prior span.
 func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticUsageQuery) (DomesticUsagePage, error) {
-	page := DomesticUsagePage{Page: q.Page, PageSize: q.PageSize, Items: []DomesticUsageItem{}}
+	page := DomesticUsagePage{Page: q.Page, PageSize: q.PageSize, Items: []DomesticUsageItem{}, Filters: DomesticUsageFilters{Keys: []DomesticUsageKeyChoice{}, Models: []string{}}}
 	if q.Page < 1 || q.PageSize < 1 || q.PageSize > 100 || q.Page-1 > math.MaxInt/q.PageSize {
 		return page, ErrDomesticUsageQuery
 	}
-	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q.AccountID, q.StartTimestamp, q.EndTimestamp)
+	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q)
 	if err != nil || scope.query == nil {
 		return page, err
 	}
+	// Keep choices within the same authorized date range even when a selected
+	// combination has no rows. Historical names remain available for revoked keys.
+	const maxChoices = 200
+	if err := scope.query.Session(&gorm.Session{}).Select("token_id AS id, MAX(token_name) AS name").Group("token_id").Order("token_id DESC").Limit(maxChoices).Scan(&page.Filters.Keys).Error; err != nil {
+		return page, err
+	}
+	column := domesticUsageModelColumn()
+	if err := scope.query.Session(&gorm.Session{}).Select("DISTINCT " + column + " AS model_choice").Where("model_name <> ''").Order("model_choice").Limit(maxChoices).Scan(&page.Filters.Models).Error; err != nil {
+		return page, err
+	}
+	scope.query = q.filterRows(scope.query)
 	query := scope.query
 	// Charge and refund quotas are both stored as positive magnitudes on the original logs.
 	if err := query.Session(&gorm.Session{}).Select(`COUNT(*) AS total,
@@ -94,9 +118,10 @@ type domesticUsageScope struct {
 	keyLinks map[int]DomesticProjectKey
 }
 
-func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID, accountID int, startTime, endTime int64) (domesticUsageScope, error) {
+func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticUsageQuery) (domesticUsageScope, error) {
 	var scope domesticUsageScope
-	if startTime < 0 || endTime < 0 || (endTime != 0 && endTime <= startTime) {
+	accountID, startTime, endTime := q.AccountID, q.StartTimestamp, q.EndTimestamp
+	if startTime < 0 || endTime < 0 || (endTime != 0 && endTime <= startTime) || (q.TokenID != nil && *q.TokenID <= 0) {
 		return scope, ErrDomesticUsageQuery
 	}
 	if userID <= 0 || projectID < 0 || accountID < 0 || accountID > 0 && projectID > 0 {
@@ -172,6 +197,24 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID, accountID 
 	return scope, nil
 }
 
+func domesticUsageModelColumn() string {
+	// The default MySQL collation can fold distinct, case-sensitive model IDs.
+	if common.UsingLogDatabase(common.DatabaseTypeMySQL) {
+		return "CAST(model_name AS BINARY)"
+	}
+	return "model_name"
+}
+
+func (q DomesticUsageQuery) filterRows(query *gorm.DB) *gorm.DB {
+	if q.TokenID != nil {
+		query = query.Where("token_id = ?", *q.TokenID)
+	}
+	if q.ModelName != "" {
+		query = query.Where(domesticUsageModelColumn()+" = ?", q.ModelName)
+	}
+	return query
+}
+
 func (scope domesticUsageScope) rows() *gorm.DB {
 	order := "created_at DESC, id DESC"
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
@@ -209,10 +252,11 @@ func StreamDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, startTim
 }
 
 func StreamDomesticScopedUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticUsageQuery, write func(DomesticUsageItem) error) error {
-	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q.AccountID, q.StartTimestamp, q.EndTimestamp)
+	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q)
 	if err != nil || scope.query == nil {
 		return err
 	}
+	scope.query = q.filterRows(scope.query)
 	rows, err := scope.rows().Rows()
 	if err != nil {
 		return err
