@@ -177,3 +177,99 @@ test('the bills month selector covers the whole Beijing month and stays consiste
   expect(screen.getByLabelText('Start')).toHaveValue('')
   expect(screen.getByLabelText('End')).toHaveValue('')
 })
+
+test('exports the filtered project and complete Beijing billing month without list pagination', async () => {
+  const file = new Blob(['request_id,quota\r\n'], {
+    type: 'text/csv;charset=utf-8',
+  })
+  const blobUrl = vi.fn(() => 'blob:usage-export')
+  const revoke = vi.fn()
+  const download = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(() => {})
+  const originalURL = URL
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends originalURL {}, {
+      createObjectURL: blobUrl,
+      revokeObjectURL: revoke,
+    })
+  )
+  let finish: (() => void) | undefined
+  try {
+    get.mockImplementation(async (path: string) => {
+      if (path === '/api/domestic/workspace') {
+        return {
+          data: {
+            success: true,
+            data: { projects: [{ id: 21, name: 'App', is_default: false }] },
+          },
+        }
+      }
+      if (path.endsWith('/export')) {
+        await new Promise<void>((resolve) => {
+          finish = resolve
+        })
+        return { data: file }
+      }
+      return {
+        data: {
+          success: true,
+          data: {
+            items: [],
+            total: 0,
+            page: 1,
+            page_size: 20,
+            charged_quota: 0,
+            refunded_quota: 0,
+            net_quota: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+          },
+        },
+      }
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <DomesticWorkspaceUsage userId={11} mode='bills' />
+      </QueryClientProvider>
+    )
+    fireEvent.change(await screen.findByLabelText('Project'), {
+      target: { value: '21' },
+    })
+    fireEvent.change(screen.getByLabelText('Billing month'), {
+      target: { value: '2028-02' },
+    })
+    const button = screen.getByRole('button', { name: /CSV/ })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'))
+    expect(button).toBeDisabled()
+    expect(get).toHaveBeenCalledWith(
+      '/api/domestic/projects/21/usage/export',
+      expect.objectContaining({
+        responseType: 'blob',
+        params: {
+          start_timestamp: Date.UTC(2028, 0, 31, 16) / 1000,
+          end_timestamp: Date.UTC(2028, 1, 29, 16) / 1000,
+        },
+      })
+    )
+    finish?.()
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1))
+    expect(blobUrl).toHaveBeenCalledWith(file)
+    expect(revoke).toHaveBeenCalledWith('blob:usage-export')
+    const anchor = download.mock.instances[0]
+    expect(anchor).toMatchObject({
+      download: 'bills-project-21-2028-02-01-2028-02-29.csv',
+      href: 'blob:usage-export',
+    })
+  } finally {
+    download.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

@@ -16,13 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import {
   ArrowDownLeft,
   ArrowUpRight,
   Calculator,
   ChevronLeft,
   ChevronRight,
+  Download,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -104,6 +106,64 @@ export function DomesticWorkspaceUsage(props: {
       ? start.slice(0, 7)
       : ''
   const invalidRange = Boolean(start && end && start > end)
+  const path = project
+    ? `/api/domestic/projects/${project.id}/usage`
+    : '/api/domestic/usage'
+  const dates = {
+    start_timestamp: start
+      ? Date.parse(`${start}T00:00:00+08:00`) / 1000
+      : undefined,
+    end_timestamp: end
+      ? Date.parse(`${end}T00:00:00+08:00`) / 1000 + 86400
+      : undefined,
+  }
+  const exportCsv = useMutation({
+    retry: false,
+    mutationFn: async () => {
+      if (!scope.canRead || invalidRange) return
+      let file: Blob
+      try {
+        const response = await api.get<Blob>(`${path}/export`, {
+          params: dates,
+          responseType: 'blob',
+          skipErrorHandler: true,
+        })
+        file = response.data
+        if (
+          !(file instanceof Blob) ||
+          !file.type.toLowerCase().startsWith('text/csv')
+        ) {
+          throw new Error(t('Failed to export logs'))
+        }
+      } catch (error) {
+        if (
+          isAxiosError(error) &&
+          error.response?.data instanceof Blob &&
+          error.response.data.type.includes('json')
+        ) {
+          const body: unknown = await new Response(error.response.data)
+            .json()
+            .catch(() => null)
+          throw new Error(
+            getServerErrorMessage(body, t('Failed to export logs'))
+          )
+        }
+        throw error
+      }
+      const url = URL.createObjectURL(file)
+      try {
+        const anchor = document.createElement('a')
+        anchor.href = url
+        const scopeLabel = project ? `project-${project.id}` : 'account'
+        anchor.download = `${[props.mode, scopeLabel, start, end]
+          .filter(Boolean)
+          .join('-')}.csv`
+        anchor.click()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    },
+  })
   const usage = useQuery({
     queryKey: [
       'domestic-project-usage',
@@ -119,25 +179,11 @@ export function DomesticWorkspaceUsage(props: {
     ],
     enabled: scope.canRead && !invalidRange,
     queryFn: async ({ signal }) => {
-      const { data } = await api.get<Result<Usage>>(
-        project
-          ? `/api/domestic/projects/${project.id}/usage`
-          : '/api/domestic/usage',
-        {
-          signal,
-          skipErrorHandler: true,
-          params: {
-            page,
-            page_size: pageSize,
-            start_timestamp: start
-              ? Date.parse(`${start}T00:00:00+08:00`) / 1000
-              : undefined,
-            end_timestamp: end
-              ? Date.parse(`${end}T00:00:00+08:00`) / 1000 + 86400
-              : undefined,
-          },
-        }
-      )
+      const { data } = await api.get<Result<Usage>>(path, {
+        signal,
+        skipErrorHandler: true,
+        params: { ...dates, page, page_size: pageSize },
+      })
       const reply = requireServerSuccess(data).data
       if (!reply || !Array.isArray(reply.items)) {
         throw new Error('Invalid response')
@@ -162,7 +208,29 @@ export function DomesticWorkspaceUsage(props: {
             defaultValue: '账户下项目密钥的实际用量与计费流水。',
           }
         )}
-      />
+      >
+        <Button
+          variant='outline'
+          disabled={
+            !scope.canRead ||
+            invalidRange ||
+            !usage.isSuccess ||
+            exportCsv.isPending
+          }
+          aria-busy={exportCsv.isPending}
+          onClick={() => exportCsv.mutate()}
+        >
+          <Download aria-hidden='true' size={16} />
+          {exportCsv.isPending
+            ? t('Exporting CSV…', { defaultValue: '正在导出 CSV…' })
+            : t('Export CSV', { defaultValue: '导出 CSV' })}
+        </Button>
+      </PageTitle>
+      {exportCsv.isError && (
+        <p role='alert'>
+          {getServerErrorMessage(exportCsv.error, t('Failed to export logs'))}
+        </p>
+      )}
       <Panel>
         <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
         {workspace.isPending && <p role='status'>{t('Loading…')}</p>}

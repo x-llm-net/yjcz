@@ -20,6 +20,7 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import {
   Activity,
   BookOpen,
+  Building2,
   ChevronLeft,
   ChevronRight,
   CircleUserRound,
@@ -55,6 +56,8 @@ import { DomesticWorkspaceEnterprise } from './workspace-enterprise'
 import { DomesticEnterpriseReview } from './workspace-enterprise-review'
 import { DomesticWorkspaceKeys } from './workspace-keys'
 import { DomesticWorkspacePage } from './workspace-page'
+import { DomesticRecharge } from './workspace-recharge'
+import { DomesticBankReconciliation } from './workspace-recharge-bank'
 import { DomesticWorkspaceUsage } from './workspace-usage'
 
 import './portal-shell.css'
@@ -70,6 +73,7 @@ const consoleSections = [
   'recharge',
   'activity',
   'reviews',
+  'bank-reconciliation',
   'discounts',
 ] as const
 
@@ -211,6 +215,8 @@ function ConsoleShell({ section }: { section: Section }) {
   let content
   if (section === 'reviews') {
     content = <DomesticEnterpriseReview />
+  } else if (section === 'bank-reconciliation') {
+    content = <DomesticBankReconciliation />
   } else if (section === 'discounts') {
     content = <DomesticDiscounts />
   } else {
@@ -226,6 +232,9 @@ function ConsoleShell({ section }: { section: Section }) {
   }
   if (user && section === 'activity') {
     content = <DomesticCampaigns />
+  }
+  if (user && section === 'recharge') {
+    content = <DomesticRecharge userId={user.id} />
   }
   if (user && section === 'keys') {
     content = <DomesticWorkspaceKeys userId={user.id} />
@@ -295,6 +304,11 @@ function ConsoleShell({ section }: { section: Section }) {
       : []),
     ...(user?.role === ROLE.SUPER_ADMIN
       ? [
+          {
+            id: 'bank-reconciliation',
+            text: t('Bank reconciliation'),
+            icon: Building2,
+          },
           {
             id: 'discounts',
             text: t('Model discounts'),

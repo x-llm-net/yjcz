@@ -395,6 +395,9 @@ func migrateDB() error {
 	if err := MigrateDomesticDiscounts(DB); err != nil {
 		return fmt.Errorf("migrate domestic account model discounts: %w", err)
 	}
+	if err := MigrateDomesticBankTopups(DB); err != nil {
+		return fmt.Errorf("migrate domestic bank top-up orders: %w", err)
+	}
 	if err := MigrateDomesticEnterprise(DB); err != nil {
 		return fmt.Errorf("migrate domestic enterprise accounts: %w", err)
 	}

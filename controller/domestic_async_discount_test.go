@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,6 +52,15 @@ func TestDomesticAsyncTaskDiscountSurvivesPriceChangeBeforePolling(t *testing.T)
 		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled, common.DataExportEnabled = oldRedis, oldMemory, oldBatch, oldLogs, oldExport
 		common.QuotaPerUnit, service.GetTaskAdaptorFunc = oldUnit, oldFactory
 		constant.TaskQueryLimit = oldLimit
+	})
+
+	// Keep the task's in-memory performance sample out of unrelated model
+	// square tests in this process.
+	const perfSetting = "perf_metrics_setting.enabled"
+	previousPerfSetting := config.GlobalConfig.ExportAllConfigs()[perfSetting]
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{perfSetting: "false"}))
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{perfSetting: previousPerfSetting}))
 	})
 
 	withTieredBillingConfig(t, map[string]string{modelName: "tiered_expr"}, map[string]string{modelName: `tier("standard", u("units") * 0.01)`})

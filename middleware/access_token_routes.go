@@ -59,6 +59,11 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/verify":                    accessTokenAnyRule,
 
 	// Domestic workspace and operations use signed-in dashboard sessions.
+	"GET /api/domestic/workspaces/:accountId/bank-topups/recipient":          accessTokenSessionRule,
+	"GET /api/domestic/workspaces/:accountId/bank-topups":                    accessTokenSessionRule,
+	"POST /api/domestic/workspaces/:accountId/bank-topups":                   accessTokenSessionRule,
+	"GET /api/domestic/admin/bank-topups":                                    accessTokenSessionRule,
+	"POST /api/domestic/admin/bank-topups/:orderId/confirm":                  accessTokenSessionRule,
 	"GET /api/domestic/admin/discounts":                                      accessTokenSessionRule,
 	"GET /api/domestic/admin/discounts/accounts":                             accessTokenSessionRule,
 	"PUT /api/domestic/admin/discounts":                                      accessTokenSessionRule,
@@ -76,6 +81,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/domestic/projects/:projectId/keys":                             accessTokenSessionRule,
 	"GET /api/domestic/projects/:projectId/members":                          accessTokenSessionRule,
 	"GET /api/domestic/projects/:projectId/usage":                            accessTokenSessionRule,
+	"GET /api/domestic/usage/export":                                         accessTokenSessionRule,
+	"GET /api/domestic/projects/:projectId/usage/export":                     accessTokenSessionRule,
 	"GET /api/domestic/usage":                                                accessTokenSessionRule,
 	"GET /api/domestic/workspace":                                            accessTokenSessionRule,
 	"GET /api/domestic/workspaces":                                           accessTokenSessionRule,
