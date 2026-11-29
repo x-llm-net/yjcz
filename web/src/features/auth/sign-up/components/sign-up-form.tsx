@@ -104,6 +104,7 @@ export function SignUpForm({
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
+    meta: { errorToast: false },
     queryFn: async ({ signal }) => {
       const response = await api.post<
         ApiResponse<{ title: string; amount_fen: number }>
