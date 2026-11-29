@@ -205,7 +205,7 @@ func auditResponseSuccess(status int, body []byte) bool {
 
 const accessTokenAuditContextKey = "access_token_request_audit"
 
-// TokenOperationAudit runs after UserAuth and before endpoint rate limits.
+// TokenOperationAudit runs after dashboard authentication and before endpoint rate limits.
 // Handlers add only allowlisted metadata; neither bodies nor raw errors are persisted.
 func TokenOperationAudit() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -257,6 +257,7 @@ func TokenOperationAudit() gin.HandlerFunc {
 			entry.Success = entry.Status < 400 && common.GetContextKeyBool(c, constant.ContextKeyTokenAuditSucceeded)
 		}
 		model.RecordAuditLog(c, entry)
+		common.SetContextKey(c, constant.ContextKeyAuditLogged, true)
 	}
 }
 

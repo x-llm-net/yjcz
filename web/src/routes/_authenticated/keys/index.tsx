@@ -16,11 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import z from 'zod'
 
 import { ApiKeys } from '@/features/keys'
 import { API_KEY_STATUS_OPTIONS } from '@/features/keys/constants'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 const apiKeySearchSchema = z.object({
   page: z.number().optional().catch(1),
@@ -35,5 +37,20 @@ const apiKeySearchSchema = z.object({
 
 export const Route = createFileRoute('/_authenticated/keys/')({
   validateSearch: apiKeySearchSchema,
+  beforeLoad: ({ location }) => {
+    const user = useAuthStore.getState().auth.user
+    if (user && user.role < ROLE.ADMIN) {
+      const source = new URL(location.href, window.location.origin)
+      const target = new URL('/portal/account/keys', source.origin)
+      for (const key of ['account_id', 'project_id']) {
+        const value = source.searchParams.get(key)
+        if (value !== null) target.searchParams.set(key, value)
+      }
+      throw redirect({
+        href: target.pathname + target.search + source.hash,
+        replace: true,
+      })
+    }
+  },
   component: ApiKeys,
 })

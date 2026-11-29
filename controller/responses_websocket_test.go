@@ -93,7 +93,7 @@ func setupResponsesWSRequestTest(t *testing.T) (*model.User, *model.Token) {
 	require.NoError(t, model.MigrateDomesticKeys(db))
 	// The shared in-memory limiter outlives each database fixture. Give every
 	// user a separate quota bucket, including when the tests run with -count.
-	user := &model.User{Id: 5062000 + int(responsesWSTestUserSequence.Add(1)), Username: "responses-ws-user", Status: common.UserStatusEnabled, Group: "default", Quota: 1000, AuthVersion: 1}
+	user := &model.User{Id: 5062000 + int(responsesWSTestUserSequence.Add(1)), Username: "responses-ws-user", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", Quota: 1000, AuthVersion: 1}
 	require.NoError(t, db.Create(user).Error)
 	token := &model.Token{UserId: user.Id, Key: "responseswstoken", Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100}
 	require.NoError(t, db.Create(token).Error)
@@ -203,8 +203,11 @@ func TestResponsesWSRequestRunnerRejectsRevokedCredentials(t *testing.T) {
 		{name: "exhausted token", status: http.StatusUnauthorized, update: func(t *testing.T, _ *model.User, token *model.Token) {
 			require.NoError(t, model.DB.Model(token).Update("remain_quota", 0).Error)
 		}},
-		{name: "disabled user", status: http.StatusForbidden, update: func(t *testing.T, user *model.User, _ *model.Token) {
+		{name: "disabled operator", status: http.StatusUnauthorized, update: func(t *testing.T, user *model.User, _ *model.Token) {
 			require.NoError(t, model.DB.Model(user).Update("status", common.UserStatusDisabled).Error)
+		}},
+		{name: "operator demoted", status: http.StatusUnauthorized, update: func(t *testing.T, user *model.User, _ *model.Token) {
+			require.NoError(t, model.DB.Model(user).Update("role", common.RoleCommonUser).Error)
 		}},
 		{name: "deleted token", status: http.StatusUnauthorized, update: func(t *testing.T, _ *model.User, token *model.Token) {
 			require.NoError(t, model.DB.Delete(token).Error)

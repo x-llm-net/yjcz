@@ -398,16 +398,16 @@ func TestTokenAuthRejectsKeysOfDeletedUser(t *testing.T) {
 			// which the API key lookup needs.
 			require.NoError(t, model.InitLogDB())
 			user := createMiddlewarePATUser(t, "deleted-key-owner", "deleted-key-owner-pat")
-			key := "deletedownerkey0123456789abcdefghijklmnopqrstuvwx"
-			require.NoError(t, model.DB.Create(&model.Token{
-				UserId: user.Id, Key: key, Name: "owner key", Status: common.TokenStatusEnabled,
-				ExpiredTime: -1, UnlimitedQuota: true,
-			}).Error)
+			workspace, err := model.GetDomesticWorkspace(model.DB, user.Id)
+			require.NoError(t, err)
+			issued, err := model.IssueDomesticKey(model.DB, user.Id, workspace.Projects[0].ID, "owner key")
+			require.NoError(t, err)
+			key := strings.TrimPrefix(issued.Key, "sk-")
 
 			for _, path := range []string{"/v1/chat/completions", "/api/usage/token"} {
 				assert.Equal(t, http.StatusOK, request(path, key).Code, path)
 			}
-			_, err := model.DeleteUserById(user.Id)
+			_, err = model.DeleteUserById(user.Id)
 			require.NoError(t, err)
 			for _, path := range []string{"/v1/chat/completions", "/api/usage/token"} {
 				response := request(path, key)

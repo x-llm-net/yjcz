@@ -163,8 +163,8 @@ func DisableDomesticKey(db *gorm.DB, userID, projectID, tokenID int) (DomesticKe
 	return domesticKeyView(mapping, token), nil
 }
 
-// ValidateDomesticKeyAccess checks the current authoritative state for project
-// credentials even when upstream authentication resolved the key from Redis.
+// ValidateDomesticKeyAccess uses the current database state for project
+// permissions and for the operator exception for unmapped keys.
 func ValidateDomesticKeyAccess(db *gorm.DB, token *Token) (bool, error) {
 	if token == nil || token.Id <= 0 {
 		return false, ErrTokenInvalid
@@ -195,6 +195,15 @@ func ValidateDomesticKeyAccess(db *gorm.DB, token *Token) (bool, error) {
 		return false, fmt.Errorf("%w: %v", ErrDatabase, err)
 	}
 	if state.TokenID == 0 {
+		var operator User
+		err = db.Select("id").Where("id = ? AND status = ? AND role IN ?", token.UserId, common.UserStatusEnabled,
+			[]int{common.RoleAdminUser, common.RoleRootUser}).Take(&operator).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, ErrTokenInvalid
+		}
+		if err != nil {
+			return false, fmt.Errorf("%w: %v", ErrDatabase, err)
+		}
 		return false, nil
 	}
 	if !state.Allowed {

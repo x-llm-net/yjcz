@@ -192,6 +192,33 @@ func TestDomesticProjectLegacyKeyMigration(t *testing.T) {
 	other := Token{UserId: 2, Name: "old official key", Key: "official-secret"}
 	require.NoError(t, db.Create(&other).Error)
 	ok, err = ValidateDomesticKeyAccess(db, &other)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrTokenInvalid)
 	assert.False(t, ok)
+}
+
+func TestUnmappedKeyRequiresCurrentOperatorRole(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	token := Token{UserId: 2, Key: "unmapped-operator-key", Status: common.TokenStatusEnabled}
+	require.NoError(t, db.Create(&token).Error)
+	for _, test := range []struct {
+		role, status int
+		allowed      bool
+	}{
+		{common.RoleRootUser, common.UserStatusEnabled, true},
+		{common.RoleAdminUser, common.UserStatusEnabled, true},
+		{common.RoleCommonUser, common.UserStatusEnabled, false},
+		{common.RoleAdminUser, common.UserStatusDisabled, false},
+	} {
+		require.NoError(t, db.Model(&User{}).Where("id = ?", token.UserId).
+			Updates(map[string]any{"role": test.role, "status": test.status}).Error)
+		isProject, err := ValidateDomesticKeyAccess(db, &token)
+		assert.False(t, isProject)
+		if test.allowed {
+			require.NoError(t, err)
+		} else {
+			require.ErrorIs(t, err, ErrTokenInvalid)
+		}
+	}
 }
