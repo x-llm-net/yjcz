@@ -50,7 +50,11 @@ func Distribute() func(c *gin.Context) {
 			abortWithOpenAiMessage(c, invalidRequestStatus(err), i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
 		}
-		_, pinned, _ := constraints.ResolvedPin()
+		pin, pinned, _ := constraints.ResolvedPin()
+		if shouldSelectChannel && !DomesticProjectModelAllowed(c, modelRequest.Model, pin.ChannelId) {
+			abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenNoModelAccess))
+			return
+		}
 		if !pinned {
 			// Select a channel for the user
 			// check token model mapping
@@ -594,6 +598,22 @@ func TokenModelLimitAllows(limit map[string]bool, model string) bool {
 		return true
 	}
 	return limit[ratio_setting.RoutingMatchModelName(model)]
+}
+
+// DomesticProjectModelAllowed uses the public client model ID before routing
+// aliases or channel-specific upstream names are applied. A pinned route must
+// still serve that model in one of the project's currently authorized groups.
+func DomesticProjectModelAllowed(c *gin.Context, modelName string, pinnedChannelID int) bool {
+	if !common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		return true
+	}
+	group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+	groups := []string{group}
+	if group == "auto" {
+		groups = service.GetRequestAutoGroups(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup))
+	}
+	return model.DomesticModelListed(modelName, groups) &&
+		(pinnedChannelID == 0 || model.IsChannelEnabledForAnyGroupModel(groups, modelName, pinnedChannelID))
 }
 
 // 修复 #4834: GET /v1/video/generations/:task_id && /v1/video/:task_id 此前不解析 model，

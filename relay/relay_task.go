@@ -91,6 +91,14 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		}
 	}
 
+	if !middleware.DomesticProjectModelAllowed(c, info.OriginModelName, originTask.ChannelId) {
+		return service.TaskErrorWrapperLocal(errors.New("model is not available"), "model_not_found", http.StatusForbidden)
+	}
+	archivedModel := originTask.Properties.OriginModelName
+	if archivedModel != "" && archivedModel != info.OriginModelName && !middleware.DomesticProjectModelAllowed(c, archivedModel, 0) {
+		return service.TaskErrorWrapperLocal(errors.New("model is not available"), "model_not_found", http.StatusForbidden)
+	}
+
 	// 锁定到原始任务的渠道（重试时复用同一渠道，轮换 key）
 	ch, err := model.GetChannelById(originTask.ChannelId, true)
 	if err != nil {

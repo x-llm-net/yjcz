@@ -12,10 +12,12 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	appdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -27,6 +29,71 @@ import (
 
 type streamedBodyStorage struct {
 	common.BodyStorage
+}
+
+func TestDomesticProjectNewSubmitsRequirePublishedModelBeforeChannelSelection(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	for _, tc := range []struct {
+		path, method, body string
+		pinned, plugin     bool
+		expected           int
+	}{
+		{"/v1/chat/completions", http.MethodPost, `{"model":"gpt-4o"}`, false, false, http.StatusForbidden},
+		{"/v1/images/generations", http.MethodPost, `{"model":"gpt-image-1"}`, true, true, http.StatusForbidden},
+		{"/v1/videos/task-1", http.MethodGet, "", false, false, http.StatusNoContent},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			router := gin.New()
+			router.Handle(tc.method, tc.path, func(c *gin.Context) {
+				common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+				if tc.pinned {
+					service.GetChannelConstraints(c).AddPin(appdto.ChannelPin{ChannelId: 123, Source: appdto.PinSourceOriginTask, Rank: appdto.PinRankOriginTask})
+				}
+				if tc.plugin {
+					c.Set("resolved_task_model", "gpt-image-1")
+				}
+				c.Next()
+			}, Distribute(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(w, req)
+			assert.Equal(t, tc.expected, w.Code)
+		})
+	}
+}
+
+func TestDomesticProjectPinnedChannelMustServeModelForCurrentGroup(t *testing.T) {
+	previousDB, previousMain, previousLog := model.DB, common.MainDatabaseType(), common.LogDatabaseType()
+	previousPath, previousMaster, previousCache := common.SQLitePath, common.IsMasterNode, common.MemoryCacheEnabled
+	t.Cleanup(func() {
+		model.InvalidatePricingCache()
+		model.DB = previousDB
+		common.SetDatabaseTypes(previousMain, previousLog)
+		common.SQLitePath, common.IsMasterNode, common.MemoryCacheEnabled = previousPath, previousMaster, previousCache
+	})
+	t.Setenv("SQL_DSN", "")
+	common.SQLitePath, common.IsMasterNode, common.MemoryCacheEnabled = t.TempDir()+"/project.db", false, false
+	require.NoError(t, model.InitDB())
+	db := model.DB
+	connection, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, connection.Close()) })
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.Model{}, &model.Vendor{}))
+	const name = "deepseek-chat"
+	for index, group := range []string{"project", "other"} {
+		channel := model.Channel{Id: index + 1, Name: group, Group: group, Models: name, Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeOpenAI}
+		require.NoError(t, db.Create(&channel).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: group, Model: name, ChannelId: channel.Id, Enabled: true}).Error)
+	}
+	model.InvalidatePricingCache()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+	common.SetContextKey(c, constant.ContextKeyUsingGroup, "project")
+	assert.True(t, DomesticProjectModelAllowed(c, name, 0))
+	assert.True(t, DomesticProjectModelAllowed(c, name, 1))
+	assert.False(t, DomesticProjectModelAllowed(c, name, 2))
 }
 
 func (streamedBodyStorage) Bytes() ([]byte, error) {

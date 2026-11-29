@@ -230,7 +230,7 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func ListModels(c *gin.Context, modelType int) {
+func listableAPIKeyModels(c *gin.Context, requested string) ([]dto.OpenAIModels, error) {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel {
 		userId := c.GetInt("id")
@@ -242,14 +242,9 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 
-	userModelNames := make([]string, 0)
 	groups, err := getModelListGroups(c)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "get user group failed",
-		})
-		return
+		return nil, err
 	}
 	ownerGroups := groups.ownerGroups
 	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
@@ -263,27 +258,66 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	models := service.GetGroupsEnabledModels(ownerGroups)
-	for _, modelName := range models {
-		if modelLimitEnable {
-			matchingName := ratio_setting.RoutingMatchModelName(modelName)
-			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
+	if common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		prices := model.DomesticListedPricing(ownerGroups)
+		visible := make([]model.Pricing, 0, len(prices))
+		for _, price := range prices {
+			if requested != "" && requested != price.ModelName {
 				continue
 			}
+			if apiKeyListsModel(price.ModelName, tokenModelLimit, acceptUnsetRatioModel) {
+				visible = append(visible, price)
+			}
 		}
-		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
-			continue
+		if err := model.CompleteDomesticMediaEndpoints(c.Request.Context(), visible); err != nil {
+			return nil, err
 		}
-		userModelNames = append(userModelNames, modelName)
+		items := make([]dto.OpenAIModels, 0, len(visible))
+		for _, price := range visible {
+			public, ok := domesticPublicModel(price)
+			if ok {
+				items = append(items, dto.OpenAIModels{
+					Id: public.ModelName, Object: "model", Created: 1626777600,
+					OwnedBy: public.Family, SupportedEndpointTypes: public.SupportedEndpointTypes,
+				})
+			}
+		}
+		slices.SortFunc(items, func(a, b dto.OpenAIModels) int {
+			return strings.Compare(a.Id, b.Id)
+		})
+		return items, nil
 	}
 
+	userModelNames := make([]string, 0)
+	for _, modelName := range service.GetGroupsEnabledModels(ownerGroups) {
+		if apiKeyListsModel(modelName, tokenModelLimit, acceptUnsetRatioModel) {
+			userModelNames = append(userModelNames, modelName)
+		}
+	}
 	ownerByModel := map[string]string{}
 	if len(ownerGroups) > 0 {
 		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)
 	}
-	userOpenAiModels := make([]dto.OpenAIModels, 0, len(userModelNames))
+	items := make([]dto.OpenAIModels, 0, len(userModelNames))
 	for _, modelName := range userModelNames {
-		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel))
+		items = append(items, buildOpenAIModel(modelName, ownerByModel))
+	}
+	return items, nil
+}
+
+func apiKeyListsModel(name string, limit map[string]bool, acceptUnsetRatio bool) bool {
+	if limit != nil && !limit[name] && !limit[ratio_setting.RoutingMatchModelName(name)] {
+		return false
+	}
+	return acceptUnsetRatio || helper.HasModelBillingConfig(name)
+}
+
+func ListModels(c *gin.Context, modelType int) {
+	userOpenAiModels, err := listableAPIKeyModels(c, "")
+	if err != nil {
+		common.SysError("API key model list: " + err.Error())
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "get user group failed"})
+		return
 	}
 
 	switch modelType {
@@ -362,7 +396,20 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
-	if aiModel, ok := openAIModelsMap[modelId]; ok {
+	aiModel, ok := openAIModelsMap[modelId]
+	missingStatus := http.StatusOK
+	if common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		missingStatus = http.StatusNotFound
+		visible, err := listableAPIKeyModels(c, modelId)
+		if err != nil {
+			common.SysError("domestic model lookup: " + err.Error())
+		}
+		ok = err == nil && len(visible) == 1 && visible[0].Id == modelId
+		if ok {
+			aiModel = visible[0]
+		}
+	}
+	if ok {
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
 			c.JSON(200, dto.AnthropicModel{
@@ -381,7 +428,7 @@ func RetrieveModel(c *gin.Context, modelType int) {
 			Param:   "model",
 			Code:    "model_not_found",
 		}
-		c.JSON(200, gin.H{
+		c.JSON(missingStatus, gin.H{
 			"error": openAIError,
 		})
 	}

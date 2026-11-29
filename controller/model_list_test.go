@@ -710,3 +710,78 @@ func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {
 	require.NoError(t, db.First(&stored, user.Id).Error)
 	assert.Equal(t, hashedPassword, stored.Password)
 }
+
+func TestDomesticProjectKeyModelDiscovery(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	db := setupModelListControllerTestDB(t)
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+	const visible = "deepseek-chat"
+	const denied = "qwen3-max"
+	const disabled = "glm-4-private"
+	for index, route := range []struct{ group, names string }{
+		{"project", visible + "," + denied + "," + disabled + ",gpt-4o"},
+		{"other", "qwen3-plus"},
+	} {
+		channel := model.Channel{Id: 851 + index, Type: constant.ChannelTypeOpenAI, Name: "private-route", Status: common.ChannelStatusEnabled, Group: route.group, Models: route.names}
+		require.NoError(t, db.Create(&channel).Error)
+		for _, name := range strings.Split(route.names, ",") {
+			require.NoError(t, db.Create(&model.Ability{Group: route.group, Model: name, ChannelId: channel.Id, Enabled: true}).Error)
+		}
+	}
+	meta := model.Model{ModelName: visible, Endpoints: `{"private-upstream":"/upstream/private"}`, Status: 1}
+	require.NoError(t, db.Create(&meta).Error)
+	hidden := model.Model{ModelName: disabled, Status: 1}
+	require.NoError(t, db.Create(&hidden).Error)
+	require.NoError(t, db.Model(&hidden).Update("status", 0).Error)
+	request := func(id string, format int) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+		common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "other")
+		common.SetContextKey(c, constant.ContextKeyTokenGroup, "project")
+		common.SetContextKey(c, constant.ContextKeyTokenModelLimitEnabled, true)
+		common.SetContextKey(c, constant.ContextKeyTokenModelLimit, map[string]bool{visible: true, disabled: true, "qwen3-plus": true, "gpt-4o": true})
+		if id == "" {
+			ListModels(c, format)
+		} else {
+			c.Params = gin.Params{{Key: "model", Value: id}}
+			RetrieveModel(c, format)
+		}
+		return w
+	}
+	payload := decodeListModelsPayload(t, request("", constant.ChannelTypeOpenAI))
+	require.Len(t, payload.Data, 1)
+	listed := payload.Data[0]
+	assert.Equal(t, visible, listed.Id)
+	assert.Equal(t, "deepseek", listed.OwnedBy)
+	assert.Contains(t, listed.SupportedEndpointTypes, constant.EndpointTypeOpenAI)
+	assert.NotContains(t, listed.SupportedEndpointTypes, constant.EndpointType("private-upstream"))
+	var detail dto.OpenAIModels
+	require.NoError(t, common.Unmarshal(request(visible, constant.ChannelTypeOpenAI).Body.Bytes(), &detail))
+	assert.Equal(t, listed, detail)
+	var native dto.AnthropicModel
+	require.NoError(t, common.Unmarshal(request(visible, constant.ChannelTypeAnthropic).Body.Bytes(), &native))
+	assert.Equal(t, visible, native.DisplayName)
+	assert.Equal(t, "model", native.Type)
+	for _, id := range []string{denied, disabled, "gpt-4o", "qwen3-plus", "deepseek-no-enabled-channel"} {
+		response := request(id, constant.ChannelTypeOpenAI)
+		assert.Equal(t, http.StatusNotFound, response.Code, id)
+		var envelope struct{ Error struct{ Code string } }
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &envelope))
+		assert.Equal(t, "model_not_found", envelope.Error.Code, id)
+	}
+}
+
+func TestLegacyKeyMissingModelDetail(t *testing.T) {
+	response := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(response)
+	c.Params = gin.Params{{Key: "model", Value: "unknown-model-detail"}}
+	RetrieveModel(c, constant.ChannelTypeOpenAI)
+	require.Equal(t, http.StatusOK, response.Code)
+	var envelope struct{ Error struct{ Code string } }
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &envelope))
+	assert.Equal(t, "model_not_found", envelope.Error.Code)
+}

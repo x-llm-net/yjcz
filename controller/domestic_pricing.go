@@ -2,11 +2,11 @@ package controller
 
 import (
 	"cmp"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -19,19 +19,6 @@ import (
 	"github.com/expr-lang/expr/parser"
 	"github.com/gin-gonic/gin"
 )
-
-var domesticFamilies = []struct {
-	family     string
-	model      *regexp.Regexp
-	namespaces []string
-}{
-	{"deepseek", regexp.MustCompile(`(?i)^deepseek-(chat|reasoner|r1|v[234]|coder)`), []string{"deepseek", "deepseek-ai"}},
-	{"qwen", regexp.MustCompile(`(?i)^(qwen([2-5]|-|$)|qwq-|qvq-)`), []string{"qwen", "alibaba"}},
-	{"kimi", regexp.MustCompile(`(?i)^(kimi-|moonshot-v)`), []string{"kimi", "moonshot", "moonshotai", "moonshot-ai"}},
-	{"glm", regexp.MustCompile(`(?i)^(glm-[45]|cogview-|cogvideo-)`), []string{"z-ai", "zai", "thudm", "zhipu", "zhipuai"}},
-	{"minimax", regexp.MustCompile(`(?i)^minimax-(m|text|speech|hailuo|music|video|image|h3(?:-max)?$)`), []string{"minimax", "minimaxai"}},
-	{"doubao", regexp.MustCompile(`(?i)^(doubao-(seed|pro|lite|vision|embedding)|seedance-|seedream-)`), []string{"doubao", "bytedance", "bytedance-seed"}},
-}
 
 type domesticCatalogModel struct {
 	MediaPrices            []domesticMediaRate     `json:"media_prices,omitempty"`
@@ -54,7 +41,7 @@ type domesticCatalogModel struct {
 
 func GetDomesticCatalog(c *gin.Context) {
 	group := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-	prices := filterPricingByUsableGroups(model.GetPricing(), service.GetUserUsableGroups(group))
+	prices := model.DomesticListedPricing(slices.Collect(maps.Keys(service.GetUserUsableGroups(group))))
 	if err := model.CompleteDomesticMediaEndpoints(c.Request.Context(), prices); err != nil {
 		common.SysError("domestic catalog endpoints: " + err.Error())
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false})
@@ -73,17 +60,7 @@ func GetDomesticCatalog(c *gin.Context) {
 // Ordinary routing metadata and free-text provider descriptions have no place
 // in the public catalog. Keep the returned fields explicit as Pricing evolves.
 func domesticPublicModel(price model.Pricing) (domesticCatalogModel, bool) {
-	item := domesticCatalogModel{ModelName: price.ModelName, SupportedEndpointTypes: []constant.EndpointType{}}
-	namespace, leaf, hasNamespace := strings.Cut(strings.ToLower(price.ModelName), "/")
-	if !hasNamespace {
-		leaf = namespace
-	}
-	for _, f := range domesticFamilies {
-		if f.model.MatchString(leaf) && !strings.Contains(leaf, "/") && (!hasNamespace || slices.Contains(f.namespaces, namespace)) {
-			item.Family = f.family
-			break
-		}
-	}
+	item := domesticCatalogModel{ModelName: price.ModelName, Family: model.DomesticModelFamily(price.ModelName), SupportedEndpointTypes: []constant.EndpointType{}}
 	if item.Family == "" {
 		return item, false
 	}

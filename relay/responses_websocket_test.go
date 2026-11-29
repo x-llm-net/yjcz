@@ -148,6 +148,18 @@ func TestCheckResponsesWSModelAccessMatchesHTTPTokenLimits(t *testing.T) {
 	}
 }
 
+func TestResponsesWSChecksDomesticCatalogWithoutExplicitTokenLimit(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+	require.Nil(t, checkResponsesWSModelAccess(c, "gpt-5.1"))
+	common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+	common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+	rejected := checkResponsesWSModelAccess(c, "gpt-5.1")
+	require.NotNil(t, rejected)
+	assert.Equal(t, http.StatusForbidden, rejected.StatusCode)
+	assert.False(t, service.ShouldRetryRelayError(c, rejected, 2))
+}
+
 func TestSelectResponsesWSChannelAcceptsNativeResponsesChannelTypes(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	database := setupRelayChannelDB(t)

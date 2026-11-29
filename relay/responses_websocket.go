@@ -1065,6 +1065,10 @@ func buildResponsesWSErrorPayload(eventID, streamID string, apiErr *types.NewAPI
 // pinned to a channel: the check is stricter there on purpose, because a
 // persistent connection keeps serving the model after the pin was resolved.
 func checkResponsesWSModelAccess(c *gin.Context, modelName string) *types.NewAPIError {
+	pin, _, _ := service.GetChannelConstraints(c).ResolvedPin()
+	if !middleware.DomesticProjectModelAllowed(c, modelName, pin.ChannelId) {
+		return types.NewErrorWithStatusCode(errors.New("model is not available"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+	}
 	if !common.GetContextKeyBool(c, appconstant.ContextKeyTokenModelLimitEnabled) {
 		return nil
 	}

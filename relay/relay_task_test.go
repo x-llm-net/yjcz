@@ -134,6 +134,27 @@ func TestRealtimeFetchRefundsTaskItFindsFailed(t *testing.T) {
 	assert.Equal(t, 1100, user.Quota)
 }
 
+func TestDomesticProjectMayReadOwnedTaskAfterDelistingButCannotRemixIt(t *testing.T) {
+	db := setupRelayChannelDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Task{}))
+	task := model.Task{TaskID: "old-video", UserId: 17, Properties: model.Properties{OriginModelName: "legacy-video"}, PrivateData: model.TaskPrivateData{TokenId: 3}}
+	require.NoError(t, db.Create(&task).Error)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/old-video/remix", nil)
+	c.Params = gin.Params{{Key: "video_id", Value: task.TaskID}}
+	common.SetContextKey(c, constant.ContextKeyTokenId, 3)
+	common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+	common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+	_, exists, err := model.GetTaskForRelayToken(c, 17, task.TaskID)
+	require.NoError(t, err)
+	require.True(t, exists)
+	info := &relaycommon.RelayInfo{UserId: 17, TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
+	rejected := ResolveOriginTask(c, info)
+	require.NotNil(t, rejected)
+	assert.Equal(t, http.StatusForbidden, rejected.StatusCode)
+	assert.Nil(t, info.LockedChannel)
+}
+
 func TestApplyChannelPinPreservesOriginTasksAndRetryMode(t *testing.T) {
 	database := setupRelayChannelDB(t)
 	channel := &model.Channel{Name: "origin-channel", Key: "sk-test", Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeDoubaoVideo}
