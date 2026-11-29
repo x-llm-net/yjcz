@@ -184,3 +184,71 @@ test('resuming an interrupted H3 task downloads the original video without submi
   unmount()
   expect(MediaURL.revokeObjectURL).toHaveBeenCalledWith('blob:test-playback')
 })
+
+test('a fresh video page looks up a copied task with the project key without generating again', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ status: 'completed' }))
+    .mockResolvedValueOnce(
+      new Response('mp4', { headers: { 'Content-Type': 'video/mp4' } })
+    )
+  vi.stubGlobal('fetch', fetcher)
+  class MediaURL extends URL {
+    static createObjectURL = vi.fn(() => 'blob:looked-up-video')
+    static revokeObjectURL = vi.fn()
+  }
+  vi.stubGlobal('URL', MediaURL)
+  const model = { ...publicPreview[0], id: 'MiniMax-H3' }
+  const { rerender } = render(
+    <MediaPlayground
+      kind='video'
+      model={model}
+      apiKey='outside-key'
+      liveReady
+    />
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Look up a video task' }))
+  const taskId = screen.getByRole('textbox', { name: 'Task ID' })
+  const search = screen.getByRole('button', { name: 'Search' })
+  fireEvent.change(taskId, { target: { value: 'supplier-id' } })
+  expect(search).toBeDisabled()
+  expect(fetcher).not.toHaveBeenCalled()
+
+  fireEvent.change(taskId, { target: { value: ' task_original+Case ' } })
+  fireEvent.click(search)
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'View usage' })).toBeNull()
+
+  rerender(
+    <MediaPlayground
+      kind='video'
+      model={model}
+      apiKey='project-key'
+      liveReady
+    />
+  )
+  fireEvent.click(search)
+  await waitFor(() =>
+    expect(screen.getByLabelText('Video')).toHaveAttribute(
+      'src',
+      'blob:looked-up-video'
+    )
+  )
+  expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute(
+    'href',
+    '/portal/account/usage?task_id=task_original%2BCase'
+  )
+  expect(
+    fetcher.mock.calls.map(([url, { method, headers }]) => [
+      method,
+      url,
+      headers.get('Authorization'),
+    ])
+  ).toEqual([
+    ['GET', '/v1/videos/task_original%2BCase', 'Bearer outside-key'],
+    ['GET', '/v1/videos/task_original%2BCase', 'Bearer project-key'],
+    ['GET', '/v1/videos/task_original%2BCase/content', 'Bearer project-key'],
+  ])
+})

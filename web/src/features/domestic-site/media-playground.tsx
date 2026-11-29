@@ -21,6 +21,17 @@ import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
@@ -30,13 +41,17 @@ import {
   PlaygroundUsageLink,
 } from './playground-request-details'
 import type { PublicModel } from './public-models'
-import { normalizeTaskId, readGatewayRequestId } from './request-id'
+import {
+  normalizeTaskId,
+  readGatewayRequestId,
+  taskIdMaxBytes,
+} from './request-id'
 
 type GeneratedImage = { url?: string; b64_json?: string }
 type ImageResult = { sources: string[]; requestId?: string }
 type VideoTask = {
   id: string
-  state: 'queued' | 'processing' | 'completed' | 'failed'
+  state?: 'queued' | 'processing' | 'completed' | 'failed'
 }
 function imageSource(image: GeneratedImage) {
   const data = image.b64_json
@@ -67,7 +82,7 @@ function imageSource(image: GeneratedImage) {
   }
   return undefined
 }
-function videoState(value: unknown): VideoTask['state'] {
+function videoState(value: unknown): NonNullable<VideoTask['state']> {
   switch (value) {
     case 'queued':
       return 'queued'
@@ -116,6 +131,7 @@ export function MediaPlayground(props: {
     [size, setSize] = useState('768P')
   const [imageSize, setImageSize] = useState('2K')
   const [task, setTask] = useState<VideoTask>()
+  const [taskToLookUp, setTaskToLookUp] = useState('')
   const [imageResult, setImageResult] = useState<ImageResult>(),
     [video, setVideo] = useState('')
   const [error, setError] = useState<'post' | 'result'>()
@@ -125,6 +141,7 @@ export function MediaPlayground(props: {
   const taskOwner = useRef('')
   const taskId = task?.id
   const taskUsageId = normalizeTaskId(taskId)
+  const lookupId = normalizeTaskId(taskToLookUp)
   const apiKey = props.apiKey.trim()
   const leaf = props.model.id.split('/').at(-1)?.toLowerCase()
   const seedream =
@@ -212,6 +229,16 @@ export function MediaPlayground(props: {
       clearTimeout(timer)
     }
   }, [taskId, attempt])
+  function lookUpVideo(event: FormEvent) {
+    event.preventDefault()
+    if (!lookupId || !allowed || busy || post.current) return
+    taskOwner.current = apiKey
+    setError(undefined)
+    setVideo('')
+    setBusy(true)
+    setTask({ id: lookupId })
+    setAttempt((value) => value + 1)
+  }
   async function generate(event: FormEvent) {
     event.preventDefault()
     if (!prompt.trim() || !allowed || !valid || post.current || busy) return
@@ -288,11 +315,55 @@ export function MediaPlayground(props: {
   }
   return (
     <section className='domestic-play-chat'>
-      <header className='domestic-play-chat-head'>
-        <strong>{props.model.name}</strong>
-      </header>
+      <Collapsible>
+        <header className='domestic-play-chat-head'>
+          <strong>{props.model.name}</strong>
+          {props.kind === 'video' && (
+            <CollapsibleTrigger
+              render={<Button type='button' variant='outline' size='sm' />}
+            >
+              {t('Look up a video task')}
+            </CollapsibleTrigger>
+          )}
+        </header>
+        {props.kind === 'video' && (
+          <CollapsibleContent>
+            <form className='border-b px-5 py-3' onSubmit={lookUpVideo}>
+              <FieldGroup className='gap-2 sm:flex-row sm:items-start'>
+                <Field className='min-w-0 flex-1 gap-1'>
+                  <FieldLabel htmlFor='domestic-video-lookup-id'>
+                    {t('Task ID')}
+                  </FieldLabel>
+                  <Input
+                    id='domestic-video-lookup-id'
+                    aria-describedby='domestic-video-lookup-help'
+                    autoComplete='off'
+                    spellCheck={false}
+                    maxLength={taskIdMaxBytes}
+                    placeholder='task_…'
+                    required
+                    value={taskToLookUp}
+                    onChange={(event) => setTaskToLookUp(event.target.value)}
+                  />
+                  <FieldDescription id='domestic-video-lookup-help'>
+                    {t('Use the project API key that submitted this task.')}
+                  </FieldDescription>
+                </Field>
+                <Button
+                  type='submit'
+                  className='self-start sm:mt-6'
+                  disabled={!lookupId || !allowed || busy}
+                >
+                  {t('Search')}
+                </Button>
+              </FieldGroup>
+            </form>
+          </CollapsibleContent>
+        )}
+      </Collapsible>
       <div className='domestic-play-log' aria-live='polite'>
-        {task && (
+        {task && !task.state && busy && <p>{t('Processing')}</p>}
+        {task?.state && (
           <p>
             {t('Task ID')} <code className='break-all'>{task.id}</code> ·{' '}
             {statuses[task.state]}{' '}
@@ -332,7 +403,7 @@ export function MediaPlayground(props: {
               : t('Could not load the generated media.')}
           </p>
         )}
-        {error === 'result' && task && (
+        {error === 'result' && task?.state && (
           <Button
             type='button'
             variant='outline'
