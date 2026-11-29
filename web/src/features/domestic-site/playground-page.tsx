@@ -27,17 +27,24 @@ import { Textarea } from '@/components/ui/textarea'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { MediaPlayground } from './media-playground'
+import { PlaygroundRequestDetails } from './playground-request-details'
 import {
   publicPlaygroundModes,
   publicPreview,
   usePublicModels,
   type PublicModel,
 } from './public-models'
+import { readGatewayRequestId } from './request-id'
 
 import './playground-page.css'
 
 type Mode = 'demo' | 'live'
-type Message = { id: string; role: 'user' | 'assistant'; content: string }
+type Message = {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  requestId?: string
+}
 
 export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
   const { t } = useTranslation()
@@ -328,7 +335,12 @@ function ChatSession(props: {
       if (!controller.signal.aborted) {
         setMessages([
           ...outbound,
-          { id: crypto.randomUUID(), role: 'assistant', content },
+          {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            content,
+            requestId: readGatewayRequestId(response.headers),
+          },
         ])
       }
     } catch (error) {
@@ -436,6 +448,9 @@ function ChatSession(props: {
                 : props.model?.name}
             </strong>
             <p>{message.content}</p>
+            {message.requestId && (
+              <PlaygroundRequestDetails requestId={message.requestId} />
+            )}
           </article>
         ))}
         {busy && (

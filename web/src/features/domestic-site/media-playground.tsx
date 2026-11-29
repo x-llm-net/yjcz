@@ -25,9 +25,12 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 
+import { PlaygroundRequestDetails } from './playground-request-details'
 import type { PublicModel } from './public-models'
+import { readGatewayRequestId } from './request-id'
 
 type GeneratedImage = { url?: string; b64_json?: string }
+type ImageResult = { sources: string[]; requestId?: string }
 type VideoTask = {
   id: string
   state: 'queued' | 'processing' | 'completed' | 'failed'
@@ -110,7 +113,7 @@ export function MediaPlayground(props: {
     [size, setSize] = useState('768P')
   const [imageSize, setImageSize] = useState('2K')
   const [task, setTask] = useState<VideoTask>()
-  const [images, setImages] = useState<string[]>([]),
+  const [imageResult, setImageResult] = useState<ImageResult>(),
     [video, setVideo] = useState('')
   const [error, setError] = useState<'post' | 'result'>()
   const [busy, setBusy] = useState(false),
@@ -213,7 +216,7 @@ export function MediaPlayground(props: {
     setError(undefined)
     setTask(undefined)
     setVideo('')
-    setImages([])
+    setImageResult(undefined)
     setBusy(true)
     const image = props.kind === 'image'
     const body: Record<string, unknown> = {
@@ -246,7 +249,10 @@ export function MediaPlayground(props: {
             )
           : []
         if (!list.length) throw new Error('Missing images')
-        setImages(list)
+        setImageResult({
+          sources: list,
+          requestId: readGatewayRequestId(response.headers),
+        })
         setBusy(false)
       } else {
         if (
@@ -289,7 +295,7 @@ export function MediaPlayground(props: {
             <CopyButton value={task.id} aria-label={t('Copy to clipboard')} />
           </p>
         )}
-        {images.map((src) => (
+        {imageResult?.sources.map((src) => (
           <img
             key={src}
             src={src}
@@ -299,6 +305,9 @@ export function MediaPlayground(props: {
             onError={() => setError('result')}
           />
         ))}
+        {imageResult?.requestId && (
+          <PlaygroundRequestDetails requestId={imageResult.requestId} />
+        )}
         {video && (
           <video
             controls

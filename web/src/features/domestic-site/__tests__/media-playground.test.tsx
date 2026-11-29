@@ -25,11 +25,15 @@ import { publicPreview } from '../public-models'
 afterEach(() => vi.unstubAllGlobals())
 test('Seedream requests inlined images and prefers the image bytes to a CDN URL', async () => {
   const fetcher = vi.fn().mockResolvedValue(
-    Response.json({
-      data: [
-        { url: 'https://upstream.example/a', b64_json: 'iVBORw0KGgoAAA==' },
-      ],
-    })
+    Response.json(
+      {
+        id: 'upstream-image',
+        data: [
+          { url: 'https://upstream.example/a', b64_json: 'iVBORw0KGgoAAA==' },
+        ],
+      },
+      { headers: { 'X-Oneapi-Request-Id': 'image-request+1' } }
+    )
   )
   vi.stubGlobal('fetch', fetcher)
   render(
@@ -48,6 +52,10 @@ test('Seedream requests inlined images and prefers the image bytes to a CDN URL'
     'src',
     'data:image/png;base64,iVBORw0KGgoAAA=='
   )
+  expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute(
+    'href',
+    '/portal/account/usage?request_id=image-request%2B1'
+  )
   const [url, opts] = fetcher.mock.calls[0]
   expect(url).toBe('/v1/images/generations')
   expect(opts.mode).toBe('same-origin')
@@ -60,11 +68,45 @@ test('Seedream requests inlined images and prefers the image bytes to a CDN URL'
     response_format: 'b64_json',
   })
 })
+
+test('a rejected image result does not expose the gateway response ID', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { data: [{ url: 'javascript:invalid' }] },
+          { headers: { 'X-Oneapi-Request-Id': 'bad-image' } }
+        )
+      )
+  )
+  render(
+    <MediaPlayground
+      kind='image'
+      model={{ ...publicPreview[0], id: 'doubao-seedream-5-0-pro-260628' }}
+      apiKey='test-key'
+      liveReady
+    />
+  )
+  fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), {
+    target: { value: 'Lake' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(
+    screen.queryByRole('link', { name: 'View usage' })
+  ).not.toBeInTheDocument()
+})
+
 test('resuming an interrupted H3 task downloads the original video without submitting another POST', async () => {
   const fetcher = vi
     .fn()
     .mockResolvedValueOnce(
-      Response.json({ id: 'video-original', status: 'queued' })
+      Response.json(
+        { id: 'video-original', status: 'queued' },
+        { headers: { 'X-Oneapi-Request-Id': 'video-request' } }
+      )
     )
     .mockResolvedValueOnce(
       new Response('temporarily unavailable', { status: 503 })
@@ -104,6 +146,10 @@ test('resuming an interrupted H3 task downloads the original video without submi
   })
   fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
   await screen.findByRole('button', { name: 'Resume video lookup' })
+  expect(screen.getByText('video-original')).toBeVisible()
+  expect(
+    screen.queryByRole('link', { name: 'View usage' })
+  ).not.toBeInTheDocument()
   rerender(
     <MediaPlayground
       kind='video'

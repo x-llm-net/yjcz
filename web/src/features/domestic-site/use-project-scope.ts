@@ -105,6 +105,12 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
     else url.searchParams.delete('project_id')
     history.push(url.pathname + url.search + url.hash)
   }
+  function replaceSearchParam(name: string, value: string) {
+    const url = new URL(history.location.href, window.location.origin)
+    if (value) url.searchParams.set(name, value)
+    else url.searchParams.delete(name)
+    history.replace(url.pathname + url.search + url.hash)
+  }
   return {
     workspace,
     choices,
@@ -118,5 +124,7 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
       workspace.isSuccess &&
       (!!project || (showAll && projectId === undefined)),
     select,
+    searchParams: params,
+    replaceSearchParam,
   }
 }

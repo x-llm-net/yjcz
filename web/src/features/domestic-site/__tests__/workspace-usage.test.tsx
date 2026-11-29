@@ -17,7 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 
@@ -485,5 +492,157 @@ test('applied key, model and exact request ID filter totals, rows and CSV for th
   } finally {
     download.mockRestore()
     vi.unstubAllGlobals()
+  }
+})
+
+test('request ID links follow browser history and authorized workspaces', async () => {
+  const personal = { id: 1, kind: 'personal', role: 'owner' }
+  const enterprise = { id: 28, kind: 'enterprise', role: 'member' }
+  const project = { id: 9, name: 'Service', project_role: 'member' }
+  get.mockImplementation(async (path: string) => {
+    let data: unknown
+    switch (path) {
+      case '/api/domestic/workspace':
+        data = { account: personal, projects: [] }
+        break
+      case '/api/domestic/workspaces':
+        data = [personal, enterprise]
+        break
+      case '/api/domestic/workspaces/28':
+        data = {
+          account: enterprise,
+          membership: { role: 'member' },
+          projects: [project],
+        }
+        break
+      case '/api/domestic/usage':
+      case '/api/domestic/projects/9/usage':
+        data = {
+          items: [],
+          page: 1,
+          page_size: 20,
+          total: 0,
+          charged_quota: 0,
+          refunded_quota: 0,
+          net_quota: 0,
+          input_tokens: 0,
+          output_tokens: 0,
+          filters: { keys: [{ id: 2, name: 'Service' }], models: [] },
+        }
+        break
+      default:
+        throw new Error(path)
+    }
+    return { data: { success: true, data } }
+  })
+  const history = createMemoryHistory({
+    initialEntries: ['/portal/account/bills?request_id=%20Request_%25%20'],
+  })
+  const root = createRootRoute()
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: '/portal/account/bills',
+    component: () => <DomesticWorkspaceUsage userId={4} mode='bills' />,
+  })
+  const router = createRouter({ routeTree: root.addChildren([route]), history })
+  await router.load()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+  const expectLedger = (scope: string, requestId: string) =>
+    waitFor(() => {
+      const calls = get.mock.calls.filter(([path]) => path.endsWith('/usage'))
+      expect(calls.at(-1)).toMatchObject([
+        scope,
+        { params: { request_id: requestId, page: 1 } },
+      ])
+    })
+  await expectLedger('/api/domestic/usage', 'Request_%')
+  const requestField = await screen.findByRole('textbox', {
+    name: 'Request ID',
+  })
+  expect(requestField).toHaveValue('Request_%')
+  expect(screen.getByLabelText('Billing month')).toHaveValue('')
+  fireEvent.change(await screen.findByLabelText('Workspaces'), {
+    target: { value: '28' },
+  })
+  await expectLedger('/api/domestic/projects/9/usage', 'Request_%')
+  expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue(
+    'Request_%'
+  )
+
+  fireEvent.change(await screen.findByRole('combobox', { name: 'API Key' }), {
+    target: { value: '2' },
+  })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Request ID' }), {
+    target: { value: 'Next-ID' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  await expectLedger('/api/domestic/projects/9/usage', 'Next-ID')
+  expect(screen.getByRole('combobox', { name: 'API Key' })).toHaveValue('2')
+  expect(new URLSearchParams(history.location.search).get('request_id')).toBe(
+    'Next-ID'
+  )
+  act(() => history.back())
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue(
+      'Request_%'
+    )
+  )
+  act(() => history.forward())
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue(
+      'Next-ID'
+    )
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue('')
+  expect(new URLSearchParams(history.location.search).has('request_id')).toBe(
+    false
+  )
+  fireEvent.change(screen.getByLabelText('Workspaces'), {
+    target: { value: '1' },
+  })
+  expect(
+    await screen.findByRole('textbox', { name: 'Request ID' })
+  ).toHaveValue('')
+})
+
+test.each([
+  'request_id=first&request_id=second',
+  'request_id=%00',
+  `request_id=${encodeURIComponent('例'.repeat(22))}`,
+])('ignores invalid request ID searches %s', async (search) => {
+  window.history.replaceState(null, '', `/portal/account/usage?${search}`)
+  try {
+    get.mockImplementation(async (path: string) => ({
+      data: {
+        success: true,
+        data: path.endsWith('/usage') ? { items: [] } : { projects: [] },
+      },
+    }))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DomesticWorkspaceUsage userId={4} mode='usage' />
+      </QueryClientProvider>
+    )
+    await waitFor(() => {
+      const usageCall = get.mock.calls.find(
+        ([path]) => path === '/api/domestic/usage'
+      )
+      expect(usageCall).toBeDefined()
+      expect(usageCall?.[1].params).not.toHaveProperty('request_id')
+    })
+    expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue('')
+  } finally {
+    window.history.replaceState(null, '', '/')
   }
 })

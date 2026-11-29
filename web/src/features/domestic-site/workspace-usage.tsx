@@ -51,6 +51,7 @@ import {
 
 import { monthLabel } from './console-data'
 import { Metrics, PageTitle, Panel } from './console-ui'
+import { normalizeRequestId, requestIdMaxBytes } from './request-id'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
 import { WorkspaceUsageTrend, type DailyUsage } from './workspace-usage-trend'
@@ -87,8 +88,13 @@ type Usage = {
   filters?: { keys: { id: number; name: string }[]; models: string[] }
 }
 
+type UsageReport = {
+  start: string
+  end: string
+  pagination?: { scope: string; page: number }
+}
+
 const allUsageFilters = { tokenId: 0, modelName: '', requestId: '' }
-const requestIdMaxBytes = 64
 const daySeconds = 86_400
 const maxDailyTrendDays = 93
 const beijingDate = new Intl.DateTimeFormat('sv-SE', {
@@ -106,20 +112,21 @@ export function DomesticWorkspaceUsage(props: {
   const scope = useProjectScope(props.userId, true)
   const { project, projects, workspace } = scope
   const usageMode = props.mode === 'usage'
-  const usageReport = useState({ start: '', end: '', page: 1 })
-  const billingReport = useState(() => {
-    const start = `${monthLabel(Date.now())}-01`
-    return {
-      start,
-      end: dayjs(start).endOf('month').format('YYYY-MM-DD'),
-      page: 1,
-    }
-  })
-  const [{ start, end, page }, setReport] = usageMode
-    ? usageReport
-    : billingReport
+  const requestIds = scope.searchParams.getAll('request_id')
+  const linkedRequestId =
+    (requestIds.length === 1 && normalizeRequestId(requestIds[0])) || ''
+  const usageReport = useState<UsageReport>()
+  const billingReport = useState<UsageReport>()
+  const [report, setReport] = usageMode ? usageReport : billingReport
+  const defaultStart =
+    usageMode || linkedRequestId ? '' : `${monthLabel(Date.now())}-01`
+  const start = report?.start ?? defaultStart
+  const end =
+    report?.end ??
+    (defaultStart
+      ? dayjs(defaultStart).endOf('month').format('YYYY-MM-DD')
+      : '')
   const startInput = useRef<HTMLInputElement>(null)
-  const setPage = (page: number) => setReport((report) => ({ ...report, page }))
   const [pageSize, setPageSize] = useState(20)
   const projectNames = new Map(
     projects.map((item) => [
@@ -152,17 +159,26 @@ export function DomesticWorkspaceUsage(props: {
     ? `/api/domestic/projects/${project.id}/usage`
     : accountPath
   const filterScope = `${props.userId}/${props.mode}/${path}`
+  const paginationScope = JSON.stringify([filterScope, linkedRequestId])
+  const page =
+    report?.pagination?.scope === paginationScope ? report.pagination.page : 1
+  const setPage = (page: number) =>
+    setReport({ start, end, pagination: { scope: paginationScope, page } })
+  const initialFilters = { ...allUsageFilters, requestId: linkedRequestId }
   const [selection, setSelection] = useState({
     scope: filterScope,
-    applied: allUsageFilters,
-    draft: allUsageFilters,
+    linkedRequestId,
+    applied: initialFilters,
+    draft: initialFilters,
   })
-  const sameScope = selection.scope === filterScope
-  const applied = sameScope ? selection.applied : allUsageFilters
-  const draft = sameScope ? selection.draft : allUsageFilters
+  const sameScope =
+    selection.scope === filterScope &&
+    selection.linkedRequestId === linkedRequestId
+  const applied = sameScope ? selection.applied : initialFilters
+  const draft = sameScope ? selection.draft : initialFilters
   const requestId = draft.requestId.trim()
   const requestIdBytes = new TextEncoder().encode(requestId).length
-  const invalidRequestId = requestIdBytes > requestIdMaxBytes
+  const invalidRequestId = Boolean(requestId && !normalizeRequestId(requestId))
   const changed =
     applied.tokenId !== draft.tokenId ||
     applied.modelName !== draft.modelName ||
@@ -172,8 +188,17 @@ export function DomesticWorkspaceUsage(props: {
     applied.tokenId > 0 ||
     Boolean(applied.modelName || applied.requestId || draft.requestId)
   function applyFilters(filters: typeof allUsageFilters) {
-    setSelection({ scope: filterScope, applied: filters, draft: filters })
+    const nextLinkedRequestId = linkedRequestId ? filters.requestId : ''
+    setSelection({
+      scope: filterScope,
+      linkedRequestId: nextLinkedRequestId,
+      applied: filters,
+      draft: filters,
+    })
     setPage(1)
+    if (linkedRequestId !== nextLinkedRequestId) {
+      scope.replaceSearchParam('request_id', nextLinkedRequestId)
+    }
   }
   const filters = {
     ...(applied.tokenId ? { token_id: applied.tokenId } : {}),
@@ -369,7 +394,6 @@ export function DomesticWorkspaceUsage(props: {
                         end: firstDay
                           ? dayjs(firstDay).endOf('month').format('YYYY-MM-DD')
                           : '',
-                        page: 1,
                       })
                     }}
                   />
@@ -387,7 +411,7 @@ export function DomesticWorkspaceUsage(props: {
                   value={start}
                   max={end || undefined}
                   onChange={(e) => {
-                    setReport({ start: e.target.value, end, page: 1 })
+                    setReport({ start: e.target.value, end })
                   }}
                 />
                 <span aria-hidden='true'>–</span>
@@ -398,7 +422,7 @@ export function DomesticWorkspaceUsage(props: {
                   value={end}
                   min={start || undefined}
                   onChange={(e) => {
-                    setReport({ start, end: e.target.value, page: 1 })
+                    setReport({ start, end: e.target.value })
                   }}
                 />
                 {usageMode && (
@@ -410,7 +434,6 @@ export function DomesticWorkspaceUsage(props: {
                       setReport({
                         start: beijingDate.format(now - 6 * daySeconds * 1000),
                         end: beijingDate.format(now),
-                        page: 1,
                       })
                     }}
                   >
@@ -422,7 +445,7 @@ export function DomesticWorkspaceUsage(props: {
                   variant='ghost'
                   disabled={!start && !end}
                   onClick={() => {
-                    setReport({ start: '', end: '', page: 1 })
+                    setReport({ start: '', end: '' })
                   }}
                 >
                   {t('Reset')}
@@ -446,6 +469,7 @@ export function DomesticWorkspaceUsage(props: {
                     onChange={(event) =>
                       setSelection({
                         scope: filterScope,
+                        linkedRequestId,
                         applied,
                         draft: {
                           ...draft,
@@ -477,6 +501,7 @@ export function DomesticWorkspaceUsage(props: {
                     onChange={(event) =>
                       setSelection({
                         scope: filterScope,
+                        linkedRequestId,
                         applied,
                         draft: { ...draft, modelName: event.target.value },
                       })
@@ -511,6 +536,7 @@ export function DomesticWorkspaceUsage(props: {
                     onChange={(event) =>
                       setSelection({
                         scope: filterScope,
+                        linkedRequestId,
                         applied,
                         draft: { ...draft, requestId: event.target.value },
                       })
@@ -522,8 +548,14 @@ export function DomesticWorkspaceUsage(props: {
                       role='alert'
                       className='text-destructive text-xs'
                     >
-                      {requestIdBytes}/
-                      {t('{{bytes}} bytes', { bytes: requestIdMaxBytes })}
+                      {requestIdBytes > requestIdMaxBytes ? (
+                        <>
+                          {requestIdBytes}/
+                          {t('{{bytes}} bytes', { bytes: requestIdMaxBytes })}
+                        </>
+                      ) : (
+                        t('Invalid request parameter format')
+                      )}
                     </span>
                   )}
                 </label>
@@ -591,7 +623,7 @@ export function DomesticWorkspaceUsage(props: {
                 <WorkspaceUsageTrend
                   rows={result.daily}
                   onViewDate={(date) => {
-                    setReport({ start: date, end: date, page: 1 })
+                    setReport({ start: date, end: date })
                     startInput.current?.focus()
                   }}
                 />
