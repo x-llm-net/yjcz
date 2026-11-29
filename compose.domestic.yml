@@ -20,6 +20,8 @@ services:
       HOST: "0.0.0.0"
       PORT: "3000"
       GIN_MODE: release
+      TZ: Asia/Shanghai
+      ERROR_LOG_ENABLED: "${ERROR_LOG_ENABLED:-true}"
       SQL_DSN: "${SQL_DSN:?Set SQL_DSN to the domestic site's database}"
       LOG_SQL_DSN: "${LOG_SQL_DSN:-}"
       REDIS_CONN_STRING: "${REDIS_CONN_STRING:-}"
