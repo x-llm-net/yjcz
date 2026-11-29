@@ -36,6 +36,8 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 		respondPluginProtocolError(c, http.StatusInternalServerError, "task_protocol_error", "Task protocol request failed")
 		return
 	}
+	responseFormat := taskPluginImageResponseFormat(protocolRequest)
+	omitRedundantImageURL := responseFormat == "b64_json" && common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey)
 	clientRequest := c.Request
 	var relayInfo *relaycommon.RelayInfo
 	var relayInfoErr error
@@ -104,6 +106,7 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 	if value, exists := c.Get(pluginruntime.ContextKeyEffectiveImageRequest); exists {
 		if effective, ok := value.(pluginruntime.ProtocolRequestContext); ok {
 			protocolRequest = effective
+			responseFormat = taskPluginImageResponseFormat(effective)
 		}
 	}
 	task := outcome.Task
@@ -160,22 +163,25 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 	}
 	// response_format is host-owned: the plugin renders upstream URLs and the
 	// host inlines each image when the client asked for Base64.
-	if taskPluginImageResponseFormat(protocolRequest) == "b64_json" {
+	if responseFormat == "b64_json" {
 		for _, entry := range data {
 			item, isObject := entry.(map[string]any)
 			if !isObject {
 				continue
 			}
-			url, _ := item["url"].(string)
-			if existing, _ := item["b64_json"].(string); strings.TrimSpace(url) == "" || existing != "" {
-				continue
+			encoded, _ := item["b64_json"].(string)
+			if url, _ := item["url"].(string); encoded == "" && strings.TrimSpace(url) != "" {
+				_, base64Data, downloadErr := deps.downloadImage(url)
+				if downloadErr != nil {
+					logger.LogWarn(c, common.LogText("task protocol image download failed; returning the upstream URL instead of b64_json: %s", common.MaskSensitiveInfo(downloadErr.Error(), common.UpstreamAddresses(c)...)))
+					continue
+				}
+				encoded = base64Data
+				item["b64_json"] = encoded
 			}
-			_, encoded, downloadErr := deps.downloadImage(url)
-			if downloadErr != nil {
-				logger.LogWarn(c, common.LogText("task protocol image download failed; returning the upstream URL instead of b64_json: %s", common.MaskSensitiveInfo(downloadErr.Error(), common.UpstreamAddresses(c)...)))
-				continue
+			if omitRedundantImageURL && strings.TrimSpace(encoded) != "" {
+				delete(item, "url")
 			}
-			item["b64_json"] = encoded
 		}
 	}
 	c.JSON(http.StatusOK, response)

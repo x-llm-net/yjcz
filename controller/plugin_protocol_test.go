@@ -1617,7 +1617,7 @@ export function parseTaskResult(){return {status:"SUCCESS"};}
 export const protocols = {openai_image: {
   decodeRequest: function(ctx) { return {kind:"submit", model: ctx.model, requestBody: ctx.body.value}; },
   render: function(ctx, task) {
-    const data = (task.data && task.data.images || []).map(function(url) { return {url: url}; });
+    const data = (task.data && task.data.images || []).map(function(image) { return typeof image === "string" ? {url: image} : image; });
     return {data: data, vendor: "test"};
   },
 }};
@@ -1667,32 +1667,59 @@ func imageProtocolTestOutcome(info *relaycommon.RelayInfo, status model.TaskStat
 }
 
 // The OpenAI Images protocol answers synchronously: an immediate result is
-// rendered by the plugin, `created` is host-filled, and response_format
-// b64_json inlines each URL while keeping the URL.
+// rendered by the plugin, `created` is host-filled, and explicit Base64
+// output on a domestic project key omits URLs for images available inline.
 func TestServeTaskPluginImageProtocolRendersImmediateResultAndInlinesBase64(t *testing.T) {
 	for _, tc := range []struct {
 		name, responseFormat string
-		downloadErr          error
+		effectiveFormat      string
+		domesticProject      bool
+		firstInline          bool
+		secondDownloadErr    error
+		secondDownloadEmpty  bool
 		wantB64              []any
+		wantURL              [2]bool
+		wantDownloads        int
 	}{
-		{"url", "", nil, []any{nil, nil}},
-		{"b64_json", "b64_json", nil, []any{"QUFB", "QUFB"}},
-		{"b64_json download failure keeps the URL", "b64_json", errors.New("blocked"), []any{nil, nil}},
+		{name: "domestic default format keeps URLs", domesticProject: true, wantB64: []any{nil, nil}, wantURL: [2]bool{true, true}},
+		{name: "legacy Base64 keeps URLs", responseFormat: "b64_json", wantB64: []any{"QUFB", "QUFB"}, wantURL: [2]bool{true, true}, wantDownloads: 2},
+		{name: "legacy download failure keeps URL", responseFormat: "b64_json", secondDownloadErr: errors.New("blocked"), wantB64: []any{"QUFB", nil}, wantURL: [2]bool{true, true}, wantDownloads: 2},
+		{name: "domestic Base64 omits redundant URLs", responseFormat: "b64_json", domesticProject: true, wantB64: []any{"QUFB", "QUFB"}, wantDownloads: 2},
+		{name: "domestic native Base64 and failed download", responseFormat: "b64_json", domesticProject: true, firstInline: true, secondDownloadErr: errors.New("blocked"), wantB64: []any{"QkJC", nil}, wantURL: [2]bool{false, true}, wantDownloads: 1},
+		{name: "domestic empty download keeps URL", responseFormat: "b64_json", domesticProject: true, secondDownloadEmpty: true, wantB64: []any{"QUFB", ""}, wantURL: [2]bool{false, true}, wantDownloads: 2},
+		{name: "domestic explicit URL keeps URLs after Base64 override", responseFormat: "url", effectiveFormat: "b64_json", domesticProject: true, wantB64: []any{"QUFB", "QUFB"}, wantURL: [2]bool{true, true}, wantDownloads: 2},
+		{name: "domestic URL override preserves URLs", responseFormat: "b64_json", effectiveFormat: "url", domesticProject: true, wantB64: []any{nil, nil}, wantURL: [2]bool{true, true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pinned := imageProtocolTestEndpoint(t)
 			c, recorder := newImageProtocolTestContext(tc.responseFormat)
+			common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, tc.domesticProject)
 			deps := pluginProtocolTestDeps()
 			downloads := 0
 			deps.downloadImage = func(url string) (string, string, error) {
 				downloads++
-				if tc.downloadErr != nil {
-					return "", "", tc.downloadErr
+				if strings.HasSuffix(url, "/2.png") {
+					if tc.secondDownloadErr != nil {
+						return "", "", tc.secondDownloadErr
+					}
+					if tc.secondDownloadEmpty {
+						return "image/png", "", nil
+					}
 				}
 				return "image/png", "QUFB", nil
 			}
-			deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
-				return imageProtocolTestOutcome(info, model.TaskStatusSuccess, "https://cdn.example/1.png", "https://cdn.example/2.png"), nil
+			deps.submit = func(c *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+				const firstURL, secondURL = "https://cdn.example/1.png", "https://cdn.example/2.png"
+				outcome := imageProtocolTestOutcome(info, model.TaskStatusSuccess, firstURL, secondURL)
+				if tc.firstInline {
+					outcome.Task.SetData(map[string]any{"images": []any{map[string]any{"url": firstURL, "b64_json": "QkJC"}, secondURL}})
+				}
+				if tc.effectiveFormat != "" {
+					effective := c.MustGet(pluginruntime.ContextKeyProtocolRequest).(pluginruntime.ProtocolRequestContext)
+					effective.Body = map[string]any{"kind": "json", "value": map[string]any{"response_format": tc.effectiveFormat}}
+					c.Set(pluginruntime.ContextKeyEffectiveImageRequest, effective)
+				}
+				return outcome, nil
 			}
 			serveTaskPluginImageProtocol(c, pinned, deps)
 			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
@@ -1705,14 +1732,14 @@ func TestServeTaskPluginImageProtocolRendersImmediateResultAndInlinesBase64(t *t
 			require.Len(t, data, 2)
 			for index, entry := range data {
 				item := entry.(map[string]any)
-				assert.Equal(t, fmt.Sprintf("https://cdn.example/%d.png", index+1), item["url"])
+				if tc.wantURL[index] {
+					assert.Equal(t, fmt.Sprintf("https://cdn.example/%d.png", index+1), item["url"])
+				} else {
+					assert.NotContains(t, item, "url")
+				}
 				assert.Equal(t, tc.wantB64[index], item["b64_json"])
 			}
-			if tc.responseFormat == "b64_json" {
-				assert.Equal(t, 2, downloads)
-			} else {
-				assert.Zero(t, downloads)
-			}
+			assert.Equal(t, tc.wantDownloads, downloads)
 		})
 	}
 }
