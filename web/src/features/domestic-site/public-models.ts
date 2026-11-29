@@ -48,17 +48,34 @@ export const publicFamilies = [
 ] as const
 
 export type PublicFamily = (typeof publicFamilies)[number]
+export type MediaPrice = {
+  kind:
+    | 'output_image'
+    | 'output_video'
+    | 'reference_image'
+    | 'reference_video'
+    | 'request'
+  usd_per_unit: number
+  resolution?: string
+  generation_mode?: 'standard' | 'layers'
+  included_units?: number
+}
+type PublicPricing = {
+  pricing_available?: boolean
+  media_prices?: MediaPrice[]
+}
 export type PublicModel = {
   name: string
   id: string
   family: PublicFamily
-  record: PricingModel & { pricing_available?: boolean }
+  record: PricingModel & PublicPricing
 }
-type CatalogRow = Partial<PricingModel> & {
-  model_name: string
-  family: PublicFamily['key']
-  pricing_available: boolean
-}
+type CatalogRow = Partial<PricingModel> &
+  PublicPricing & {
+    model_name: string
+    family: PublicFamily['key']
+    pricing_available: boolean
+  }
 export const modelHref = (id: string) =>
   `/portal/models/${encodeURIComponent(id)}`
 
@@ -171,6 +188,7 @@ export function publicPrice(
   type: 'input' | 'output' | 'cache' | 'request'
 ) {
   if (
+    hasPublicMediaPricing(record) ||
     record.pricing_available === false ||
     record.billing_expr ||
     record.billing_plugin_variants?.length
@@ -193,6 +211,16 @@ export function publicPrice(
     digitsSmall: 6,
     abbreviate: false,
   })
+}
+
+export function hasPublicMediaPricing(record: PublicModel['record']) {
+  return (
+    record.media_prices !== undefined ||
+    (record.pricing_available === false &&
+      record.supported_endpoint_types?.some(
+        (type) => type === 'image-generation' || type === 'openai-video'
+      ))
+  )
 }
 
 export function publicContext(tokens: number | undefined) {

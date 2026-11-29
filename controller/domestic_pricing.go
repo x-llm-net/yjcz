@@ -29,11 +29,12 @@ var domesticFamilies = []struct {
 	{"qwen", regexp.MustCompile(`(?i)^(qwen([2-5]|-|$)|qwq-|qvq-)`), []string{"qwen", "alibaba"}},
 	{"kimi", regexp.MustCompile(`(?i)^(kimi-|moonshot-v)`), []string{"kimi", "moonshot", "moonshotai", "moonshot-ai"}},
 	{"glm", regexp.MustCompile(`(?i)^(glm-[45]|cogview-|cogvideo-)`), []string{"z-ai", "zai", "thudm", "zhipu", "zhipuai"}},
-	{"minimax", regexp.MustCompile(`(?i)^minimax-(m|text|speech|hailuo|music|video|image)`), []string{"minimax", "minimaxai"}},
+	{"minimax", regexp.MustCompile(`(?i)^minimax-(m|text|speech|hailuo|music|video|image|h3(?:-max)?$)`), []string{"minimax", "minimaxai"}},
 	{"doubao", regexp.MustCompile(`(?i)^(doubao-(seed|pro|lite|vision|embedding)|seedance-|seedream-)`), []string{"doubao", "bytedance", "bytedance-seed"}},
 }
 
 type domesticCatalogModel struct {
+	MediaPrices            []domesticMediaRate     `json:"media_prices,omitempty"`
 	ModelName              string                  `json:"model_name"`
 	Family                 string                  `json:"family"`
 	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
@@ -54,6 +55,11 @@ type domesticCatalogModel struct {
 func GetDomesticCatalog(c *gin.Context) {
 	group := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	prices := filterPricingByUsableGroups(model.GetPricing(), service.GetUserUsableGroups(group))
+	if err := model.CompleteDomesticMediaEndpoints(c.Request.Context(), prices); err != nil {
+		common.SysError("domestic catalog endpoints: " + err.Error())
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false})
+		return
+	}
 	result := make([]domesticCatalogModel, 0, len(prices))
 	for _, price := range prices {
 		if item, ok := domesticPublicModel(price); ok {
@@ -87,6 +93,19 @@ func domesticPublicModel(price model.Pricing) (domesticCatalogModel, bool) {
 			item.SupportedEndpointTypes = append(item.SupportedEndpointTypes, ep)
 		}
 	}
+	image := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeImageGeneration)
+	video := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+	if image || video {
+		item.MediaPrices = domesticTaskRates(price, image, video)
+		if len(item.MediaPrices) > 0 {
+			item.PricingAvailable = true
+			return item, true
+		}
+		if len(price.BillingUsageSchema) > 0 || len(price.BillingPluginVariants) > 0 {
+			return item, true
+		}
+	}
+
 	// Several price variants cannot be represented as a single public rate.
 	if len(price.BillingPluginVariants) > 0 {
 		return item, true

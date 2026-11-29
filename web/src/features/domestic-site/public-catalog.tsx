@@ -18,7 +18,9 @@ import { calculateTokenPrice } from '@/features/pricing/lib/price'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
+import { PublicMediaPrices } from './public-media-prices'
 import {
+  hasPublicMediaPricing,
   modelHref,
   publicContext,
   publicFamilies,
@@ -48,19 +50,28 @@ export function PublicModelCard(props: { model: PublicModel }) {
         <span>{t('Context window', { defaultValue: '上下文长度' })}</span>
         <strong>{publicContext(model.record.context_length)}</strong>
       </div>
-      <div className='dp-card-data'>
-        <span>
-          {model.record.quota_type === 1
-            ? t('Price per request', { defaultValue: '每次调用' })
-            : t('Input / 1M tokens', { defaultValue: '输入 / 百万 tokens' })}
-        </span>
-        <strong>
-          {publicPrice(
-            model.record,
-            model.record.quota_type === 1 ? 'request' : 'input'
-          )}
-        </strong>
-      </div>
+      {hasPublicMediaPricing(model.record) ? (
+        <div className='dp-card-data'>
+          <span>{t('Media pricing')}</span>
+          <strong>
+            <PublicMediaPrices record={model.record} compact />
+          </strong>
+        </div>
+      ) : (
+        <div className='dp-card-data'>
+          <span>
+            {model.record.quota_type === 1
+              ? t('Price per request', { defaultValue: '每次调用' })
+              : t('Input / 1M tokens', { defaultValue: '输入 / 百万 tokens' })}
+          </span>
+          <strong>
+            {publicPrice(
+              model.record,
+              model.record.quota_type === 1 ? 'request' : 'input'
+            )}
+          </strong>
+        </div>
+      )}
     </a>
   )
 }
@@ -341,9 +352,19 @@ export function PublicCatalog(props: {
                         </td>
                         <td>{publicContext(m.record.context_length)}</td>
                         <td>{publicContext(m.record.max_output_tokens)}</td>
-                        <td>{publicPrice(m.record, 'input')}</td>
-                        <td>{publicPrice(m.record, 'output')}</td>
-                        <td>{publicPrice(m.record, 'cache')}</td>
+                        {hasPublicMediaPricing(m.record) ? (
+                          <td colSpan={3}>
+                            <a href={modelHref(m.id)}>
+                              <PublicMediaPrices record={m.record} compact />
+                            </a>
+                          </td>
+                        ) : (
+                          <>
+                            <td>{publicPrice(m.record, 'input')}</td>
+                            <td>{publicPrice(m.record, 'output')}</td>
+                            <td>{publicPrice(m.record, 'cache')}</td>
+                          </>
+                        )}
                       </tr>
                     ))}
                   </tbody>

@@ -19,13 +19,20 @@ export function PublicGuide(props: {
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const [language, setLanguage] = useState('cURL')
   const [selected, setSelected] = useState('')
-  const chatModels = props.models.filter((m) =>
-    m.record.supported_endpoint_types?.some(
-      (type) => type === 'openai' || type === 'openai-chat'
+  const supportedExamples = new Set([
+    'openai',
+    'openai-chat',
+    'image-generation',
+    'openai-video',
+  ])
+  const guideModels = props.models.filter((m) =>
+    m.record.supported_endpoint_types?.some((type) =>
+      supportedExamples.has(type)
     )
   )
   const model =
-    props.model || chatModels.find((m) => m.id === selected) || chatModels[0]
+    props.model || guideModels.find((m) => m.id === selected) || guideModels[0]
+  const types = model?.record.supported_endpoint_types || []
   const configured =
     typeof status?.server_address === 'string' ? status.server_address : ''
   const address =
@@ -34,22 +41,39 @@ export function PublicGuide(props: {
     URL.canParse(configured)
       ? configured.replace(/\/+$/, '')
       : window.location.origin
-  const listUrl = new URL(`${address}/v1/models`).href
-  const chatUrl = new URL(`${address}/v1/chat/completions`).href
-  const chat = model && chatModels.some((m) => m.id === model.id)
-  const payload = {
-    model: model?.id,
-    messages: [{ role: 'user', content: 'Hello' }],
+  let endpoint = '/v1/models'
+  let payload: Record<string, unknown> | undefined
+  if (model && types.includes('openai-video')) {
+    endpoint = '/v1/videos'
+    payload = { model: model.id, prompt: 'A river flowing through a forest' }
+    if (model.id === 'MiniMax-H3') {
+      payload.seconds = 5
+      payload.size = '768P'
+    }
+  } else if (model && types.includes('image-generation')) {
+    endpoint = '/v1/images/generations'
+    payload = { model: model.id, prompt: 'A river flowing through a forest' }
+    if (model.id === 'doubao-seedream-5-0-pro-260628') payload.size = '2K'
+  } else if (
+    model &&
+    (types.includes('openai') || types.includes('openai-chat'))
+  ) {
+    endpoint = '/v1/chat/completions'
+    payload = {
+      model: model.id,
+      messages: [{ role: 'user', content: 'Hello' }],
+    }
   }
-  const url = chat ? chatUrl : listUrl
-  const endpoint = chat ? '/v1/chat/completions' : '/v1/models'
+  const url = new URL(`${address}${endpoint}`).href
+  const post = Boolean(payload)
+  const video = endpoint === '/v1/videos'
   // Model IDs are backend data. Quote embedded JSON for a shell string.
-  const payloadQuoted = JSON.stringify(payload).replaceAll("'", "'\\''")
+  const payloadQuoted = (JSON.stringify(payload) || '').replaceAll("'", "'\\''")
   const lines: Record<string, string[]> = {
     cURL: [
       `curl "${url}" \\`,
-      `  -H "Authorization: Bearer \${MODEL_API_KEY}"${chat ? ' \\' : ''}`,
-      ...(chat
+      `  -H "Authorization: Bearer \${MODEL_API_KEY}"${post ? ' \\' : ''}`,
+      ...(post
         ? [
             '  -H "Content-Type: application/json" \\',
             `  -d '${payloadQuoted}'`,
@@ -61,25 +85,49 @@ export function PublicGuide(props: {
       'import requests',
       '',
       'headers = {"Authorization": "Bearer " + os.environ["MODEL_API_KEY"]}',
-      chat ? 'response = requests.post(' : 'response = requests.get(',
+      post ? 'response = requests.post(' : 'response = requests.get(',
       `    ${JSON.stringify(url)}, headers=headers,`,
-      ...(chat ? [`    json=${JSON.stringify(payload)},`] : []),
+      ...(post ? [`    json=${JSON.stringify(payload)},`] : []),
       ')',
       'response.raise_for_status()',
       'print(response.json())',
     ],
     JavaScript: [
       `const response = await fetch(${JSON.stringify(url)}, {`,
-      `  method: "${chat ? 'POST' : 'GET'}",`,
+      `  method: "${post ? 'POST' : 'GET'}",`,
       '  headers: {',
       '    Authorization: "Bearer " + process.env.MODEL_API_KEY,',
-      ...(chat ? ['    "Content-Type": "application/json",'] : []),
+      ...(post ? ['    "Content-Type": "application/json",'] : []),
       '  },',
-      ...(chat ? [`  body: JSON.stringify(${JSON.stringify(payload)}),`] : []),
+      ...(post ? [`  body: JSON.stringify(${JSON.stringify(payload)}),`] : []),
       '})',
       'console.log(await response.json())',
     ],
   }
+  // Keep the status check separate so retrying it cannot submit another chargeable task.
+  const statusLines: Record<string, string[]> = {
+    cURL: [
+      `curl "${url}/\${VIDEO_ID}" \\`,
+      '  -H "Authorization: Bearer ${MODEL_API_KEY}"',
+    ],
+    Python: [
+      'import os',
+      'import requests',
+      '',
+      'video_id = os.environ["VIDEO_ID"]',
+      `response = requests.get(${JSON.stringify(`${url}/`)} + video_id,`,
+      '    headers={"Authorization": "Bearer " + os.environ["MODEL_API_KEY"]})',
+      'response.raise_for_status()',
+      'print(response.json())',
+    ],
+    JavaScript: [
+      `const response = await fetch(${JSON.stringify(`${url}/`)} + encodeURIComponent(process.env.VIDEO_ID), {`,
+      '  headers: { Authorization: "Bearer " + process.env.MODEL_API_KEY },',
+      '})',
+      'console.log(await response.json())',
+    ],
+  }
+  const statusCode = statusLines[language].join('\n')
   const code = lines[language].join('\n')
   return (
     <section className='dp-guide dp-panel' id='quickstart'>
@@ -111,13 +159,13 @@ export function PublicGuide(props: {
           <h3>
             {t('Send your first request', { defaultValue: '发送第一个请求' })}
           </h3>
-          {!props.model && chatModels.length > 0 && (
+          {!props.model && guideModels.length > 0 && (
             <NativeSelect
               aria-label={t('Model', { defaultValue: '模型' })}
               value={model?.id}
               onChange={(e) => setSelected(e.target.value)}
             >
-              {chatModels.map((m) => (
+              {guideModels.map((m) => (
                 <NativeSelectOption key={m.id} value={m.id}>
                   {m.name}
                 </NativeSelectOption>
@@ -138,7 +186,7 @@ export function PublicGuide(props: {
           <div className='dp-code'>
             <div className='dp-code-title'>
               <code>
-                {chat ? 'POST' : 'GET'} {endpoint}
+                {post ? 'POST' : 'GET'} {endpoint}
               </code>
               <Button
                 variant='ghost'
@@ -165,6 +213,31 @@ export function PublicGuide(props: {
               <code>{code}</code>
             </pre>
           </div>
+          {video && (
+            <>
+              <p>
+                {t(
+                  'Set VIDEO_ID to the id returned when you create the video. Run the status request again until the task finishes.'
+                )}
+              </p>
+              <div className='dp-code'>
+                <div className='dp-code-title'>
+                  <code>{'GET /v1/videos/{id}'}</code>
+                  <Button
+                    variant='ghost'
+                    size='icon-sm'
+                    aria-label={t('Copy code')}
+                    onClick={() => void copyToClipboard(statusCode)}
+                  >
+                    {copiedText === statusCode ? <Check /> : <Copy />}
+                  </Button>
+                </div>
+                <pre>
+                  <code>{statusCode}</code>
+                </pre>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </section>

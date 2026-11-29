@@ -27,7 +27,9 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { PublicCatalog, PublicModelCard } from './public-catalog'
 import { PublicGuide } from './public-guide'
+import { PublicMediaPrices } from './public-media-prices'
 import {
+  hasPublicMediaPricing,
   publicContext,
   publicFamilies,
   publicPrice,
@@ -396,34 +398,36 @@ function ModelPage(props: {
       <section id='pricing' className='dp-panel dp-price-panel'>
         <h2>{t('Model pricing', { defaultValue: '模型价格' })}</h2>
         {props.notice}
-        {record.billing_expr || variants.length > 0 ? (
-          <Suspense fallback={<p>…</p>}>
-            {record.billing_expr && (
-              <PriceBreakdown
-                modelName={model.id}
-                billingExpr={record.billing_expr}
-                usageSchema={record.billing_usage_schema}
-              />
-            )}
-            {variants.map((v) => (
-              <PriceBreakdown
-                key={v.plugin_key}
-                modelName={model.id}
-                billingExpr={v.billing_expr}
-                usageSchema={v.billing_usage_schema}
-              />
-            ))}
-          </Suspense>
-        ) : (
-          <div className='dp-prices'>
-            {prices.map(([label, value]) => (
-              <div key={label}>
-                <small>{label}</small>
-                <b>{value}</b>
-              </div>
-            ))}
-          </div>
-        )}
+        {hasPublicMediaPricing(record) && <PublicMediaPrices record={record} />}
+        {!hasPublicMediaPricing(record) &&
+          (record.billing_expr || variants.length > 0 ? (
+            <Suspense fallback={<p>…</p>}>
+              {record.billing_expr && (
+                <PriceBreakdown
+                  modelName={model.id}
+                  billingExpr={record.billing_expr}
+                  usageSchema={record.billing_usage_schema}
+                />
+              )}
+              {variants.map((v) => (
+                <PriceBreakdown
+                  key={v.plugin_key}
+                  modelName={model.id}
+                  billingExpr={v.billing_expr}
+                  usageSchema={v.billing_usage_schema}
+                />
+              ))}
+            </Suspense>
+          ) : (
+            <div className='dp-prices'>
+              {prices.map(([label, value]) => (
+                <div key={label}>
+                  <small>{label}</small>
+                  <b>{value}</b>
+                </div>
+              ))}
+            </div>
+          ))}
         {userId && !props.preview && (
           <AccountModelDiscount
             key={userId}
