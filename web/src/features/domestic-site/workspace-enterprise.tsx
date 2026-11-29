@@ -69,6 +69,7 @@ type Invitation = {
   user_id: number
   username: string
   company_name: string
+  role?: 'admin' | 'member'
   status: string
   created_at: number
 }
@@ -291,7 +292,7 @@ function Verification(props: { userId: number; info: Enterprise }) {
 }
 
 type TeamAction =
-  | { kind: 'invite'; username: string }
+  | { kind: 'invite'; username: string; role: 'member' | 'admin' }
   | { kind: 'role'; userId: number; role: 'member' | 'admin' }
   | { kind: 'remove'; userId: number; name: string }
   | { kind: 'revoke'; id: number; name: string }
@@ -310,6 +311,7 @@ function EnterpriseMembers(props: {
   const [role, setRole] = useState('')
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
+  const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member')
   const [confirmation, setConfirmation] =
     useState<Extract<TeamAction, { kind: 'remove' | 'revoke' }>>()
   const canInvite = props.account.kind === 'enterprise'
@@ -345,7 +347,10 @@ function EnterpriseMembers(props: {
             (
               await api.post(
                 `${base}/invitations`,
-                { username: operation.username },
+                {
+                  username: operation.username,
+                  ...(operation.role === 'admin' && { role: operation.role }),
+                },
                 config
               )
             ).data
@@ -596,41 +601,47 @@ function EnterpriseMembers(props: {
       )}
       {team.isSuccess && tab === 'pending' && (
         <DataTable
-          headers={[t('Username'), t('Created at'), t('Actions')]}
+          headers={[t('Username'), t('Role'), t('Created at'), t('Actions')]}
           empty={invitationsEmpty}
           rows={filteredPending.map((v) => ({
             id: String(v.id),
             cells: [
               v.username,
+              roleNames[v.role || 'member'],
               new Date(v.created_at * 1000).toLocaleDateString(),
-              <Button
-                key='revoke'
-                size='sm'
-                variant='outline'
-                disabled={action.isPending}
-                onClick={() => {
-                  action.reset()
-                  setConfirmation({
-                    kind: 'revoke',
-                    id: v.id,
-                    name: v.username,
-                  })
-                }}
-              >
-                {t('Revoke')}
-              </Button>,
+              isOwner || v.role !== 'admin' ? (
+                <Button
+                  key='revoke'
+                  size='sm'
+                  variant='outline'
+                  disabled={action.isPending}
+                  onClick={() => {
+                    action.reset()
+                    setConfirmation({
+                      kind: 'revoke',
+                      id: v.id,
+                      name: v.username,
+                    })
+                  }}
+                >
+                  {t('Revoke')}
+                </Button>
+              ) : (
+                '—'
+              ),
             ],
           }))}
         />
       )}
       {incoming.isSuccess && showingIncoming && (
         <DataTable
-          headers={[company, t('Created at'), t('Actions')]}
+          headers={[company, t('Role'), t('Created at'), t('Actions')]}
           empty={invitationsEmpty}
           rows={filteredReceived.map((v) => ({
             id: String(v.id),
             cells: [
               v.company_name,
+              roleNames[v.role || 'member'],
               new Date(v.created_at * 1000).toLocaleDateString(),
               <div key='actions' className='flex gap-2'>
                 <Button
@@ -667,7 +678,11 @@ function EnterpriseMembers(props: {
           onSubmit={(event) => {
             event.preventDefault()
             if (!action.isPending && username.trim()) {
-              action.mutate({ kind: 'invite', username: username.trim() })
+              action.mutate({
+                kind: 'invite',
+                username: username.trim(),
+                role: isOwner ? inviteRole : 'member',
+              })
             }
           }}
         >
@@ -680,6 +695,27 @@ function EnterpriseMembers(props: {
               onChange={(e) => setUsername(e.target.value)}
             />
           </label>
+          {isOwner && (
+            <label>
+              {t('Role')}
+              <NativeSelect
+                value={inviteRole}
+                disabled={action.isPending}
+                onChange={(event) =>
+                  setInviteRole(
+                    event.target.value === 'admin' ? 'admin' : 'member'
+                  )
+                }
+              >
+                <NativeSelectOption value='member'>
+                  {roleNames.member}
+                </NativeSelectOption>
+                <NativeSelectOption value='admin'>
+                  {roleNames.admin}
+                </NativeSelectOption>
+              </NativeSelect>
+            </label>
+          )}
           {action.isError && (
             <p role='alert'>{getServerErrorMessage(action.error)}</p>
           )}
@@ -735,6 +771,7 @@ function EnterpriseMembers(props: {
             className='dc-primary'
             onClick={() => {
               action.reset()
+              setInviteRole('member')
               setOpen(true)
             }}
           >

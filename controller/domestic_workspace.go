@@ -16,6 +16,8 @@ func domesticWorkspaceError(c *gin.Context, err error) {
 		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Authentication required"))
 	case errors.Is(err, model.ErrDomesticProjectName), errors.Is(err, model.ErrDomesticProjectDescription):
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage(err.Error()))
+	case errors.Is(err, model.ErrDomesticProjectMembers):
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Project or registered user not found"))
 	case errors.Is(err, model.ErrDomesticProjectDuplicate):
 		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage(err.Error()))
 	default:
@@ -56,6 +58,7 @@ func createDomesticProject(c *gin.Context, accountID int) {
 	var body struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
+		MemberIDs   []int  `json:"member_ids"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
@@ -65,7 +68,7 @@ func createDomesticProject(c *gin.Context, accountID int) {
 	var project model.DomesticProject
 	var err error
 	if accountID > 0 {
-		project, err = model.CreateDomesticScopedProject(db, c.GetInt("id"), accountID, body.Name, body.Description)
+		project, err = model.CreateDomesticScopedProject(db, c.GetInt("id"), accountID, body.Name, body.Description, body.MemberIDs...)
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Account not found"))
@@ -75,7 +78,7 @@ func createDomesticProject(c *gin.Context, accountID int) {
 			return
 		}
 	} else {
-		project, err = model.CreateDomesticProject(db, c.GetInt("id"), body.Name, body.Description)
+		project, err = model.CreateDomesticProject(db, c.GetInt("id"), body.Name, body.Description, body.MemberIDs...)
 	}
 	if err != nil {
 		domesticWorkspaceError(c, err)

@@ -76,6 +76,47 @@ func TestDomesticAccountAdminManagesEnterpriseProjects(t *testing.T) {
 	assert.Equal(t, "member", access.Role)
 }
 
+func TestDomesticProjectCreationWithMembersIsAtomic(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&DomesticProjectGrant{}))
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	accountID := workspace.Account.ID
+	_, err = CreateDomesticProject(db, 1, "Personal", "", 2)
+	assert.ErrorIs(t, err, ErrDomesticProjectMembers)
+	require.NoError(t, db.Model(&workspace.Account).Update("kind", "enterprise").Error)
+
+	admin := User{Username: "team-admin", AffCode: "teamad"}
+	unselected := User{Username: "unselected", AffCode: "notsel"}
+	disabled := User{Username: "disabled", AffCode: "disabl", Status: common.UserStatusDisabled}
+	outsider := User{Username: "outsider", AffCode: "outsel"}
+	for _, user := range []*User{&admin, &unselected, &disabled, &outsider} {
+		require.NoError(t, db.Create(user).Error)
+	}
+	require.NoError(t, db.Create(&[]DomesticAccountMember{
+		{AccountID: accountID, UserID: 2, Role: "member"},
+		{AccountID: accountID, UserID: admin.Id, Role: "admin"},
+		{AccountID: accountID, UserID: unselected.Id, Role: "member"},
+		{AccountID: accountID, UserID: disabled.Id, Role: "member"},
+	}).Error)
+
+	for _, ineligible := range []int{1, admin.Id, disabled.Id, outsider.Id} {
+		_, err := CreateDomesticScopedProject(db, admin.Id, accountID, "Production", "", 2, ineligible)
+		assert.ErrorIs(t, err, ErrDomesticProjectMembers)
+	}
+	account, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	require.Equal(t, workspace.Projects, account.Projects)
+
+	project, err := CreateDomesticScopedProject(db, admin.Id, accountID, "Production", "", 2, 2)
+	require.NoError(t, err)
+	access, err := GetDomesticProjectAccess(db, 2, project.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "member", access.Role)
+	_, err = GetDomesticProjectAccess(db, unselected.Id, project.ID)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
 func TestDomesticProjectAccessAndKeyLifecycle(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, db.AutoMigrate(&Token{}))

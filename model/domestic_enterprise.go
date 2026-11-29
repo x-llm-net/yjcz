@@ -35,6 +35,7 @@ type DomesticEnterpriseInvitation struct {
 	UserID      int    `json:"user_id" gorm:"index;not null"`
 	Username    string `json:"username" gorm:"size:64;not null"`
 	CompanyName string `json:"company_name" gorm:"size:128;not null"`
+	Role        string `json:"role" gorm:"size:16;not null;default:member"`
 	Status      string `json:"status" gorm:"size:12;not null"`
 	CreatedAt   int64  `json:"created_at" gorm:"autoCreateTime"`
 	CreatedBy   int    `json:"created_by"`
@@ -245,12 +246,19 @@ func ListDomesticAccountMembers(db *gorm.DB, actorID, accountID int) (DomesticMe
 	return result, err
 }
 
-func InviteDomesticMember(db *gorm.DB, ownerID int, username string) (DomesticEnterpriseInvitation, error) {
-	return InviteDomesticAccountMember(db, ownerID, 0, username)
+func InviteDomesticMember(db *gorm.DB, ownerID int, username string, roles ...string) (DomesticEnterpriseInvitation, error) {
+	return InviteDomesticAccountMember(db, ownerID, 0, username, roles...)
 }
 
-func InviteDomesticAccountMember(db *gorm.DB, actorID, accountID int, username string) (DomesticEnterpriseInvitation, error) {
+func InviteDomesticAccountMember(db *gorm.DB, actorID, accountID int, username string, roles ...string) (DomesticEnterpriseInvitation, error) {
 	var invitation DomesticEnterpriseInvitation
+	role := "member"
+	if len(roles) == 1 && roles[0] != "" {
+		role = roles[0]
+	}
+	if len(roles) > 1 || (role != "member" && role != "admin") {
+		return invitation, ErrEnterpriseInput
+	}
 	username = strings.TrimSpace(username)
 	if username == "" || utf8.RuneCountInString(username) > UserNameMaxLength {
 		return invitation, ErrEnterpriseInput
@@ -260,7 +268,7 @@ func InviteDomesticAccountMember(db *gorm.DB, actorID, accountID int, username s
 		if err != nil {
 			return err
 		}
-		if account.Kind != "enterprise" {
+		if account.Kind != "enterprise" || (role == "admin" && actorID != account.OwnerUserID) {
 			return ErrEnterprisePermission
 		}
 		var target User
@@ -279,6 +287,9 @@ func InviteDomesticAccountMember(db *gorm.DB, actorID, accountID int, username s
 		}
 		err = tx.Where("account_id = ? AND user_id = ? AND status = ?", account.ID, target.Id, "pending").First(&invitation).Error
 		if err == nil {
+			if invitation.Role != role {
+				return ErrEnterpriseConflict
+			}
 			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -288,7 +299,7 @@ func InviteDomesticAccountMember(db *gorm.DB, actorID, accountID int, username s
 		if err := tx.Select("company_name").Where("account_id = ? AND status = ?", account.ID, "approved").First(&enterprise).Error; err != nil {
 			return err
 		}
-		invitation = DomesticEnterpriseInvitation{AccountID: account.ID, UserID: target.Id, Username: target.Username, CompanyName: enterprise.CompanyName, Status: "pending", CreatedBy: actorID}
+		invitation = DomesticEnterpriseInvitation{AccountID: account.ID, UserID: target.Id, Username: target.Username, CompanyName: enterprise.CompanyName, Role: role, Status: "pending", CreatedBy: actorID}
 		return tx.Create(&invitation).Error
 	})
 	return invitation, err
@@ -331,12 +342,24 @@ func RespondDomesticInvitation(db *gorm.DB, userID, invitationID int, decision s
 			return ErrEnterpriseConflict
 		}
 		if decision == "accept" {
+			if invitation.Role != "member" && invitation.Role != "admin" {
+				return ErrEnterpriseInput
+			}
+			if invitation.Role == "admin" && invitation.CreatedBy != account.OwnerUserID {
+				return ErrEnterprisePermission
+			}
+			if _, _, err := readDomesticTeamManager(lockForUpdate(tx), invitation.CreatedBy, account.ID); err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrEnterprisePermission
+				}
+				return err
+			}
 			var target User
-			if err := tx.Select("id").Where("id = ? AND status = ?", userID, common.UserStatusEnabled).First(&target).Error; err != nil {
+			if err := lockForUpdate(tx).Select("id").Where("id = ? AND status = ?", userID, common.UserStatusEnabled).First(&target).Error; err != nil {
 				return err
 			}
 			member := DomesticAccountMember{AccountID: account.ID, UserID: userID}
-			if err := tx.Where("account_id = ? AND user_id = ?", account.ID, userID).Attrs(DomesticAccountMember{Role: "member"}).FirstOrCreate(&member).Error; err != nil {
+			if err := tx.Where("account_id = ? AND user_id = ?", account.ID, userID).Attrs(DomesticAccountMember{Role: invitation.Role}).FirstOrCreate(&member).Error; err != nil {
 				return err
 			}
 		}
@@ -364,6 +387,9 @@ func RevokeDomesticAccountInvitation(db *gorm.DB, actorID, accountID, invitation
 		var invitation DomesticEnterpriseInvitation
 		if err := lockForUpdate(tx).Where("id = ? AND account_id = ?", invitationID, account.ID).First(&invitation).Error; err != nil {
 			return err
+		}
+		if invitation.Role == "admin" && actorID != account.OwnerUserID {
+			return ErrEnterprisePermission
 		}
 		if invitation.Status == "revoked" {
 			return nil

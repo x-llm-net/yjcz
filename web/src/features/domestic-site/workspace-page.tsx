@@ -22,13 +22,17 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { getUserProfile } from '@/features/profile/api'
 import { api } from '@/lib/api'
 import { formatLogQuota } from '@/lib/format'
-import { requireServerSuccess } from '@/lib/server-error-message'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
 import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
 import { ProjectAccess } from './project-access'
@@ -106,6 +110,28 @@ export function DomesticWorkspacePage({
     selected?.role === 'admin' && workspace.data?.membership?.role === 'admin'
   const canCreate =
     workspace.isSuccess && (selected?.role === 'owner' || isEnterpriseAdmin)
+  const enterpriseId =
+    canCreate && selected?.kind === 'enterprise' ? selected.id : undefined
+  const team = useQuery({
+    queryKey: [
+      'domestic-enterprise-team',
+      userId,
+      enterpriseId,
+      selected?.role,
+    ],
+    enabled: open && enterpriseId !== undefined,
+    queryFn: ({ signal }) =>
+      readWorkspace<{
+        members: {
+          user_id: number
+          username: string
+          role: WorkspaceChoice['role']
+        }[]
+      }>(`/api/domestic/workspaces/${enterpriseId}/enterprise/members`, signal),
+  })
+  const candidates = team.data?.members.filter(
+    (member) => member.role === 'member' && member.user_id !== userId
+  )
   const roleNames = {
     owner: t('Owner'),
     admin: t('Administrator'),
@@ -117,7 +143,13 @@ export function DomesticWorkspacePage({
     enabled: !projects,
   })
   const create = useMutation({
-    mutationFn: async (accountId: number | undefined) => {
+    mutationFn: async ({
+      accountId,
+      memberIds,
+    }: {
+      accountId?: number
+      memberIds: number[]
+    }) => {
       const response = await api.post<Result<Project>>(
         accountId
           ? `/api/domestic/workspaces/${accountId}/projects`
@@ -125,12 +157,13 @@ export function DomesticWorkspacePage({
         {
           name: name.trim(),
           description: description.trim(),
+          ...(memberIds.length ? { member_ids: memberIds } : {}),
         },
         { skipErrorHandler: true }
       )
       return requireServerSuccess(response.data)
     },
-    onSuccess: async (_data, accountId) => {
+    onSuccess: async (_data, { accountId }) => {
       setOpen(false)
       setName('')
       setDescription('')
@@ -144,7 +177,12 @@ export function DomesticWorkspacePage({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (canCreate && name.trim() && !create.isPending) create.mutate(sharedID)
+    if (!canCreate || !name.trim() || create.isPending) return
+    const fields = new FormData(event.currentTarget)
+    create.mutate({
+      accountId: sharedID,
+      memberIds: fields.getAll('member_ids').map(Number),
+    })
   }
 
   return (
@@ -341,13 +379,51 @@ export function DomesticWorkspacePage({
               onChange={(event) => setDescription(event.target.value)}
             />
           </label>
-          {create.isError && (
-            <p role='alert'>
-              {t(
-                'Could not save the project. Check for a duplicate name and retry.',
-                { defaultValue: '项目保存失败。请检查是否重名后重试。' }
+          {enterpriseId !== undefined && (
+            <fieldset className='min-w-0'>
+              <legend className='mb-2 text-sm font-medium'>
+                {t('Project members')}{' '}
+                <span className='text-muted-foreground'>({t('Optional')})</span>
+              </legend>
+              {team.isPending && <p role='status'>{t('Loading…')}</p>}
+              {team.isError && (
+                <p role='alert'>
+                  {getServerErrorMessage(team.error)}{' '}
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => void team.refetch()}
+                  >
+                    {t('Retry')}
+                  </Button>
+                </p>
               )}
-            </p>
+              {team.isSuccess &&
+                (candidates?.length ? (
+                  <div className='grid max-h-40 gap-2 overflow-y-auto p-1'>
+                    {candidates.map((member) => (
+                      <label
+                        key={member.user_id}
+                        className='grid-cols-[auto_minmax(0,1fr)] items-center'
+                      >
+                        <Checkbox
+                          name='member_ids'
+                          value={String(member.user_id)}
+                        />
+                        <span className='wrap-anywhere'>{member.username}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <p className='text-muted-foreground text-sm'>
+                    {t('No matching members')}
+                  </p>
+                ))}
+            </fieldset>
+          )}
+          {create.isError && (
+            <p role='alert'>{getServerErrorMessage(create.error)}</p>
           )}
           <FormActions
             close={() => setOpen(false)}

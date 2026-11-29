@@ -145,6 +145,16 @@ test('an enterprise administrator creates a project in the selected enterprise',
         projects: [],
       })
     }
+    if (path === '/api/domestic/workspaces/2/enterprise/members') {
+      return ok({
+        members: [
+          { user_id: 23, username: 'Current admin', role: 'admin' },
+          { user_id: 32, username: 'Company owner', role: 'owner' },
+          { user_id: 43, username: 'Project engineer', role: 'member' },
+          { user_id: 44, username: 'Other engineer', role: 'member' },
+        ],
+      })
+    }
     throw new Error(path)
   })
   transport.post.mockResolvedValue(ok({ id: 17 }))
@@ -156,6 +166,16 @@ test('an enterprise administrator creates a project in the selected enterprise',
       <DomesticWorkspacePage projects userId={23} />
     </QueryClientProvider>
   )
+  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }))
+  expect(
+    screen.queryByRole('group', { name: /Project members/ })
+  ).not.toBeInTheDocument()
+  expect(
+    transport.get.mock.calls.some(([path]) =>
+      path.endsWith('/enterprise/members')
+    )
+  ).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
   fireEvent.change(
     await screen.findByRole('combobox', { name: 'Workspaces' }),
     { target: { value: '2' } }
@@ -164,11 +184,16 @@ test('an enterprise administrator creates a project in the selected enterprise',
   fireEvent.change(screen.getByRole('textbox', { name: '项目名称' }), {
     target: { value: 'Enterprise research' },
   })
+  const engineer = await screen.findByRole('checkbox', {
+    name: 'Project engineer',
+  })
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+  fireEvent.click(engineer)
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
       '/api/domestic/workspaces/2/projects',
-      { name: 'Enterprise research', description: '' },
+      { name: 'Enterprise research', description: '', member_ids: [43] },
       expect.anything()
     )
   )

@@ -87,12 +87,13 @@ func ListDomesticMembers(c *gin.Context) {
 func InviteDomesticMember(c *gin.Context) {
 	var body struct {
 		Username string `json:"username"`
+		Role     string `json:"role"`
 	}
 	if c.ShouldBindJSON(&body) != nil {
 		enterpriseResponse(c, nil, model.ErrEnterpriseInput)
 		return
 	}
-	data, err := model.InviteDomesticMember(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), body.Username)
+	data, err := model.InviteDomesticMember(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), body.Username, body.Role)
 	enterpriseResponse(c, data, err)
 }
 func ListMyDomesticInvitations(c *gin.Context) {
@@ -147,12 +148,13 @@ func InviteDomesticAccountMember(c *gin.Context) {
 	}
 	var body struct {
 		Username string `json:"username"`
+		Role     string `json:"role"`
 	}
 	if c.ShouldBindJSON(&body) != nil {
 		enterpriseResponse(c, nil, model.ErrEnterpriseInput)
 		return
 	}
-	data, err := model.InviteDomesticAccountMember(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, body.Username)
+	data, err := model.InviteDomesticAccountMember(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, body.Username, body.Role)
 	enterpriseResponse(c, data, err)
 }
 

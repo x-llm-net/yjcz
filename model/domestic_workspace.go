@@ -2,9 +2,11 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -43,6 +45,7 @@ var (
 	ErrDomesticProjectName        = errors.New("Project name must contain 1 to 64 characters")
 	ErrDomesticProjectDescription = errors.New("Project description must contain at most 300 characters")
 	ErrDomesticProjectDuplicate   = errors.New("A project with this name already exists")
+	ErrDomesticProjectMembers     = errors.New("Invalid selection of project members")
 )
 
 func MigrateDomesticWorkspace(db *gorm.DB) error {
@@ -92,24 +95,30 @@ func GetDomesticWorkspace(db *gorm.DB, userID int) (DomesticWorkspace, error) {
 	return workspace, err
 }
 
-func CreateDomesticProject(db *gorm.DB, userID int, name, description string) (DomesticProject, error) {
-	return createDomesticProject(db, userID, 0, name, description)
+func CreateDomesticProject(db *gorm.DB, userID int, name, description string, memberIDs ...int) (DomesticProject, error) {
+	return createDomesticProject(db, userID, 0, name, description, memberIDs)
 }
 
-func CreateDomesticScopedProject(db *gorm.DB, actorID, accountID int, name, description string) (DomesticProject, error) {
+func CreateDomesticScopedProject(db *gorm.DB, actorID, accountID int, name, description string, memberIDs ...int) (DomesticProject, error) {
 	if accountID <= 0 {
 		return DomesticProject{}, gorm.ErrRecordNotFound
 	}
-	return createDomesticProject(db, actorID, accountID, name, description)
+	return createDomesticProject(db, actorID, accountID, name, description, memberIDs)
 }
 
-func createDomesticProject(db *gorm.DB, actorID, accountID int, name, description string) (DomesticProject, error) {
+func createDomesticProject(db *gorm.DB, actorID, accountID int, name, description string, memberIDs []int) (DomesticProject, error) {
 	project := DomesticProject{Name: strings.TrimSpace(name), Description: strings.TrimSpace(description)}
 	if project.Name == "" || utf8.RuneCountInString(project.Name) > 64 {
 		return DomesticProject{}, ErrDomesticProjectName
 	}
 	if utf8.RuneCountInString(project.Description) > 300 {
 		return DomesticProject{}, ErrDomesticProjectDescription
+	}
+	memberIDs = slices.Clone(memberIDs)
+	slices.Sort(memberIDs)
+	memberIDs = slices.Compact(memberIDs)
+	if len(memberIDs) > 0 && memberIDs[0] <= 0 {
+		return DomesticProject{}, ErrDomesticProjectMembers
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		account, _, err := domesticTeamManager(tx, actorID, accountID)
@@ -118,6 +127,9 @@ func createDomesticProject(db *gorm.DB, actorID, accountID int, name, descriptio
 		}
 		if err != nil {
 			return err
+		}
+		if len(memberIDs) > 0 && account.Kind != "enterprise" {
+			return ErrDomesticProjectMembers
 		}
 		project.ProjectRole = "admin"
 		if actorID == account.OwnerUserID {
@@ -131,7 +143,31 @@ func createDomesticProject(db *gorm.DB, actorID, accountID int, name, descriptio
 		if count != 0 {
 			return ErrDomesticProjectDuplicate
 		}
-		return tx.Create(&project).Error
+		if err := tx.Create(&project).Error; err != nil {
+			return err
+		}
+		// The same account lock covers project grants and membership changes.
+		for ids := range slices.Chunk(memberIDs, 100) {
+			var eligible int64
+			err := tx.Model(&DomesticAccountMember{}).
+				Joins("JOIN users AS u ON u.id = domestic_account_members.user_id AND u.deleted_at IS NULL AND u.status = ?", common.UserStatusEnabled).
+				Where("account_id = ? AND domestic_account_members.role = ? AND user_id IN ?", account.ID, "member", ids).
+				Count(&eligible).Error
+			if err != nil {
+				return err
+			}
+			if eligible != int64(len(ids)) {
+				return ErrDomesticProjectMembers
+			}
+			grants := make([]DomesticProjectGrant, 0, len(ids))
+			for _, id := range ids {
+				grants = append(grants, DomesticProjectGrant{ProjectID: project.ID, UserID: id, Role: "member"})
+			}
+			if err := tx.Create(&grants).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return DomesticProject{}, err
