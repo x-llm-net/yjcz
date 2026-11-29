@@ -85,7 +85,8 @@ type Usage = {
   filters?: { keys: { id: number; name: string }[]; models: string[] }
 }
 
-const allUsageFilters = { tokenId: 0, modelName: '' }
+const allUsageFilters = { tokenId: 0, modelName: '', requestId: '' }
+const requestIdMaxBytes = 64
 
 export function DomesticWorkspaceUsage(props: {
   userId: number
@@ -137,8 +138,17 @@ export function DomesticWorkspaceUsage(props: {
   const sameScope = selection.scope === filterScope
   const applied = sameScope ? selection.applied : allUsageFilters
   const draft = sameScope ? selection.draft : allUsageFilters
+  const requestId = draft.requestId.trim()
+  const requestIdBytes = new TextEncoder().encode(requestId).length
+  const invalidRequestId = requestIdBytes > requestIdMaxBytes
   const changed =
-    applied.tokenId !== draft.tokenId || applied.modelName !== draft.modelName
+    applied.tokenId !== draft.tokenId ||
+    applied.modelName !== draft.modelName ||
+    applied.requestId !== requestId
+  const canClear =
+    changed ||
+    applied.tokenId > 0 ||
+    Boolean(applied.modelName || applied.requestId || draft.requestId)
   function applyFilters(filters: typeof allUsageFilters) {
     setSelection({ scope: filterScope, applied: filters, draft: filters })
     setPage(1)
@@ -146,6 +156,7 @@ export function DomesticWorkspaceUsage(props: {
   const filters = {
     ...(applied.tokenId ? { token_id: applied.tokenId } : {}),
     ...(applied.modelName ? { model_name: applied.modelName } : {}),
+    ...(applied.requestId ? { request_id: applied.requestId } : {}),
     start_timestamp: start
       ? Date.parse(`${start}T00:00:00+08:00`) / 1000
       : undefined,
@@ -212,6 +223,7 @@ export function DomesticWorkspaceUsage(props: {
       end,
       applied.tokenId,
       applied.modelName,
+      applied.requestId,
       page,
       pageSize,
     ],
@@ -382,7 +394,9 @@ export function DomesticWorkspaceUsage(props: {
                 className='mt-3 flex flex-wrap items-end gap-2'
                 onSubmit={(event) => {
                   event.preventDefault()
-                  if (!invalidRange && changed) applyFilters(draft)
+                  if (!invalidRange && !invalidRequestId && changed) {
+                    applyFilters({ ...draft, requestId })
+                  }
                 }}
               >
                 <label className='grid min-w-0 gap-1 text-sm'>
@@ -444,10 +458,39 @@ export function DomesticWorkspaceUsage(props: {
                     ))}
                   </NativeSelect>
                 </label>
+                <label className='grid min-w-0 gap-1 text-sm'>
+                  {t('Request ID')}
+                  <Input
+                    autoComplete='off'
+                    spellCheck={false}
+                    value={draft.requestId}
+                    aria-invalid={invalidRequestId || undefined}
+                    aria-describedby={
+                      invalidRequestId ? 'usage-request-id-size' : undefined
+                    }
+                    onChange={(event) =>
+                      setSelection({
+                        scope: filterScope,
+                        applied,
+                        draft: { ...draft, requestId: event.target.value },
+                      })
+                    }
+                  />
+                  {invalidRequestId && (
+                    <span
+                      id='usage-request-id-size'
+                      role='alert'
+                      className='text-destructive text-xs'
+                    >
+                      {requestIdBytes}/
+                      {t('{{bytes}} bytes', { bytes: requestIdMaxBytes })}
+                    </span>
+                  )}
+                </label>
                 <Button
                   type='submit'
                   size='sm'
-                  disabled={!changed || invalidRange}
+                  disabled={!changed || invalidRange || invalidRequestId}
                 >
                   {t('Apply')}
                 </Button>
@@ -455,7 +498,7 @@ export function DomesticWorkspaceUsage(props: {
                   type='button'
                   size='sm'
                   variant='ghost'
-                  disabled={!changed && !applied.tokenId && !applied.modelName}
+                  disabled={!canClear}
                   onClick={() => applyFilters(allUsageFilters)}
                 >
                   {t('Clear filters')}

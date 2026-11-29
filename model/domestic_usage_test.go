@@ -3,6 +3,7 @@ package model
 import (
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -34,9 +35,9 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	entries := []Log{
 		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 100, Quota: 70, TokenName: "deleted-key", ModelName: "sample", PromptTokens: 14, CompletionTokens: 3, RequestId: "req-charge", Content: "private-prompt", Other: "hidden-route", UpstreamRequestId: "upstream-identity", ChannelId: 88},
 		{UserId: 1, TokenId: 11, Type: LogTypeRefund, CreatedAt: 110, Quota: 25, ModelName: "sample", RequestId: "req-refund"},
-		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 120, Quota: 5, ModelName: "sample_%", RequestId: "req-delta"},
-		{UserId: 1, TokenId: 12, Type: LogTypeConsume, CreatedAt: 105, Quota: 10, ModelName: "sample", RequestId: "other-project"},
-		{UserId: 2, TokenId: 11, Type: LogTypeConsume, CreatedAt: 104, Quota: 1000, RequestId: "wrong-owner"},
+		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 120, Quota: 5, ModelName: "sample_%", RequestId: "req-delta_%"},
+		{UserId: 1, TokenId: 12, Type: LogTypeConsume, CreatedAt: 105, Quota: 10, ModelName: "sample", RequestId: "req-delta_%"},
+		{UserId: 2, TokenId: 11, Type: LogTypeConsume, CreatedAt: 104, Quota: 1000, RequestId: "req-delta_%"},
 		{UserId: 1, TokenId: 13, Type: LogTypeConsume, CreatedAt: 107, Quota: 1000, RequestId: "wrong-project"},
 		{UserId: 2, TokenId: 13, Type: LogTypeConsume, CreatedAt: 107, Quota: 30, RequestId: "other-owner"},
 		{UserId: 1, TokenId: 11, Type: LogTypeTopup, CreatedAt: 110, Quota: 1000},
@@ -116,7 +117,34 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	literal, err := GetDomesticUsage(mainDB, logDB, 1, project, selection)
 	require.NoError(t, err)
 	require.Len(t, literal.Items, 1)
-	assert.Equal(t, "req-delta", literal.Items[0].RequestID)
+	assert.Equal(t, "req-delta_%", literal.Items[0].RequestID)
+	for _, tc := range []struct {
+		requestID string
+		wantQuota int64
+	}{
+		{requestID: "req-delta_%", wantQuota: 5},
+		{requestID: "REQ-delta_%"},
+		{requestID: "req-delta%"},
+		{requestID: "req-delta_% "},
+		{requestID: strings.Repeat("a", 64)},
+	} {
+		query := DomesticUsageQuery{Page: 1, PageSize: 20, RequestID: tc.requestID}
+		result, err := GetDomesticUsage(mainDB, logDB, 1, project, query)
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantQuota, result.NetQuota, "request ID %q", tc.requestID)
+		var rows []DomesticUsageItem
+		require.NoError(t, StreamDomesticScopedUsage(mainDB, logDB, 1, project, query, func(item DomesticUsageItem) error {
+			rows = append(rows, item)
+			return nil
+		}))
+		assert.ElementsMatch(t, result.Items, rows)
+		if tc.wantQuota > 0 {
+			require.Len(t, result.Items, 1)
+			assert.Equal(t, tc.requestID, result.Items[0].RequestID)
+		} else {
+			assert.Empty(t, result.Items)
+		}
+	}
 	selection.ModelName = "SAMPLE_%"
 	missing, err := GetDomesticUsage(mainDB, logDB, 1, project, selection)
 	require.NoError(t, err)

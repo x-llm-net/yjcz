@@ -39,10 +39,11 @@ func ExportDomesticScopedUsage(c *gin.Context) {
 
 func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 	var input struct {
-		Start   int64  `form:"start_timestamp"`
-		End     int64  `form:"end_timestamp"`
-		TokenID *int   `form:"token_id" binding:"omitempty,gt=0"`
-		Model   string `form:"model_name"`
+		Start     int64  `form:"start_timestamp"`
+		End       int64  `form:"end_timestamp"`
+		TokenID   *int   `form:"token_id" binding:"omitempty,gt=0"`
+		Model     string `form:"model_name"`
+		RequestID string `form:"request_id"`
 	}
 	if err := c.ShouldBindQuery(&input); err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
@@ -81,7 +82,10 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 	beijing := time.FixedZone("CST", 8*60*60)
 	display := currentDomesticExportCurrency()
 	ctx := c.Request.Context()
-	query := model.DomesticUsageQuery{AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End, TokenID: input.TokenID, ModelName: input.Model}
+	query := model.DomesticUsageQuery{
+		AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End,
+		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID,
+	}
 	err = model.StreamDomesticScopedUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), userID, projectID, query, func(row model.DomesticUsageItem) error {
 		discount := ""
 		if row.DiscountBasisPoints > 0 {

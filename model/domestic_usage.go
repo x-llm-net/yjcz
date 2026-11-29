@@ -3,6 +3,8 @@ package model
 import (
 	"errors"
 	"math"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
@@ -14,6 +16,7 @@ type DomesticUsageQuery struct {
 	EndTimestamp   int64
 	TokenID        *int
 	ModelName      string
+	RequestID      string
 	Page           int
 	PageSize       int
 }
@@ -124,6 +127,9 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q Dome
 	if startTime < 0 || endTime < 0 || (endTime != 0 && endTime <= startTime) || (q.TokenID != nil && *q.TokenID <= 0) {
 		return scope, ErrDomesticUsageQuery
 	}
+	if len(q.RequestID) > 64 || !utf8.ValidString(q.RequestID) || strings.IndexByte(q.RequestID, 0) >= 0 {
+		return scope, ErrDomesticUsageQuery
+	}
 	if userID <= 0 || projectID < 0 || accountID < 0 || accountID > 0 && projectID > 0 {
 		return scope, gorm.ErrRecordNotFound
 	}
@@ -211,6 +217,14 @@ func (q DomesticUsageQuery) filterRows(query *gorm.DB) *gorm.DB {
 	}
 	if q.ModelName != "" {
 		query = query.Where(domesticUsageModelColumn()+" = ?", q.ModelName)
+	}
+	if q.RequestID != "" {
+		query = query.Where("request_id = ?", q.RequestID)
+		// The first comparison can use the index. MySQL's default collation can
+		// ignore case and trailing spaces, so also compare the exact bytes.
+		if common.UsingLogDatabase(common.DatabaseTypeMySQL) {
+			query = query.Where("CAST(request_id AS BINARY) = ?", q.RequestID)
+		}
 	}
 	return query
 }

@@ -205,7 +205,7 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   expect(screen.getByLabelText('End')).toHaveValue('')
 })
 
-test('applied key and model filter totals, rows and CSV for the selected project and month', async () => {
+test('applied key, model and exact request ID filter totals, rows and CSV for the selected project and month', async () => {
   const file = new Blob(['request_id,quota\r\n'], {
     type: 'text/csv;charset=utf-8',
   })
@@ -242,17 +242,32 @@ test('applied key and model filter totals, rows and CSV for the selected project
         }
         const filtered =
           config?.params?.token_id === 9 &&
-          config?.params?.model_name === 'deepseek-chat'
+          config?.params?.model_name === 'deepseek-chat' &&
+          config?.params?.request_id === 'Request-42'
         return {
           data: {
             success: true,
             data: {
-              items: [],
+              items: filtered
+                ? [
+                    {
+                      id: 42,
+                      project_id: 21,
+                      request_id: 'Request-42',
+                      created_at: 1833033600,
+                      key_id: 9,
+                      key_name: 'service',
+                      model_name: 'deepseek-chat',
+                      event_type: 'charge',
+                      quota: 42000,
+                    },
+                  ]
+                : [],
               filters: {
                 keys: [{ id: 9, name: 'service' }],
                 models: ['deepseek-chat'],
               },
-              total: 0,
+              total: filtered ? 1 : 0,
               page: 1,
               page_size: 20,
               charged_quota: filtered ? 42000 : 100000,
@@ -291,10 +306,20 @@ test('applied key and model filter totals, rows and CSV for the selected project
     fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
       target: { value: 'deepseek-chat' },
     })
+    const request = screen.getByRole('textbox', { name: 'Request ID' })
+    fireEvent.change(request, { target: { value: '例'.repeat(22) } })
+    expect(request).toHaveAttribute('aria-invalid', 'true')
+    expect(apply).toBeDisabled()
+    fireEvent.change(request, { target: { value: '  Request-42  ' } })
+    expect(request).not.toHaveAttribute('aria-invalid')
     expect(apply).toBeEnabled()
     expect(screen.queryByText(formatLogQuota(42000))).not.toBeInTheDocument()
     fireEvent.click(apply)
-    expect(await screen.findByText(formatLogQuota(42000))).toBeVisible()
+    expect(
+      await screen.findByRole('cell', { name: 'Request-42' })
+    ).toBeVisible()
+    expect(screen.getAllByText(formatLogQuota(42000))).toHaveLength(2)
+    expect(request).toHaveValue('Request-42')
     fireEvent.click(button)
     await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'))
     expect(button).toBeDisabled()
@@ -305,6 +330,7 @@ test('applied key and model filter totals, rows and CSV for the selected project
         params: {
           token_id: 9,
           model_name: 'deepseek-chat',
+          request_id: 'Request-42',
           start_timestamp: Date.UTC(2028, 0, 31, 16) / 1000,
           end_timestamp: Date.UTC(2028, 1, 29, 16) / 1000,
         },
@@ -325,6 +351,7 @@ test('applied key and model filter totals, rows and CSV for the selected project
     expect(screen.getByLabelText('Billing month')).toHaveValue('2028-02')
     expect(screen.getByRole('combobox', { name: 'API Key' })).toHaveValue('0')
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('')
+    expect(request).toHaveValue('')
   } finally {
     download.mockRestore()
     vi.unstubAllGlobals()

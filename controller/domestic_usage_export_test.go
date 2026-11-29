@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -26,8 +27,8 @@ func TestDomesticUsageCSVDisplayAtExport(t *testing.T) {
 	require.NoError(t, db.Create(&model.DomesticProject{ID: 3, AccountID: 2, Name: "demo"}).Error)
 	require.NoError(t, db.Create(&model.DomesticProjectKey{ProjectID: 3, TokenID: 4}).Error)
 	require.NoError(t, db.Create(&[]model.Log{
-		{CreatedAt: 2, UserId: 1, TokenId: 4, Type: model.LogTypeConsume, Quota: 2},
-		{CreatedAt: 1, UserId: 1, TokenId: 4, Type: model.LogTypeRefund, Quota: 1},
+		{CreatedAt: 2, UserId: 1, TokenId: 4, Type: model.LogTypeConsume, Quota: 2, RequestId: "req_%"},
+		{CreatedAt: 1, UserId: 1, TokenId: 4, Type: model.LogTypeRefund, Quota: 1, RequestId: "REQ_%"},
 	}).Error)
 	settings := operation_setting.GetGeneralSetting()
 	previous, quotaUnit, rate := *settings, common.QuotaPerUnit, operation_setting.USDExchangeRate
@@ -62,4 +63,45 @@ func TestDomesticUsageCSVDisplayAtExport(t *testing.T) {
 			assert.Equal(t, []string{tc.refund, tc.unit}, rows[2][12:])
 		})
 	}
+
+	t.Run("request ID applies to both usage and export", func(t *testing.T) {
+		for _, tc := range []struct {
+			requestID string
+			status    int
+		}{
+			{requestID: "req_%", status: http.StatusOK},
+			{requestID: strings.Repeat("汉", 22), status: http.StatusBadRequest},
+			{requestID: "req\x00", status: http.StatusBadRequest},
+			{requestID: "req\xff", status: http.StatusBadRequest},
+		} {
+			query := "?request_id=" + url.QueryEscape(tc.requestID)
+			usage := httptest.NewRecorder()
+			usageContext, _ := gin.CreateTestContext(usage)
+			usageContext.Request = httptest.NewRequest(http.MethodGet, "/api/domestic/usage"+query, nil)
+			usageContext.Set("id", 1)
+			GetDomesticAccountUsage(usageContext)
+			require.Equal(t, tc.status, usage.Code)
+			export := httptest.NewRecorder()
+			exportContext, _ := gin.CreateTestContext(export)
+			exportContext.Request = httptest.NewRequest(http.MethodGet, "/api/domestic/usage/export"+query, nil)
+			exportContext.Set("id", 1)
+			ExportDomesticAccountUsage(exportContext)
+			require.Equal(t, tc.status, export.Code)
+			if tc.status != http.StatusOK {
+				continue
+			}
+			var response struct {
+				Data model.DomesticUsagePage `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(usage.Body.Bytes(), &response))
+			assert.EqualValues(t, 1, response.Data.Total)
+			assert.EqualValues(t, 2, response.Data.NetQuota)
+			require.Len(t, response.Data.Items, 1)
+			assert.Equal(t, tc.requestID, response.Data.Items[0].RequestID)
+			rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(export.Body.String(), "\ufeff"))).ReadAll()
+			require.NoError(t, err)
+			require.Len(t, rows, 2)
+			assert.Equal(t, response.Data.Items[0].RequestID, rows[1][1])
+		}
+	})
 }

@@ -28,19 +28,24 @@ func GetDomesticScopedUsage(c *gin.Context) {
 
 func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 	var input struct {
-		Start    int64  `form:"start_timestamp"`
-		End      int64  `form:"end_timestamp"`
-		TokenID  *int   `form:"token_id" binding:"omitempty,gt=0"`
-		Model    string `form:"model_name"`
-		Page     int    `form:"page,default=1"`
-		PageSize int    `form:"page_size,default=20"`
+		Start     int64  `form:"start_timestamp"`
+		End       int64  `form:"end_timestamp"`
+		TokenID   *int   `form:"token_id" binding:"omitempty,gt=0"`
+		Model     string `form:"model_name"`
+		RequestID string `form:"request_id"`
+		Page      int    `form:"page,default=1"`
+		PageSize  int    `form:"page_size,default=20"`
 	}
 	if err := c.ShouldBindQuery(&input); err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
 		return
 	}
 	ctx := c.Request.Context()
-	query := model.DomesticUsageQuery{AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End, TokenID: input.TokenID, ModelName: input.Model, Page: input.Page, PageSize: input.PageSize}
+	query := model.DomesticUsageQuery{
+		AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End,
+		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID,
+		Page: input.Page, PageSize: input.PageSize,
+	}
 	data, err := model.GetDomesticUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), c.GetInt("id"), projectID, query)
 	if errors.Is(err, model.ErrDomesticUsageQuery) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
