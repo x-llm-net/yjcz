@@ -23,6 +23,7 @@ import (
 type domesticCatalogModel struct {
 	MediaPrices            []domesticMediaRate     `json:"media_prices,omitempty"`
 	ModelName              string                  `json:"model_name"`
+	PublicDescription      string                  `json:"public_description,omitempty"`
 	Family                 string                  `json:"family"`
 	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
 	InputModalities        []string                `json:"input_modalities,omitempty"`
@@ -51,6 +52,7 @@ func GetDomesticCatalog(c *gin.Context) {
 	result := make([]domesticCatalogModel, 0, len(prices))
 	for _, price := range prices {
 		if item, ok := domesticPublicModel(price); ok && len(item.SupportedEndpointTypes) > 0 {
+			item.PublicDescription = price.PublicDescription
 			result = append(result, item)
 		}
 	}

@@ -954,8 +954,113 @@ export function parseTaskResult() { return {}; }
 				var ability model.Ability
 				require.NoError(t, db.Where("model = ? AND channel_id = ? AND enabled = ?", "matrix-hidden-unpriced", active.Id, true).First(&ability).Error)
 			})
+			t.Run("public_description_management_and_catalog", func(t *testing.T) {
+				withSelfUseModeEnabled(t)
+				t.Cleanup(model.InvalidatePricingCache)
+				require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+				const exactName, siblingName = "deepseek-chat-description", "deepseek-chat-description-sibling"
+				channel := model.Channel{Type: constant.ChannelTypeOpenAI, Group: "default",
+					Models: exactName + "," + siblingName, Status: common.ChannelStatusEnabled}
+				require.NoError(t, db.Create(&channel).Error)
+				require.NoError(t, db.Create(&[]model.Ability{
+					{ChannelId: channel.Id, Group: "default", Model: exactName, Enabled: true},
+					{ChannelId: channel.Id, Group: "default", Model: siblingName, Enabled: true},
+				}).Error)
+
+				const markup = "<b>公开简介</b>"
+				const private = "Internal routing notes"
+				create := map[string]any{
+					"model_name": exactName, "status": 1, "description": private, "public_description": "　 " + markup + " \n",
+				}
+				var saved struct {
+					Success bool
+					Data    model.Model
+				}
+				response := modelManagementRequest(t, CreateModelMeta, http.MethodPost, "/api/models/", create, &saved)
+				require.True(t, saved.Success, response.Body.String())
+				require.NotNil(t, saved.Data.PublicDescription)
+				assert.Equal(t, markup, *saved.Data.PublicDescription)
+				id := saved.Data.Id
+				response = modelManagementRequest(t, CreateModelMeta, http.MethodPost, "/api/models/", map[string]any{
+					"model_name": "deepseek-chat-description-", "name_rule": model.NameRulePrefix, "status": 1,
+					"description": private, "public_description": "Wildcard description",
+				}, nil)
+				require.Contains(t, response.Body.String(), `"success":false`)
+				require.NoError(t, (&model.Model{
+					ModelName: "deepseek-chat-description-", NameRule: model.NameRulePrefix, Status: 1,
+					Description: private, PublicDescription: common.GetPointer("Wildcard description"),
+				}).Insert())
+
+				readCatalog := func() map[string]map[string]any {
+					t.Helper()
+					var catalog struct {
+						Success bool
+						Data    []map[string]any
+					}
+					response := modelManagementRequest(t, GetDomesticCatalog, http.MethodGet, "/api/domestic/catalog", nil, &catalog)
+					require.True(t, catalog.Success, response.Body.String())
+					assert.NotContains(t, response.Body.String(), private)
+					assert.NotContains(t, response.Body.String(), "Wildcard description")
+					rows := make(map[string]map[string]any, len(catalog.Data))
+					for _, row := range catalog.Data {
+						rows[row["model_name"].(string)] = row
+					}
+					require.Contains(t, rows, exactName)
+					require.Contains(t, rows, siblingName)
+					assert.NotContains(t, rows[siblingName], "public_description")
+					return rows
+				}
+				assert.Equal(t, markup, readCatalog()[exactName]["public_description"])
+
+				update := map[string]any{
+					"id": id, "model_name": exactName, "status": 1, "description": "Updated internal routing notes",
+				}
+				response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", update, nil)
+				require.Contains(t, response.Body.String(), `"success":true`)
+				assert.Equal(t, markup, readCatalog()[exactName]["public_description"])
+				update["public_description"] = nil
+				response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", update, nil)
+				require.Contains(t, response.Body.String(), `"success":true`)
+				assert.Equal(t, markup, readCatalog()[exactName]["public_description"])
+				response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/?status_only=true", map[string]any{
+					"id": id, "status": 1, "public_description": "Discard this status-only value",
+				}, nil)
+				require.Contains(t, response.Body.String(), `"success":true`)
+				assert.Equal(t, markup, readCatalog()[exactName]["public_description"])
+
+				const count = 300
+				maxLength := strings.Repeat("😀", count)
+				update["public_description"] = " " + maxLength + "\t"
+				response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", update, nil)
+				require.Contains(t, response.Body.String(), `"success":true`)
+				assert.Equal(t, maxLength, readCatalog()[exactName]["public_description"])
+				for _, invalid := range []string{maxLength + "字", "before\x00after"} {
+					update["public_description"] = invalid
+					response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", update, nil)
+					require.Contains(t, response.Body.String(), `"success":false`)
+					assert.Equal(t, maxLength, readCatalog()[exactName]["public_description"])
+				}
+
+				update["name_rule"] = model.NameRulePrefix
+				update["public_description"] = "Cannot save public copy on a matching rule"
+				response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", update, nil)
+				require.Contains(t, response.Body.String(), `"success":false`)
+				assert.Equal(t, maxLength, readCatalog()[exactName]["public_description"])
+
+				delete(update, "public_description")
+				response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", update, nil)
+				require.Contains(t, response.Body.String(), `"success":true`)
+				assert.NotContains(t, readCatalog()[exactName], "public_description")
+
+				update["public_description"] = "　 \n "
+				response = modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", update, &saved)
+				require.True(t, saved.Success, response.Body.String())
+				require.NotNil(t, saved.Data.PublicDescription)
+				assert.Empty(t, *saved.Data.PublicDescription)
+				assert.NotContains(t, readCatalog()[exactName], "public_description")
+			})
 			t.Run("metadata_preview_selection_versions_and_transaction", func(t *testing.T) {
-				local := &model.Model{ModelName: "matrix-existing", Description: "Local description", Tags: "keep", Status: 1, SyncOfficial: 1}
+				local := &model.Model{ModelName: "matrix-existing", Description: "Local description", PublicDescription: common.GetPointer("Local public description"), Tags: "keep", Status: 1, SyncOfficial: 1}
 				require.NoError(t, local.Insert())
 				blocked := &model.Model{ModelName: "matrix-blocked", Status: 1, SyncOfficial: 0}
 				require.NoError(t, blocked.Insert())
@@ -972,11 +1077,14 @@ export function parseTaskResult() { return {}; }
 						}
 						payload = []upstreamVendor{{Name: "Matrix vendor", Status: 1}}
 					} else {
-						payload = []upstreamModel{
-							{ModelName: "matrix-existing", Description: fmt.Sprintf("Upstream %d", revision.Load()), VendorName: "Matrix vendor", Tags: "changed", Status: 0, Endpoints: []byte(`{"openai":{"path":"/v1/chat/completions","method":"POST"}}`)},
-							{ModelName: "matrix-new", Description: "New model", VendorName: "Matrix vendor", Status: 0, Endpoints: []byte(`{"openai":"/v1/chat/completions"}`)},
-							{ModelName: "matrix-blocked", Description: "Do not overwrite", Status: 1},
-							{ModelName: "matrix-catalog", Description: "Catalog only", Status: 1},
+						payload = []struct {
+							upstreamModel
+							PublicDescription string `json:"public_description"`
+						}{
+							{upstreamModel{ModelName: "matrix-existing", Description: fmt.Sprintf("Upstream %d", revision.Load()), VendorName: "Matrix vendor", Tags: "changed", Status: 0, Endpoints: []byte(`{"openai":{"path":"/v1/chat/completions","method":"POST"}}`)}, "Untrusted public text"},
+							{upstreamModel{ModelName: "matrix-new", Description: "New model", VendorName: "Matrix vendor", Status: 0, Endpoints: []byte(`{"openai":"/v1/chat/completions"}`)}, "Untrusted public text"},
+							{upstreamModel{ModelName: "matrix-blocked", Description: "Do not overwrite", Status: 1}, ""},
+							{upstreamModel{ModelName: "matrix-catalog", Description: "Catalog only", Status: 1}, ""},
 						}
 					}
 					encoded, err := common.Marshal(payload)
@@ -1038,6 +1146,8 @@ export function parseTaskResult() { return {}; }
 				assert.Equal(t, []string{"Matrix vendor"}, result.Data.CreatedVendors)
 				require.NoError(t, db.First(&persisted, local.Id).Error)
 				assert.Equal(t, "Upstream 0", persisted.Description)
+				require.NotNil(t, persisted.PublicDescription)
+				assert.Equal(t, "Local public description", *persisted.PublicDescription)
 				assert.Equal(t, "keep", persisted.Tags)
 				assert.Equal(t, 1, persisted.Status)
 				assert.Zero(t, persisted.VendorID)
@@ -1046,6 +1156,7 @@ export function parseTaskResult() { return {}; }
 				require.NoError(t, db.Where("model_name = ?", "matrix-new").First(&created).Error)
 				assert.Equal(t, 1, created.SyncOfficial)
 				assert.Zero(t, created.Status)
+				assert.Nil(t, created.PublicDescription)
 				afterPricing, err := model.GetModelPricingSnapshot([]string{"matrix-priced"})
 				require.NoError(t, err)
 				assert.Equal(t, beforePricing.Entries, afterPricing.Entries)

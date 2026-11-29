@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -103,6 +104,24 @@ func GetModelMeta(c *gin.Context) {
 	common.ApiSuccess(c, &m)
 }
 
+func validateModelPublicDescription(c *gin.Context, m *model.Model) bool {
+	if m.PublicDescription == nil {
+		return true
+	}
+	const limit = 300
+	description := strings.TrimSpace(*m.PublicDescription)
+	if (description != "" && m.NameRule != model.NameRuleExact) || strings.ContainsRune(description, '\x00') {
+		common.ApiErrorT(c, "Invalid request parameter format")
+		return false
+	}
+	if utf8.RuneCountInString(description) > limit {
+		common.ApiErrorT(c, "Enter at most {{count}} characters", map[string]any{"count": limit})
+		return false
+	}
+	m.PublicDescription = &description
+	return true
+}
+
 // CreateModelMeta 新建模型
 func CreateModelMeta(c *gin.Context) {
 	var m model.Model
@@ -116,6 +135,9 @@ func CreateModelMeta(c *gin.Context) {
 	}
 	if err := model.ValidateMetadataValues(model.MetadataValues{Endpoints: m.Endpoints, Status: m.Status, NameRule: m.NameRule}); err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if !validateModelPublicDescription(c, &m) {
 		return
 	}
 	// 名称冲突检查
@@ -168,6 +190,9 @@ func UpdateModelMeta(c *gin.Context) {
 		}
 		if err := model.ValidateMetadataValues(model.MetadataValues{Endpoints: m.Endpoints, Status: m.Status, NameRule: m.NameRule}); err != nil {
 			common.ApiError(c, err)
+			return
+		}
+		if !validateModelPublicDescription(c, &m) {
 			return
 		}
 		// 名称冲突检查
