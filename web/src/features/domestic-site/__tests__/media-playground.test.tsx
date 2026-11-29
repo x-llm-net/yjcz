@@ -1,0 +1,139 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+
+import { MediaPlayground } from '../media-playground'
+import { publicPreview } from '../public-models'
+
+afterEach(() => vi.unstubAllGlobals())
+test('Seedream requests inlined images and prefers the image bytes to a CDN URL', async () => {
+  const fetcher = vi.fn().mockResolvedValue(
+    Response.json({
+      data: [
+        { url: 'https://upstream.example/a', b64_json: 'iVBORw0KGgoAAA==' },
+      ],
+    })
+  )
+  vi.stubGlobal('fetch', fetcher)
+  render(
+    <MediaPlayground
+      kind='image'
+      model={{ ...publicPreview[0], id: 'doubao-seedream-5-0-pro-260628' }}
+      apiKey='test-key'
+      liveReady
+    />
+  )
+  fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), {
+    target: { value: 'Lake' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
+  expect(await screen.findByRole('img')).toHaveAttribute(
+    'src',
+    'data:image/png;base64,iVBORw0KGgoAAA=='
+  )
+  const [url, opts] = fetcher.mock.calls[0]
+  expect(url).toBe('/v1/images/generations')
+  expect(opts.mode).toBe('same-origin')
+  expect(opts.redirect).toBe('error')
+  expect(opts.headers.get('Authorization')).toBe('Bearer test-key')
+  expect(JSON.parse(opts.body)).toEqual({
+    model: 'doubao-seedream-5-0-pro-260628',
+    prompt: 'Lake',
+    size: '2K',
+    response_format: 'b64_json',
+  })
+})
+test('resuming an interrupted H3 task downloads the original video without submitting another POST', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ id: 'video-original', status: 'queued' })
+    )
+    .mockResolvedValueOnce(
+      new Response('temporarily unavailable', { status: 503 })
+    )
+    .mockResolvedValueOnce(
+      Response.json({ id: 'video-original', status: 'completed' })
+    )
+    .mockResolvedValueOnce(
+      new Response('mp4', { headers: { 'Content-Type': 'video/mp4' } })
+    )
+  vi.stubGlobal('fetch', fetcher)
+  const url = URL
+  class MediaURL extends url {
+    static createObjectURL = vi.fn(() => 'blob:test-playback')
+    static revokeObjectURL = vi.fn()
+  }
+  vi.stubGlobal('URL', MediaURL)
+  const { unmount, rerender } = render(
+    <MediaPlayground
+      kind='video'
+      model={{ ...publicPreview[0], id: 'MiniMax-H3' }}
+      apiKey='test-key'
+      liveReady
+    />
+  )
+  fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), {
+    target: { value: 'River' },
+  })
+  const duration = screen.getByRole('spinbutton', {
+    name: 'Duration (seconds)',
+  })
+  fireEvent.change(duration, { target: { value: '16' } })
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled()
+  fireEvent.change(duration, { target: { value: '8' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Video resolution' }), {
+    target: { value: '2K' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
+  await screen.findByRole('button', { name: 'Resume video lookup' })
+  rerender(
+    <MediaPlayground
+      kind='video'
+      model={{ ...publicPreview[0], id: 'MiniMax-H3' }}
+      apiKey='changed-key'
+      liveReady
+    />
+  )
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Resume video lookup' })
+  )
+  await waitFor(() =>
+    expect(screen.getByLabelText('Video')).toHaveAttribute(
+      'src',
+      'blob:test-playback'
+    )
+  )
+  expect(fetcher.mock.calls.map(([url, { method }]) => [method, url])).toEqual([
+    ['POST', '/v1/videos'],
+    ['GET', '/v1/videos/video-original'],
+    ['GET', '/v1/videos/video-original'],
+    ['GET', '/v1/videos/video-original/content'],
+  ])
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
+    size: '2K',
+    seconds: 8,
+  })
+  for (const [, init] of fetcher.mock.calls) {
+    expect(init.headers.get('Authorization')).toBe('Bearer test-key')
+  }
+  unmount()
+  expect(MediaURL.revokeObjectURL).toHaveBeenCalledWith('blob:test-playback')
+})

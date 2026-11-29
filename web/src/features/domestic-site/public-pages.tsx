@@ -32,6 +32,7 @@ import {
   hasPublicMediaPricing,
   publicContext,
   publicFamilies,
+  publicPlaygroundModes,
   publicPrice,
   usePublicLabels,
   usePublicModels,
@@ -346,7 +347,7 @@ function ModelPage(props: {
             </Button>
           </div>
         </div>
-        {props.model.record.output_modalities?.includes('text') && (
+        {publicPlaygroundModes(model).length > 0 && (
           <Button
             className='dp-black-button'
             render={

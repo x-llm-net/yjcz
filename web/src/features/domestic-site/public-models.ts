@@ -79,6 +79,15 @@ type CatalogRow = Partial<PricingModel> &
 export const modelHref = (id: string) =>
   `/portal/models/${encodeURIComponent(id)}`
 
+export function publicPlaygroundModes(model: PublicModel) {
+  const endpoints = model.record.supported_endpoint_types ?? []
+  const modes: ('text' | 'image' | 'video')[] = []
+  if (endpoints.includes('openai')) modes.push('text')
+  if (endpoints.includes('image-generation')) modes.push('image')
+  if (endpoints.includes('openai-video')) modes.push('video')
+  return modes
+}
+
 const previewRows = [
   ['DeepSeek V3.2', 'deepseek-chat', 0, 128000, 8192, 0.16, 0.32, 0.016],
   ['Qwen3 Max', 'qwen3-max', 1, 262144, 32768, 0.6, 2.4, 0.15],

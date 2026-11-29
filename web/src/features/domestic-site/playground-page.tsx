@@ -26,7 +26,9 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
+import { MediaPlayground } from './media-playground'
 import {
+  publicPlaygroundModes,
   publicPreview,
   usePublicModels,
   type PublicModel,
@@ -43,20 +45,24 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
   const [mode, setMode] = useState<Mode>('demo')
   const [key, setKey] = useState('')
   const [chosen, setChosen] = useState(props.initialModelId ?? '')
-  const models = (
-    catalog.preview || catalog.loading || catalog.error
-      ? publicPreview
-      : catalog.models
-  ).filter(
-    ({ record }) =>
-      (!record.supported_endpoint_types?.length ||
-        record.supported_endpoint_types.includes('openai')) &&
-      (!record.output_modalities?.length ||
-        record.output_modalities.includes('text'))
-  )
-  const model = models.find((entry) => entry.id === chosen) ?? models[0]
+  const [preferredKind, setPreferredKind] = useState<
+    'text' | 'image' | 'video'
+  >('text')
   const sample = catalog.preview || catalog.loading || Boolean(catalog.error)
+  const models = (sample ? publicPreview : catalog.models).filter(
+    (entry) => publicPlaygroundModes(entry).length > 0
+  )
+  const model = chosen ? models.find((entry) => entry.id === chosen) : models[0]
+  const kinds = model ? publicPlaygroundModes(model) : []
+  const kind = kinds.includes(preferredKind) ? preferredKind : kinds[0]
+  const media = kind === 'image' || kind === 'video'
   const liveReady = !sample && Boolean(model)
+  const modality = {
+    text: t('Text'),
+    image: t('Image'),
+    video: t('Video'),
+  }
+  const settings = t('Model settings')
 
   return (
     <main className='domestic-play'>
@@ -67,11 +73,8 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
         </a>
       </header>
       <div className='domestic-play-panel'>
-        <aside
-          className='domestic-play-settings'
-          aria-label={t('Chat settings', { defaultValue: '对话设置' })}
-        >
-          <h2>{t('Chat settings', { defaultValue: '对话设置' })}</h2>
+        <aside className='domestic-play-settings' aria-label={settings}>
+          <h2>{settings}</h2>
           <label htmlFor='domestic-play-model'>
             {t('Model', { defaultValue: '模型' })}
           </label>
@@ -79,13 +82,16 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
             id='domestic-play-model'
             className='domestic-play-select'
             value={model?.id ?? ''}
-            onChange={(event) => setChosen(event.target.value)}
+            onChange={(event) => {
+              setChosen(event.target.value)
+              setPreferredKind('text')
+            }}
           >
-            {!models.length && (
+            {!model && (
               <NativeSelectOption value=''>
-                {t('No text models available', {
-                  defaultValue: '暂无可用对话模型',
-                })}
+                {catalog.loading
+                  ? t('Loading live models…')
+                  : t('Select model')}
               </NativeSelectOption>
             )}
             {models.map((entry) => (
@@ -94,26 +100,50 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
               </NativeSelectOption>
             ))}
           </NativeSelect>
-          <label htmlFor='domestic-play-mode'>
-            {t('Connection mode', { defaultValue: '调用方式' })}
-          </label>
-          <NativeSelect
-            id='domestic-play-mode'
-            className='domestic-play-select'
-            value={mode}
-            onChange={(event) => {
-              setMode(event.target.value === 'live' ? 'live' : 'demo')
-              setKey('')
-            }}
-          >
-            <NativeSelectOption value='demo'>
-              {t('Local demo', { defaultValue: '本地演示' })}
-            </NativeSelectOption>
-            <NativeSelectOption value='live'>
-              {t('Live API', { defaultValue: '真实 API' })}
-            </NativeSelectOption>
-          </NativeSelect>
-          {mode === 'demo' ? (
+          {kinds.length > 1 && (
+            <>
+              <label htmlFor='domestic-play-kind'>{t('Output modality')}</label>
+              <NativeSelect
+                id='domestic-play-kind'
+                className='domestic-play-select'
+                value={kind}
+                onChange={(event) => {
+                  const next = kinds.find(
+                    (value) => value === event.target.value
+                  )
+                  if (next) setPreferredKind(next)
+                }}
+              >
+                {kinds.map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {modality[value]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </>
+          )}
+          {!media && (
+            <>
+              <label htmlFor='domestic-play-mode'>{t('Connection mode')}</label>
+              <NativeSelect
+                id='domestic-play-mode'
+                className='domestic-play-select'
+                value={mode}
+                onChange={(event) => {
+                  setMode(event.target.value === 'live' ? 'live' : 'demo')
+                  setKey('')
+                }}
+              >
+                <NativeSelectOption value='demo'>
+                  {t('Local demo')}
+                </NativeSelectOption>
+                <NativeSelectOption value='live'>
+                  {t('Live API')}
+                </NativeSelectOption>
+              </NativeSelect>
+            </>
+          )}
+          {!media && mode === 'demo' ? (
             <p>
               {t(
                 'Demo replies are generated locally. No model request is sent.',
@@ -135,13 +165,13 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
                 onChange={(event) => setKey(event.target.value)}
               />
               <p>
-                {t(
-                  'The key is used only for this page and is sent to this site when you send a message.',
-                  {
-                    defaultValue:
-                      '密钥仅在本页暂存，发送消息时用于请求本站 API。',
-                  }
-                )}
+                {media
+                  ? t(
+                      'Generation is charged to the project linked to this key.'
+                    )
+                  : t(
+                      'The key is used only for this page and is sent to this site when you send a message.'
+                    )}
               </p>
               {!liveReady && (
                 <div className='domestic-play-info' role='status'>
@@ -170,14 +200,29 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
               )}
             </>
           )}
+          {chosen && !model && !catalog.loading && (
+            <p role='status'>
+              {t('This model is currently unavailable in the playground.')}
+            </p>
+          )}
         </aside>
-        <ChatSession
-          key={JSON.stringify([mode, model?.id])}
-          model={model}
-          mode={mode}
-          apiKey={key}
-          liveReady={liveReady}
-        />
+        {model && media ? (
+          <MediaPlayground
+            key={JSON.stringify([kind, model.id])}
+            model={model}
+            kind={kind}
+            apiKey={key}
+            liveReady={liveReady}
+          />
+        ) : (
+          <ChatSession
+            key={JSON.stringify([mode, model?.id])}
+            model={model}
+            mode={mode}
+            apiKey={key}
+            liveReady={liveReady}
+          />
+        )}
       </div>
     </main>
   )
