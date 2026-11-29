@@ -90,7 +90,16 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
 
       {model.id > 0 && (
         <DataTableRowActionMenu ariaLabel={t('Open menu')}>
-          <DropdownMenuItem onClick={handleToggleStatus}>
+          <DropdownMenuItem
+            onClick={handleToggleStatus}
+            title={
+              isEnabled
+                ? t(
+                    'Delisting blocks new requests made with domestic project API keys.'
+                  )
+                : undefined
+            }
+          >
             {toggleLabel}
             <DropdownMenuShortcut>
               {isEnabled ? <EyeOff size={16} /> : <Eye size={16} />}

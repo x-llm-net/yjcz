@@ -212,7 +212,7 @@ export function DataTableBulkActions<TData>({
               {t(
                 hasMissingMetadata
                   ? 'Add metadata to all selected models first.'
-                  : 'Hide selected models from model square'
+                  : 'Delisting blocks new requests made with domestic project API keys.'
               )}
             </p>
           </TooltipContent>

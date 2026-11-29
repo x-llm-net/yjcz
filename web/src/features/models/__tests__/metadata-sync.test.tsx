@@ -118,7 +118,7 @@ describe('metadata sync preview', () => {
     expect(status).not.toBeChecked()
     expect(
       screen.getByText(
-        'Changes visibility in the model square. Channel status and existing API access are unchanged.'
+        'Delisting blocks new requests made with domestic project API keys.'
       )
     ).toBeInTheDocument()
     await user.click(description)

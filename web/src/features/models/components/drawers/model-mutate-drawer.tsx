@@ -546,7 +546,7 @@ export function ModelMutateDrawer(props: {
                               </FormLabel>
                               <FormDescription>
                                 {t(
-                                  'Allow listing when a channel is available and the user has group access. This does not change API access.'
+                                  'Listing requires an available channel and group access. Delisting blocks new requests made with domestic project API keys.'
                                 )}
                               </FormDescription>
                             </div>

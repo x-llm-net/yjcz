@@ -289,7 +289,7 @@ export function SyncWizardDialog(props: {
     }
     if (field === 'status') {
       return t(
-        'Changes visibility in the model square. Channel status and existing API access are unchanged.'
+        'Delisting blocks new requests made with domestic project API keys.'
       )
     }
     if (field === 'endpoints') {

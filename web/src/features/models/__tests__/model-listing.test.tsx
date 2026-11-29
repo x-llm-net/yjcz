@@ -326,6 +326,17 @@ it('keeps long model names and translated channel labels truncated inside their 
   expect(screen.getAllByText('渠道 0 · 分组 0')).toHaveLength(2)
 })
 
+it('explains which requests are blocked before delisting a model', async () => {
+  await renderList([{ ...metadata, model_name: 'deepseek-chat' }])
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Open menu' }))
+  expect(
+    await screen.findByRole('menuitem', { name: 'Hide from model square' })
+  ).toHaveAccessibleDescription(
+    'Delisting blocks new requests made with domestic project API keys.'
+  )
+})
+
 it('prefills and creates metadata only when the user explicitly saves it', async () => {
   await renderList([channel])
   const post = vi.spyOn(api, 'post').mockResolvedValue({
@@ -336,6 +347,11 @@ it('prefills and creates metadata only when the user explicitly saves it', async
   expect(screen.getByRole('textbox', { name: 'Model Name *' })).toHaveValue(
     'channel-only'
   )
+  expect(
+    screen.getByText(
+      'Listing requires an available channel and group access. Delisting blocks new requests made with domestic project API keys.'
+    )
+  ).toBeVisible()
   expect(post).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'Save metadata' }))
   await waitFor(() =>
