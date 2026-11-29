@@ -50,7 +50,7 @@ func GetDomesticCatalog(c *gin.Context) {
 	}
 	result := make([]domesticCatalogModel, 0, len(prices))
 	for _, price := range prices {
-		if item, ok := domesticPublicModel(price); ok {
+		if item, ok := domesticPublicModel(price); ok && len(item.SupportedEndpointTypes) > 0 {
 			result = append(result, item)
 		}
 	}

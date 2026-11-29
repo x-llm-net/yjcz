@@ -1,0 +1,164 @@
+package controller
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestDomesticModelDiscoveryScopesProtocolsToUsableChannels(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	db := setupModelListControllerTestDB(t)
+	t.Cleanup(model.InvalidatePricingCache)
+	const name = "deepseek-chat"
+	for _, channel := range []struct {
+		group string
+		path  string
+	}{
+		{"project", "/v1/chat/completions"},
+		{"unlisted", "/v1/responses"},
+	} {
+		row := model.Channel{Type: constant.ChannelTypeAdvancedCustom, Group: channel.group, Models: name, Status: common.ChannelStatusEnabled}
+		row.SetOtherSettings(dto.ChannelOtherSettings{AdvancedCustom: &dto.AdvancedCustomConfig{
+			Routes: []dto.AdvancedCustomRoute{{IncomingPath: channel.path, UpstreamPath: channel.path}},
+		}})
+		require.NoError(t, db.Create(&row).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: channel.group, Model: name, ChannelId: row.Id, Enabled: true}).Error)
+	}
+	metadata := model.Model{ModelName: name, Status: 1, Endpoints: `{"anthropic":"/v1/messages"}`}
+	require.NoError(t, db.Create(&metadata).Error)
+	model.InvalidatePricingCache()
+	assert.ElementsMatch(t, []constant.EndpointType{constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse, constant.EndpointTypeAnthropic},
+		pricingByModelName(model.GetPricing())[name].SupportedEndpointTypes)
+
+	for group, endpoint := range map[string]constant.EndpointType{"project": constant.EndpointTypeOpenAI, "unlisted": constant.EndpointTypeOpenAIResponse} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+		common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+		common.SetContextKey(c, constant.ContextKeyUserGroup, group)
+		ListModels(c, constant.ChannelTypeOpenAI)
+		models := decodeListModelsPayload(t, recorder).Data
+		require.Len(t, models, 1)
+		assert.Equal(t, name, models[0].Id)
+		assert.Equal(t, []constant.EndpointType{endpoint}, models[0].SupportedEndpointTypes)
+	}
+}
+
+func TestDomesticMediaDiscoveryKeepsNewAPIRelayAndBoundTaskProtocols(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	db := setupModelListControllerTestDB(t)
+	t.Cleanup(model.InvalidatePricingCache)
+	const name = "MiniMax-H3"
+	channel := model.Channel{Type: constant.ChannelTypeNewAPI, Group: "default", Models: name, Status: common.ChannelStatusEnabled}
+	channel.SetSetting(dto.ChannelSettings{TaskExtendPluginKeys: []string{"hailuo"}})
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: name, ChannelId: channel.Id, Enabled: true}).Error)
+	model.InvalidatePricingCache()
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+	common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+	ListModels(c, constant.ChannelTypeOpenAI)
+	models := decodeListModelsPayload(t, recorder).Data
+	require.Len(t, models, 1)
+	assert.Equal(t, name, models[0].Id)
+	assert.Contains(t, models[0].SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+	assert.Contains(t, models[0].SupportedEndpointTypes, constant.EndpointTypeOpenAI)
+	assert.Contains(t, models[0].SupportedEndpointTypes, constant.EndpointTypeOpenAIResponseCompact)
+}
+
+func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	db := setupModelListControllerTestDB(t)
+	const alias, source = "MiniMax-Hailuo-promo", "MiniMax-H3"
+	const standardPrice = `u("seconds") * 0.01`
+	const overridePrice = `u("seconds") * 0.04`
+	const otherPrice = `u("seconds") * 0.07`
+	withTieredBillingConfig(t, map[string]string{source: "tiered_expr"}, map[string]string{source: standardPrice})
+
+	addChannel := func(group, target string) {
+		t.Helper()
+		data, err := common.Marshal(map[string]string{alias: target})
+		require.NoError(t, err)
+		mapping := string(data)
+		row := model.Channel{Type: constant.ChannelTypeMiniMax, Group: group, Models: alias, Status: common.ChannelStatusEnabled, ModelMapping: &mapping}
+		require.NoError(t, db.Create(&row).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: group, Model: alias, ChannelId: row.Id, Enabled: true}).Error)
+		model.InitChannelCache()
+	}
+	addChannel("default", source)
+
+	readCatalog := func() domesticCatalogModel {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/domestic/catalog", nil)
+		GetDomesticCatalog(c)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var response struct {
+			Success bool                   `json:"success"`
+			Data    []domesticCatalogModel `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		require.True(t, response.Success)
+		require.Len(t, response.Data, 1)
+		require.Equal(t, alias, response.Data[0].ModelName)
+		return response.Data[0]
+	}
+	modelsFor := func(limit map[string]bool) []dto.OpenAIModels {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+		common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyTokenModelLimitEnabled, true)
+		common.SetContextKey(c, constant.ContextKeyTokenModelLimit, limit)
+		ListModels(c, constant.ChannelTypeOpenAI)
+		return decodeListModelsPayload(t, recorder).Data
+	}
+
+	initial := readCatalog()
+	require.True(t, initial.PricingAvailable)
+	assert.Equal(t, []domesticMediaRate{{Kind: "output_video", USDPerUnit: 0.01}}, initial.MediaPrices)
+	listed := modelsFor(map[string]bool{alias: true})
+	require.Len(t, listed, 1)
+	assert.Equal(t, alias, listed[0].Id)
+	assert.Contains(t, listed[0].SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+	assert.Empty(t, modelsFor(map[string]bool{source: true}))
+
+	overrides, err := common.Marshal(map[string]string{"hailuo::" + source: overridePrice})
+	require.NoError(t, err)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.plugin_billing_expr": string(overrides)}))
+	updated := readCatalog()
+	require.True(t, updated.PricingAvailable)
+	assert.Equal(t, []domesticMediaRate{{Kind: "output_video", USDPerUnit: 0.04}}, updated.MediaPrices)
+
+	// The selected plugin still owns the alias by its enabled native mapping.
+	// On another eligible channel the same plugin can use a different upstream
+	// model identifier, with a different operator-supplied price.
+	const mappedEndpoint = "local-endpoint"
+	overrides, err = common.Marshal(map[string]string{"hailuo::" + source: overridePrice, "hailuo::" + mappedEndpoint: otherPrice})
+	require.NoError(t, err)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.plugin_billing_expr": string(overrides)}))
+	addChannel("unlisted-catalog-group", mappedEndpoint)
+	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
+	addChannel("default", mappedEndpoint)
+	conflicting := readCatalog()
+	assert.False(t, conflicting.PricingAvailable)
+	assert.Empty(t, conflicting.MediaPrices)
+	assert.Contains(t, conflicting.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+	require.Len(t, modelsFor(map[string]bool{alias: true}), 1)
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -265,7 +266,7 @@ func listableAPIKeyModels(c *gin.Context, requested string) ([]dto.OpenAIModels,
 			if requested != "" && requested != price.ModelName {
 				continue
 			}
-			if apiKeyListsModel(price.ModelName, tokenModelLimit, acceptUnsetRatioModel) {
+			if tokenModelLimit == nil || middleware.TokenModelLimitAllows(tokenModelLimit, price.ModelName) {
 				visible = append(visible, price)
 			}
 		}
@@ -275,7 +276,15 @@ func listableAPIKeyModels(c *gin.Context, requested string) ([]dto.OpenAIModels,
 		items := make([]dto.OpenAIModels, 0, len(visible))
 		for _, price := range visible {
 			public, ok := domesticPublicModel(price)
-			if ok {
+			// A task can inherit its billing from its selected plugin and
+			// channel mapping. Discovery also covers rates that have no single
+			// public quote when every eligible route has configured billing.
+			taskBillingConfigured := len(price.BillingPluginVariants) > 0 &&
+				!slices.ContainsFunc(price.BillingPluginVariants, func(variant model.PricingPluginVariant) bool {
+					return variant.BillingExpr == ""
+				})
+			if ok && len(public.SupportedEndpointTypes) > 0 &&
+				(apiKeyListsModel(price.ModelName, nil, acceptUnsetRatioModel) || taskBillingConfigured) {
 				items = append(items, dto.OpenAIModels{
 					Id: public.ModelName, Object: "model", Created: 1626777600,
 					OwnedBy: public.Family, SupportedEndpointTypes: public.SupportedEndpointTypes,

@@ -10,32 +10,32 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	channeldto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	hostreasoning "github.com/QuantumNous/new-api/setting/reasoning"
 )
 
-// CompleteDomesticMediaEndpoints adds the public protocols a visible channel can
-// execute. The supplied price rows belong to the caller; their endpoint slices
-// still share backing arrays with the gateway's pricing cache.
+// CompleteDomesticMediaEndpoints scopes the catalog to enabled channels in the
+// caller's groups. It also resolves media prices for those exact channels using
+// the same public model and mapped model precedence as task submission.
 func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error {
-	generation := jsplugin.DefaultRegistry.Generation()
-	if generation == nil {
-		return nil
-	}
 	type route struct {
 		endpoint constant.EndpointType
+		path     string
 		bindings []jsplugin.ProtocolBinding
 	}
 	type listing struct {
-		index     int
-		routes    []route
-		available map[constant.EndpointType]bool
-		hasChat   bool
+		index         int
+		routes        []route
+		taskPrices    []PricingPluginVariant
+		ordinaryMedia bool
 	}
-	listings := make(map[string]*listing)
-	var names []string
+	generation := jsplugin.DefaultRegistry.Generation()
+	listings := make(map[string]*listing, len(prices))
+	names := make([]string, 0, len(prices))
 	for index, price := range prices {
-		if len(price.BillingUsageSchema) == 0 && len(price.BillingPluginVariants) == 0 {
-			continue
-		}
+		entry := &listing{index: index}
+		listings[price.ModelName] = entry
+		names = append(names, price.ModelName)
 		declared, ok := generation.CanonicalModel(price.ModelName)
 		if !ok {
 			target, found := ResolveTaskModelAlias(generation, price.ModelName)
@@ -44,53 +44,48 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 			}
 			declared = target.Declared
 		}
-		entry := &listing{index: index, available: make(map[constant.EndpointType]bool)}
-		for _, info := range []struct {
-			endpoint constant.EndpointType
-			path     string
-		}{
-			{constant.EndpointTypeImageGeneration, "/v1/images/generations"},
-			{constant.EndpointTypeOpenAIVideo, "/v1/videos"},
+		for _, candidate := range []route{
+			{endpoint: constant.EndpointTypeImageGeneration, path: "/v1/images/generations"},
+			{endpoint: constant.EndpointTypeOpenAIVideo, path: "/v1/videos"},
+			{endpoint: constant.EndpointTypeOpenAIResponse, path: "/v1/responses"},
 		} {
-			if bindings := generation.LookupEndpointCandidates(http.MethodPost, info.path, declared); len(bindings) > 0 {
-				entry.routes = append(entry.routes, route{info.endpoint, bindings})
+			candidate.bindings = generation.LookupEndpointCandidates(http.MethodPost, candidate.path, declared)
+			if len(candidate.bindings) > 0 {
+				entry.routes = append(entry.routes, candidate)
 			}
 		}
-		if len(entry.routes) == 0 {
-			continue
-		}
-		if bindings := generation.LookupEndpointCandidates(http.MethodPost, "/v1/responses", declared); len(bindings) > 0 {
-			entry.routes = append(entry.routes, route{constant.EndpointTypeOpenAIResponse, bindings})
-		}
-		listings[price.ModelName] = entry
-		names = append(names, price.ModelName)
 	}
 	if len(names) == 0 {
 		return nil
 	}
 	var rows []struct {
 		Ability
-		ChannelType int
-		Setting     *string
-		Settings    string
+		ChannelType  int
+		Setting      *string
+		Settings     string
+		ModelMapping *string
 	}
-	// Join once for all catalog models. Only routing settings are needed to
-	// verify bindings; no credentials are selected.
+	// Only routing settings are needed. Channel getters repair malformed
+	// settings, so validate the JSON before using any of those getters.
 	err := DB.WithContext(ctx).Table("abilities").
-		Select("abilities.*, channels.type AS channel_type, channels.setting, channels.settings").
+		Select("abilities.*, channels.type AS channel_type, channels.setting, channels.settings, channels.model_mapping").
 		Joins("JOIN channels ON channels.id = abilities.channel_id").
 		Where("abilities.enabled = ? AND channels.status = ? AND abilities.model IN ?", true, common.ChannelStatusEnabled, names).
+		Order("abilities.channel_id").
 		Scan(&rows).Error
 	if err != nil {
 		return err
+	}
+	// The shared pricing cache merges every group's routes and model metadata.
+	// For domestic callers, only an enabled channel can supply an endpoint.
+	for i := range prices {
+		prices[i].SupportedEndpointTypes = nil
 	}
 	for _, row := range rows {
 		entry := listings[row.Model]
 		if entry == nil || !slices.Contains(prices[entry.index].EnableGroup, row.Group) {
 			continue
 		}
-		// Channel getters repair malformed settings. A public catalog read
-		// must never trigger such a repair when old rows contain invalid JSON.
 		var settings channeldto.ChannelSettings
 		if row.Setting != nil && *row.Setting != "" && common.UnmarshalJsonStr(*row.Setting, &settings) != nil {
 			continue
@@ -99,45 +94,97 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 		if row.Settings != "" && common.UnmarshalJsonStr(row.Settings, &other) != nil {
 			continue
 		}
+		price := &prices[entry.index]
 		channel := Channel{Type: row.ChannelType, Setting: row.Setting, OtherSettings: row.Settings}
-		claimed := false
-		for _, r := range entry.routes {
-			for _, binding := range r.bindings {
+		var taskEndpoints []constant.EndpointType
+		var pricePlugins []*jsplugin.LoadedPlugin
+		for _, candidate := range entry.routes {
+			for _, binding := range candidate.bindings {
 				plugin := binding.Plugin
-				filters := []dto.ChannelFilter{{Kind: dto.FilterTaskPluginIdentity, TaskPluginKey: plugin.Meta.Key, TaskPluginChannelTypes: plugin.Meta.ChannelTypes}}
-				ok, _ := ChannelSatisfiesFilters(&channel, row.Model, filters)
-				if !ok {
+				filters := []dto.ChannelFilter{
+					{Kind: dto.FilterRequestPath, RequestPath: candidate.path},
+					{Kind: dto.FilterTaskPluginIdentity, TaskPluginKey: plugin.Meta.Key, TaskPluginChannelTypes: plugin.Meta.ChannelTypes},
+				}
+				if matches, _ := ChannelSatisfiesFilters(&channel, row.Model, filters); !matches {
 					continue
 				}
-				claimed = true
-				entry.available[r.endpoint] = true
-				if _, ok := plugin.Meta.ChannelRelayRoute(other.PluginRoutes, "/v1/chat/completions", row.Model); ok {
-					entry.hasChat = true
+				taskEndpoints = append(taskEndpoints, candidate.endpoint)
+				if candidate.endpoint == constant.EndpointTypeImageGeneration || candidate.endpoint == constant.EndpointTypeOpenAIVideo {
+					if !slices.Contains(pricePlugins, plugin) {
+						pricePlugins = append(pricePlugins, plugin)
+					}
 				}
 			}
 		}
-		if !claimed {
-			filters := []dto.ChannelFilter{{Kind: dto.FilterRequestPath, RequestPath: "/v1/chat/completions"}, {Kind: dto.FilterTaskPluginIdentity, RequestPath: "/v1/chat/completions"}}
-			if ok, _ := ChannelSatisfiesFilters(&channel, row.Model, filters); ok {
-				entry.hasChat = true
+		var relayEndpoints []constant.EndpointType
+		switch channel.Type {
+		case constant.ChannelTypeTaskPlugin:
+			if plugin, ok := generation.Get(settings.TaskPluginKey); ok {
+				config := plugin.Meta.ChannelRelayConfig(nil, other.PluginRoutes)
+				if config != nil {
+					relayEndpoints = config.SupportedEndpointTypesForModel(row.Model)
+				}
 			}
+		case constant.ChannelTypeAdvancedCustom:
+			relayEndpoints = other.AdvancedCustom.SupportedEndpointTypesForModel(row.Model)
+		default:
+			// A native task channel's generic chat inference does not serve
+			// the model's media contract. A New API channel can still
+			// relay ordinary requests with a task plugin bound.
+			if len(pricePlugins) == 0 || channel.Type == constant.ChannelTypeNewAPI {
+				relayEndpoints = common.GetEndpointTypesByChannelType(channel.Type, row.Model)
+			}
+		}
+		for _, endpoint := range relayEndpoints {
+			if (endpoint == constant.EndpointTypeImageGeneration || endpoint == constant.EndpointTypeOpenAIVideo) &&
+				!slices.Contains(taskEndpoints, endpoint) {
+				entry.ordinaryMedia = true
+			}
+		}
+		for _, endpoint := range append(relayEndpoints, taskEndpoints...) {
+			if !slices.Contains(price.SupportedEndpointTypes, endpoint) {
+				price.SupportedEndpointTypes = append(price.SupportedEndpointTypes, endpoint)
+			}
+		}
+		if len(pricePlugins) == 0 {
+			continue
+		}
+		// Use the selected channel's actual mapping, rather than the alias's
+		// registry target, which describes route ownership across channels.
+		var mapping map[string]string
+		mappingOK := row.ModelMapping == nil || *row.ModelMapping == "" || common.UnmarshalJsonStr(*row.ModelMapping, &mapping) == nil
+		mapped, cyclic := followChannelModelMapping(mapping, row.Model)
+		// The simple mapping walk does not apply relay-only reasoning suffix
+		// fallbacks, so withhold a quote when that may change the billing name.
+		for _, target := range mapping {
+			if hostreasoning.BaseModelName(target) != target {
+				mappingOK = false
+				break
+			}
+		}
+		for _, plugin := range pricePlugins {
+			variant := PricingPluginVariant{PluginKey: plugin.Meta.Key}
+			if mappingOK && !cyclic && hostreasoning.BaseModelName(row.Model) == row.Model {
+				expr, overridden, found := billing_setting.ResolveTaskBillingExpr(plugin.Meta.Key, row.Model, mapped)
+				schema, _ := plugin.Meta.UsageForModels(mapped, row.Model)
+				if found && billing_setting.TaskExprCompatible(expr, schema) && billing_setting.TaskPriceExpr(expr, overridden, plugin.Meta.RelaysModel(row.Model)) {
+					variant.BillingExpr = expr
+					variant.BillingUsageSchema = schema
+				}
+			}
+			entry.taskPrices = append(entry.taskPrices, variant)
 		}
 	}
 	for _, entry := range listings {
-		if !entry.available[constant.EndpointTypeImageGeneration] && !entry.available[constant.EndpointTypeOpenAIVideo] {
+		if len(entry.taskPrices) == 0 {
 			continue
 		}
-		price := &prices[entry.index]
-		endpoints := slices.Clone(price.SupportedEndpointTypes)
-		if !entry.hasChat {
-			endpoints = slices.DeleteFunc(endpoints, func(ep constant.EndpointType) bool { return ep == constant.EndpointTypeOpenAI })
+		if entry.ordinaryMedia {
+			// A relay path for this model can follow a different billing
+			// scheme. There is no single publishable task price.
+			entry.taskPrices = append(entry.taskPrices, PricingPluginVariant{})
 		}
-		for _, r := range entry.routes {
-			if entry.available[r.endpoint] && !slices.Contains(endpoints, r.endpoint) {
-				endpoints = append(endpoints, r.endpoint)
-			}
-		}
-		price.SupportedEndpointTypes = endpoints
+		prices[entry.index].BillingPluginVariants = entry.taskPrices
 	}
 	return nil
 }
