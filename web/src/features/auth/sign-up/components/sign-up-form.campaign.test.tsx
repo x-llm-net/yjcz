@@ -31,7 +31,73 @@ vi.mock('@/features/auth/hooks/use-auth-redirect', () => ({
   useAuthRedirect: () => ({ redirectToLogin: vi.fn() }),
 }))
 
+test('shows a paused preview and replaces a stale credit when registration finds the campaign ended', async () => {
+  http.post.mockReset()
+  const failure = (messageKey: string) => ({
+    success: false,
+    message_key: messageKey,
+  })
+  http.post.mockImplementation(
+    async (
+      path: string,
+      payload: { code?: string; campaign_code?: string }
+    ) => {
+      if (path === '/api/domestic/campaigns/preview') {
+        if (payload.code === 'PAUS') {
+          throw Object.assign(new Error('Bad request'), {
+            response: { data: failure('This campaign is paused.') },
+          })
+        }
+        return {
+          data: { success: true, data: { title: 'Launch', amount_fen: 300 } },
+        }
+      }
+      return {
+        data: payload.campaign_code
+          ? failure('This campaign has ended.')
+          : { success: true },
+      }
+    }
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignUpForm />
+    </QueryClientProvider>
+  )
+  fireEvent.change(screen.getByLabelText('Username'), {
+    target: { value: 'customer' },
+  })
+  for (const label of ['Password', 'Confirm password']) {
+    fireEvent.change(screen.getByLabelText(label, { exact: true }), {
+      target: { value: 'Correct-Horse-A9' },
+    })
+  }
+  const code = screen.getByRole('textbox', { name: /Campaign invitation code/ })
+  fireEvent.change(code, { target: { value: 'paus' } })
+  expect(await screen.findByText('This campaign is paused.')).toBeVisible()
+  expect(code).toHaveAttribute('aria-invalid', 'true')
+
+  fireEvent.change(code, { target: { value: 'good' } })
+  expect(await screen.findByText(/Launch.*3\.00/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  expect(await screen.findByText('This campaign has ended.')).toBeVisible()
+  expect(screen.queryByText(/Launch.*3\.00/)).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  expect(code).not.toHaveAttribute('aria-invalid')
+  expect(screen.queryByText('This campaign has ended.')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  await waitFor(() =>
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/user/register',
+      expect.objectContaining({ campaign_code: undefined }),
+      expect.anything()
+    )
+  )
+})
+
 test('real registration sends a normalized campaign code or permits clearing it', async () => {
+  http.post.mockReset()
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })

@@ -61,9 +61,24 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import {
   createServerError,
+  getServerErrorSources,
   requireServerSuccess,
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+
+const campaignErrorMessages = [
+  'The campaign code is invalid or unavailable.',
+  'This campaign has not started.',
+  'This campaign has ended.',
+  'This campaign is paused.',
+] as const
+
+function campaignErrorMessage(error: unknown) {
+  const sources = getServerErrorSources(error)
+  return campaignErrorMessages.find((key) =>
+    sources.some((source) => source.message_key === key)
+  )
+}
 
 export function SignUpForm({
   className,
@@ -74,6 +89,8 @@ export function SignUpForm({
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
   const [campaignCode, setCampaignCode] = useState('')
+  const [campaignSubmissionError, setCampaignSubmissionError] =
+    useState<ReturnType<typeof campaignErrorMessage>>()
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
@@ -100,6 +117,8 @@ export function SignUpForm({
       return preview
     },
   })
+  const campaignMessage =
+    campaignSubmissionError ?? campaignErrorMessage(campaign.error)
 
   const { status } = useStatus()
   const {
@@ -212,7 +231,13 @@ export function SignUpForm({
         toast.success(t('Account created! Please sign in'))
         redirectToLogin(redirectTo)
       } else {
-        handleServerError(createServerError(res, t('Failed to create account')))
+        const message = campaignErrorMessage(res)
+        setCampaignSubmissionError(message)
+        if (!message) {
+          handleServerError(
+            createServerError(res, t('Failed to create account'))
+          )
+        }
       }
     } catch (error) {
       handleServerError(
@@ -417,18 +442,23 @@ export function SignUpForm({
               autoCapitalize='characters'
               spellCheck={false}
               disabled={isLoading}
+              aria-invalid={campaignMessage ? true : undefined}
               aria-describedby='sign-up-campaign-preview'
               placeholder={t('Four letters or digits')}
-              onChange={(event) =>
+              onChange={(event) => {
                 setCampaignCode(event.target.value.toUpperCase())
-              }
+                setCampaignSubmissionError(undefined)
+              }}
             />
             {campaignCode && (
               <Button
                 type='button'
                 variant='outline'
                 disabled={isLoading}
-                onClick={() => setCampaignCode('')}
+                onClick={() => {
+                  setCampaignCode('')
+                  setCampaignSubmissionError(undefined)
+                }}
               >
                 {t('Clear')}
               </Button>
@@ -443,11 +473,14 @@ export function SignUpForm({
               !validCampaignCode &&
               t('Enter four letters or digits.')}
             {validCampaignCode && campaign.isLoading && t('Loading…')}
+            {validCampaignCode && campaignMessage && t(campaignMessage)}
             {validCampaignCode &&
               campaign.isError &&
+              !campaignMessage &&
               t('Edit or clear the campaign code to continue.')}
             {validCampaignCode &&
               campaign.isSuccess &&
+              !campaignMessage &&
               t('{{name}} · ¥{{credit}} registration credit', {
                 name: campaign.data.title,
                 credit: (campaign.data.amount_fen / 100).toFixed(2),
