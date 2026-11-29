@@ -180,6 +180,82 @@ func TestDashboardPerfMetricsRequiresAdminReadAccess(t *testing.T) {
 	}
 }
 
+func TestDomesticCustomerLogsKeepUpstreamFieldsInOperatorConsole(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.Log{}, &model.Channel{}, &model.Option{}))
+	customer := model.User{Username: "customer", AffCode: "customer", Role: common.RoleCommonUser, Group: "default", Status: common.UserStatusEnabled}
+	operator := model.User{Username: "operator", AffCode: "operator", Role: common.RoleAdminUser, Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(t, model.DB.Create(&customer).Error)
+	require.NoError(t, model.DB.Create(&operator).Error)
+	workspace, err := model.GetDomesticWorkspace(model.DB, customer.Id)
+	require.NoError(t, err)
+	project := workspace.Projects[0].ID
+	key, err := model.IssueDomesticKey(model.DB, customer.Id, project, "application")
+	require.NoError(t, err)
+	other, err := model.IssueDomesticKey(model.DB, customer.Id, project, "other application")
+	require.NoError(t, err)
+	entry := model.Log{
+		UserId: customer.Id, Username: customer.Username, TokenId: key.ID, TokenName: key.Name,
+		Type: model.LogTypeConsume, CreatedAt: common.GetTimestamp(), ModelName: "qwen-max-latest",
+		ChannelId: 37, RequestId: "gateway-request", UpstreamRequestId: "internal-upstream-request",
+		Content: "upstream detail", Other: `{"upstream_model_name":"internal-model","admin_info":{"use_channel":["37"]}}`,
+		Quota: 17, PromptTokens: 4, CompletionTokens: 3,
+	}
+	require.NoError(t, model.LOG_DB.Create(&entry).Error)
+	entry.Id, entry.TokenId, entry.RequestId = 0, other.ID, "other-key-request"
+	require.NoError(t, model.LOG_DB.Create(&entry).Error)
+
+	credentials := map[int]string{}
+	for _, user := range []model.User{customer, operator} {
+		suffix, err := common.GenerateRandomCharsKey(43)
+		require.NoError(t, err)
+		raw := model.AccessTokenPrefix + suffix
+		pat := model.UserAccessToken{Name: user.Username, TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+		scope := "usage:read"
+		if user.Role == common.RoleAdminUser {
+			scope = "log:read"
+		}
+		require.NoError(t, pat.SetScopes([]string{scope}))
+		require.NoError(t, model.CreateUserAccessToken(user.Id, &pat, service.AccessTokenMaxPerUser))
+		credentials[user.Id] = raw
+	}
+	engine := gin.New()
+	SetApiRouter(engine)
+	get := func(path, credential string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if credential != "" {
+			req.Header.Set("Authorization", "Bearer "+credential)
+		}
+		recorder := httptest.NewRecorder()
+		engine.ServeHTTP(recorder, req)
+		return recorder
+	}
+	for _, path := range []string{"/api/log/self", "/api/log/self/stat", "/api/log/self/export", "/api/log/self/search", "/api/task/self", "/api/mj/self"} {
+		assert.Equal(t, http.StatusUnauthorized, get(path, "").Code, path)
+		assert.Equal(t, http.StatusForbidden, get(path, credentials[customer.Id]).Code, path)
+	}
+	adminLogs := get("/api/log/?request_id=gateway-request", credentials[operator.Id])
+	require.Equal(t, http.StatusOK, adminLogs.Code)
+	assert.Contains(t, adminLogs.Body.String(), "internal-model")
+	assert.Contains(t, adminLogs.Body.String(), "internal-upstream-request")
+	assert.Equal(t, http.StatusUnauthorized, get("/api/log/token", "").Code)
+	projectLogs := get("/api/log/token", key.Key)
+	require.Equal(t, http.StatusOK, projectLogs.Code)
+	var result struct {
+		Success bool             `json:"success"`
+		Data    []map[string]any `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(projectLogs.Body.Bytes(), &result))
+	require.True(t, result.Success)
+	require.Len(t, result.Data, 1)
+	assert.Equal(t, "gateway-request", result.Data[0]["request_id"])
+	assert.Equal(t, "qwen-max-latest", result.Data[0]["model_name"])
+	assert.EqualValues(t, 17, result.Data[0]["quota"])
+	for _, field := range []string{"channel", "channel_name", "other", "content", "upstream_request_id", "group", "ip"} {
+		assert.NotContains(t, result.Data[0], field)
+	}
+}
+
 func TestAccessTokenCatalogCoversEveryPermission(t *testing.T) {
 	catalog := service.AccessTokenCatalog(1, common.RoleRootUser)
 	scopes := map[string]bool{}

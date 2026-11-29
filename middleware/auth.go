@@ -483,7 +483,7 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 			return
 		}
 
-		_, err = model.ValidateDomesticKeyAccess(model.DB.WithContext(c.Request.Context()), token)
+		isProjectKey, err := model.ValidateDomesticKeyAccess(model.DB.WithContext(c.Request.Context()), token)
 		if err != nil {
 			if errors.Is(err, model.ErrTokenInvalid) {
 				common.ApiErrorStatus(c, http.StatusUnauthorized, errors.New(common.TranslateMessage(c, i18n.MsgTokenInvalid)))
@@ -539,6 +539,9 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 		c.Set("id", token.UserId)
 		c.Set("token_id", token.Id)
 		c.Set("token_key", token.Key)
+		if isProjectKey {
+			common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+		}
 		c.Next()
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -179,6 +180,20 @@ func SearchUserLogs(c *gin.Context) {
 	common.ApiErrorT(c, "This API is deprecated")
 }
 
+type projectKeyLog struct {
+	ID               int    `json:"id"`
+	Type             int    `json:"type"`
+	CreatedAt        int64  `json:"created_at"`
+	RequestID        string `json:"request_id,omitempty"`
+	TokenName        string `json:"token_name"`
+	ModelName        string `json:"model_name"`
+	Quota            int    `json:"quota"`
+	PromptTokens     int    `json:"prompt_tokens"`
+	CompletionTokens int    `json:"completion_tokens"`
+	UseTime          int    `json:"use_time"`
+	IsStream         bool   `json:"is_stream"`
+}
+
 func GetLogByKey(c *gin.Context) {
 	tokenId := c.GetInt("token_id")
 	if tokenId == 0 {
@@ -191,6 +206,19 @@ func GetLogByKey(c *gin.Context) {
 			"success": false,
 			"message": err.Error(),
 		})
+		return
+	}
+	if common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		result := make([]projectKeyLog, 0, len(logs))
+		for _, row := range logs {
+			result = append(result, projectKeyLog{
+				ID: row.Id, Type: row.Type, CreatedAt: row.CreatedAt, RequestID: row.RequestId,
+				TokenName: row.TokenName, ModelName: row.ModelName, Quota: row.Quota,
+				PromptTokens: row.PromptTokens, CompletionTokens: row.CompletionTokens,
+				UseTime: row.UseTime, IsStream: row.IsStream,
+			})
+		}
+		common.ApiSuccess(c, result)
 		return
 	}
 	c.JSON(200, gin.H{
