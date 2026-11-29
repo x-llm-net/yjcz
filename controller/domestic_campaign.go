@@ -160,11 +160,12 @@ func GetDomesticAccountCampaignGrant(c *gin.Context) {
 }
 
 func registerWithDomesticCampaign(c *gin.Context, user *model.User, inviterID int, code string) error {
-	if strings.TrimSpace(code) == "" {
-		return user.Insert(inviterID)
-	}
 	err := model.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := user.InsertWithTx(tx, inviterID); err != nil {
+			return err
+		}
+		if strings.TrimSpace(code) == "" {
+			_, err := model.GetDomesticWorkspace(tx, user.Id)
 			return err
 		}
 		_, err := model.ClaimDomesticSignupCampaign(tx, user.Id, code)

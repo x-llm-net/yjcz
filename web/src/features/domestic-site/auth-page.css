@@ -187,9 +187,20 @@ For commercial licensing, please contact support@quantumnous.com
 }
 @media (max-width: 480px) {
   .domestic-auth {
-    padding: 26px 16px;
+    align-items: start;
+    min-height: auto;
+    padding: 36px 16px 28px;
   }
   .domestic-auth-card {
     padding: 27px 22px 22px;
+  }
+  .domestic-auth-heading {
+    margin-bottom: 18px;
+  }
+  .domestic-auth-card form {
+    gap: 12px;
+  }
+  .domestic-auth-account {
+    margin-top: 16px;
   }
 }

@@ -150,8 +150,8 @@ export function PublicGuide(props: {
               }
             )}
           </p>
-          <a href='/portal/account'>
-            {t('Open console', { defaultValue: '进入控制台' })}
+          <a href='/portal/account/keys'>
+            {t('API Keys')}
             <ArrowRight size={14} />
           </a>
         </div>
