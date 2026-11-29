@@ -76,6 +76,27 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 	if err != nil {
 		return err
 	}
+	if common.MemoryCacheEnabled {
+		// A different node may have committed a channel change that this node
+		// has not loaded yet. Quote and advertise only locally loaded routes,
+		// using the same settings and mapping that the relay will read.
+		channelSyncLock.RLock()
+		ready := rows[:0]
+		for _, row := range rows {
+			cached := channelsIDM[row.ChannelId]
+			if cached == nil || cached.Status != common.ChannelStatusEnabled ||
+				!isChannelIDInList(group2model2channels[row.Group][row.Model], row.ChannelId) {
+				continue
+			}
+			row.ChannelType = cached.Type
+			row.Setting = cached.Setting
+			row.Settings = cached.OtherSettings
+			row.ModelMapping = cached.ModelMapping
+			ready = append(ready, row)
+		}
+		channelSyncLock.RUnlock()
+		rows = ready
+	}
 	// The shared pricing cache merges every group's routes and model metadata.
 	// For domestic callers, only an enabled channel can supply an endpoint.
 	for i := range prices {

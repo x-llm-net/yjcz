@@ -54,6 +54,74 @@ func TestDomesticModelDiscoveryScopesProtocolsToUsableChannels(t *testing.T) {
 	}
 }
 
+func TestDomesticDiscoveryUsesTheLocalRoutingSnapshot(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	db := setupModelListControllerTestDB(t)
+	previousCacheMode := common.MemoryCacheEnabled
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = previousCacheMode
+		model.InvalidatePricingCache()
+	})
+	model.InitChannelCache()
+	const name = "deepseek-chat"
+	channel := model.Channel{Type: constant.ChannelTypeAdvancedCustom, Group: "default", Models: name, Status: common.ChannelStatusEnabled}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{AdvancedCustom: &dto.AdvancedCustomConfig{
+		Routes: []dto.AdvancedCustomRoute{{IncomingPath: "/v1/chat/completions", UpstreamPath: "/v1/chat/completions"}},
+	}})
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: name, ChannelId: channel.Id, Enabled: true}).Error)
+	model.InvalidatePricingCache()
+	require.Contains(t, pricingByModelName(model.GetPricing()), name)
+
+	assertEndpoints := func(expected ...constant.EndpointType) {
+		t.Helper()
+		catalogRecorder := httptest.NewRecorder()
+		catalogContext, _ := gin.CreateTestContext(catalogRecorder)
+		catalogContext.Request = httptest.NewRequest(http.MethodGet, "/api/domestic/catalog", nil)
+		GetDomesticCatalog(catalogContext)
+		require.Equal(t, http.StatusOK, catalogRecorder.Code)
+		var catalog struct {
+			Data []domesticCatalogModel `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(catalogRecorder.Body.Bytes(), &catalog))
+
+		modelRecorder := httptest.NewRecorder()
+		modelContext, _ := gin.CreateTestContext(modelRecorder)
+		modelContext.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+		common.SetContextKey(modelContext, constant.ContextKeyDomesticProjectKey, true)
+		common.SetContextKey(modelContext, constant.ContextKeyUserGroup, "default")
+		ListModels(modelContext, constant.ChannelTypeOpenAI)
+		models := decodeListModelsPayload(t, modelRecorder).Data
+		if len(expected) == 0 {
+			assert.Empty(t, catalog.Data)
+			assert.Empty(t, models)
+			return
+		}
+		require.Len(t, catalog.Data, 1)
+		assert.Equal(t, name, catalog.Data[0].ModelName)
+		assert.Equal(t, expected, catalog.Data[0].SupportedEndpointTypes)
+		require.Len(t, models, 1)
+		assert.Equal(t, name, models[0].Id)
+		assert.Equal(t, expected, models[0].SupportedEndpointTypes)
+	}
+
+	assertEndpoints()
+	model.InitChannelCache()
+	assertEndpoints(constant.EndpointTypeOpenAI)
+
+	// A write from another node can change the configured protocol before
+	// this node's local relay switches to that protocol.
+	channel.SetOtherSettings(dto.ChannelOtherSettings{AdvancedCustom: &dto.AdvancedCustomConfig{
+		Routes: []dto.AdvancedCustomRoute{{IncomingPath: "/v1/responses", UpstreamPath: "/v1/responses"}},
+	}})
+	require.NoError(t, db.Model(&channel).Update("settings", channel.OtherSettings).Error)
+	model.InvalidatePricingCache()
+	assertEndpoints(constant.EndpointTypeOpenAI)
+	model.InitChannelCache()
+	assertEndpoints(constant.EndpointTypeOpenAIResponse)
+}
+
 func TestDomesticMediaDiscoveryKeepsNewAPIRelayAndBoundTaskProtocols(t *testing.T) {
 	withSelfUseModeEnabled(t)
 	db := setupModelListControllerTestDB(t)
