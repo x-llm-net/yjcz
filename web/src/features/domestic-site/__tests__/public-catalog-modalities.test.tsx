@@ -107,6 +107,58 @@ test('a Responses-only model detail links directly to its playground', () => {
   )
 })
 
+test('shows exact token counts and configured input modalities in the public catalog', () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: 'qwen-chat',
+        family: 'qwen',
+        context_length: 131072,
+        max_output_tokens: 8192,
+        input_modalities: ['text', 'image'],
+        supported_endpoint_types: ['openai'],
+      },
+      {
+        model_name: 'seedream',
+        family: 'doubao',
+        context_length: 0,
+        supported_endpoint_types: ['image-generation'],
+      },
+    ]
+  )
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='catalog' />
+    </QueryClientProvider>
+  )
+  const table = within(screen.getByRole('table'))
+  const row = within(table.getByRole('row', { name: /qwen-chat/ }))
+  expect(row.getByRole('cell', { name: '131,072' })).toBeVisible()
+  expect(row.getByRole('cell', { name: '8,192' })).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: '卡片视图' }))
+  expect(screen.getAllByText('131,072').length).toBeGreaterThan(0)
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='qwen-chat' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText('131,072')).toBeVisible()
+  expect(screen.getByText('8,192')).toBeVisible()
+  expect(screen.getByText('文本 / 图像')).toBeVisible()
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='seedream' />
+    </QueryClientProvider>
+  )
+  expect(screen.queryByText('上下文长度')).not.toBeInTheDocument()
+  expect(screen.queryByText('最大输出')).not.toBeInTheDocument()
+})
+
 test('only displays the public model description in list, card and detail views', () => {
   const client = new QueryClient()
   const description = '模型介绍 <strong>as text</strong>'

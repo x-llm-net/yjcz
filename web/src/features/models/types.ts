@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
 
+import type { Modality } from '@/features/pricing/types'
+
 // ============================================================================
 // Model Types
 // ============================================================================
@@ -43,6 +45,9 @@ export interface Model {
   model_name: string
   description?: string
   public_description?: string
+  context_length?: number
+  max_output_tokens?: number
+  input_modalities?: Modality[]
   icon?: string
   tags?: string
   vendor_id?: number

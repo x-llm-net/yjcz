@@ -374,6 +374,111 @@ it('saves and clears a public description independently of the model description
   )
 })
 
+it('loads, validates and updates the public specifications for an exact model', async () => {
+  const model: Model = {
+    ...metadata,
+    model_name: 'deepseek-chat',
+    context_length: 131072,
+    max_output_tokens: 8192,
+    input_modalities: ['text', 'image'],
+  }
+  await renderList([model], { modelDetail: model })
+  const put = vi.spyOn(api, 'put').mockResolvedValue({
+    data: { success: true, data: model },
+  })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const context = await screen.findByRole('spinbutton', {
+    name: 'Context window (tokens)',
+  })
+  const output = screen.getByRole('spinbutton', { name: 'Max output (tokens)' })
+  const text = screen.getByRole('checkbox', { name: 'Text' })
+  const image = screen.getByRole('checkbox', { name: 'Image' })
+  expect(context).toHaveValue(131072)
+  expect(output).toHaveValue(8192)
+  expect(text).toBeChecked()
+  expect(image).toBeChecked()
+
+  fireEvent.change(output, { target: { value: '131073' } })
+  await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+  expect(
+    await screen.findByText('Max output cannot exceed the context window.')
+  ).toBeVisible()
+  expect(put).not.toHaveBeenCalled()
+
+  await user.clear(context)
+  fireEvent.change(output, { target: { value: '16384' } })
+  await user.click(image)
+  await user.click(screen.getByRole('checkbox', { name: 'Audio' }))
+  await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/models/',
+      expect.objectContaining({
+        context_length: 0,
+        max_output_tokens: 16384,
+        input_modalities: ['text', 'audio'],
+      }),
+      expect.anything()
+    )
+  )
+})
+
+it('clears blank exact model specifications and omits them for a matching rule', async () => {
+  const model: Model = {
+    ...metadata,
+    context_length: 131072,
+    max_output_tokens: 8192,
+    input_modalities: ['text'],
+  }
+  await renderList([model], { modelDetail: model })
+  const put = vi.spyOn(api, 'put').mockResolvedValue({
+    data: { success: true, data: model },
+  })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const context = await screen.findByRole('spinbutton', {
+    name: 'Context window (tokens)',
+  })
+  await user.clear(context)
+  await user.clear(
+    screen.getByRole('spinbutton', { name: 'Max output (tokens)' })
+  )
+  await user.click(screen.getByRole('checkbox', { name: 'Text' }))
+  await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/models/',
+      expect.objectContaining({
+        context_length: 0,
+        max_output_tokens: 0,
+        input_modalities: [],
+      }),
+      expect.anything()
+    )
+  )
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await screen.findByRole('spinbutton', { name: 'Context window (tokens)' })
+  await user.click(screen.getByRole('radio', { name: 'Prefix Match' }))
+  expect(
+    screen.queryByRole('spinbutton', { name: 'Context window (tokens)' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('checkbox', { name: 'Text' })
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  const payload = put.mock.lastCall?.[1]
+  expect(payload).toHaveProperty('name_rule', 1)
+  expect(payload).not.toHaveProperty('context_length')
+  expect(payload).not.toHaveProperty('max_output_tokens')
+  expect(payload).not.toHaveProperty('input_modalities')
+})
+
 it('enforces the 300-character public description limit using Unicode code points', async () => {
   await renderList([channel])
   const post = vi.spyOn(api, 'post').mockResolvedValue({

@@ -39,6 +39,7 @@ import { LobeIconField } from '@/components/lobe-icon-field'
 import { TagInput } from '@/components/tag-input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Combobox } from '@/components/ui/combobox'
 import {
   Form,
@@ -74,6 +75,7 @@ import { createModel, updateModel, getModel, getVendors } from '../../api'
 import { getNameRuleOptions, ENDPOINT_TEMPLATES } from '../../constants'
 import { modelsQueryKeys, vendorsQueryKeys } from '../../lib'
 import {
+  MODEL_INPUT_MODALITIES,
   modelFormSchema,
   MODEL_FORM_DEFAULT_VALUES,
   transformModelToFormDefaults,
@@ -90,6 +92,13 @@ export function ModelMutateDrawer(props: {
   initialSection?: 'metadata' | 'pricing'
 }) {
   const { t } = useTranslation()
+  const inputModalityLabels = {
+    text: t('Text'),
+    image: t('Image'),
+    audio: t('Audio'),
+    video: t('Video'),
+    file: t('File'),
+  }
   const queryClient = useQueryClient()
   const [createdModel, setCreatedModel] = useState<{
     source: Model | null | undefined
@@ -363,26 +372,115 @@ export function ModelMutateDrawer(props: {
                       />
 
                       {form.watch('name_rule') === 0 && (
-                        <FormField
-                          control={form.control}
-                          name='public_description'
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>
-                                {t('Public model description')}
-                              </FormLabel>
-                              <FormControl>
-                                <Textarea rows={3} {...field} />
-                              </FormControl>
-                              <FormDescription>
-                                {t(
-                                  'Shown in the public model catalog and on the model page. Up to 300 characters.'
+                        <>
+                          <FormField
+                            control={form.control}
+                            name='public_description'
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>
+                                  {t('Public model description')}
+                                </FormLabel>
+                                <FormControl>
+                                  <Textarea rows={3} {...field} />
+                                </FormControl>
+                                <FormDescription>
+                                  {t(
+                                    'Shown in the public model catalog and on the model page. Up to 300 characters.'
+                                  )}
+                                </FormDescription>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <div className='grid gap-4 sm:grid-cols-2'>
+                            {(
+                              [
+                                [
+                                  'context_length',
+                                  t('Context window (tokens)'),
+                                ],
+                                ['max_output_tokens', t('Max output (tokens)')],
+                              ] as const
+                            ).map(([name, label]) => (
+                              <FormField
+                                key={name}
+                                control={form.control}
+                                name={name}
+                                render={({ field }) => (
+                                  <FormItem>
+                                    <FormLabel>{label}</FormLabel>
+                                    <FormControl>
+                                      <Input
+                                        {...field}
+                                        type='number'
+                                        step='any'
+                                        inputMode='numeric'
+                                        value={field.value ?? ''}
+                                        onChange={(event) =>
+                                          field.onChange(
+                                            event.target.value === ''
+                                              ? null
+                                              : event.target.valueAsNumber
+                                          )
+                                        }
+                                      />
+                                    </FormControl>
+                                    <FormMessage />
+                                  </FormItem>
                                 )}
-                              </FormDescription>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
+                              />
+                            ))}
+                          </div>
+                          <FormField
+                            control={form.control}
+                            name='input_modalities'
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormControl>
+                                  <fieldset className='grid gap-2'>
+                                    <legend className='text-sm font-medium'>
+                                      {t('Input modalities')}
+                                    </legend>
+                                    <div className='flex flex-wrap gap-x-5 gap-y-3 pt-2'>
+                                      {MODEL_INPUT_MODALITIES.map(
+                                        (modality) => (
+                                          <Label
+                                            key={modality}
+                                            className='gap-2 font-normal'
+                                          >
+                                            <Checkbox
+                                              checked={field.value.includes(
+                                                modality
+                                              )}
+                                              onCheckedChange={(checked) =>
+                                                field.onChange(
+                                                  checked
+                                                    ? [...field.value, modality]
+                                                    : field.value.filter(
+                                                        (item) =>
+                                                          item !== modality
+                                                      )
+                                                )
+                                              }
+                                            />
+                                            {inputModalityLabels[modality]}
+                                          </Label>
+                                        )
+                                      )}
+                                    </div>
+                                  </fieldset>
+                                </FormControl>
+                                <FormDescription>
+                                  {t(
+                                    'Leave all unchecked to infer text support from available endpoints.'
+                                  )}
+                                </FormDescription>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                        </>
                       )}
 
                       <FormField

@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { calculateTokenPrice } from '@/features/pricing/lib/price'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { toIntlLocale } from '@/i18n/languages'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { PublicMediaPrices } from './public-media-prices'
@@ -26,15 +27,20 @@ import {
   publicContext,
   publicFamilies,
   publicPrice,
+  publicTokenCount,
   usePublicLabels,
   type PublicModel,
 } from './public-models'
 
 export function PublicModelCard(props: { model: PublicModel }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const labels = usePublicLabels()
   const { model } = props
   const outputs = model.record.output_modalities
+  const context = publicTokenCount(
+    model.record.context_length,
+    toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  )
   return (
     <a
       className={`dp-model-card dp-${model.family.key}`}
@@ -59,10 +65,10 @@ export function PublicModelCard(props: { model: PublicModel }) {
           </strong>
         </div>
       )}
-      {!!model.record.context_length && (
+      {context && (
         <div className='dp-card-data'>
           <span>{t('Context window', { defaultValue: '上下文长度' })}</span>
-          <strong>{publicContext(model.record.context_length)}</strong>
+          <strong>{context}</strong>
         </div>
       )}
       {hasPublicMediaPricing(model.record) ? (
@@ -95,8 +101,9 @@ export function PublicCatalog(props: {
   models: PublicModel[]
   notice: React.ReactNode
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const labels = usePublicLabels()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [search, setSearch] = useState(
     () => new URLSearchParams(location.search).get('q') || ''
   )
@@ -418,8 +425,16 @@ export function PublicCatalog(props: {
                             ?.map((value) => labels.modalities[value])
                             .join(' / ') || '—'}
                         </td>
-                        <td>{publicContext(m.record.context_length)}</td>
-                        <td>{publicContext(m.record.max_output_tokens)}</td>
+                        <td>
+                          {publicTokenCount(m.record.context_length, locale) ??
+                            '—'}
+                        </td>
+                        <td>
+                          {publicTokenCount(
+                            m.record.max_output_tokens,
+                            locale
+                          ) ?? '—'}
+                        </td>
                         {hasPublicMediaPricing(m.record) ? (
                           <td colSpan={3}>
                             <a href={modelHref(m.id)}>

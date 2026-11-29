@@ -6,6 +6,7 @@ import { calculateTokenPrice } from '@/features/pricing/lib/price'
 import type { PricingModel } from '@/features/pricing/types'
 import { api } from '@/lib/api'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import { formatNumber } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { isDomesticLocalPreview } from './demo-access'
@@ -254,4 +255,8 @@ export function publicContext(tokens: number | undefined) {
   if (!tokens) return '—'
   if (tokens >= 1000000) return `${Math.round(tokens / 100000) / 10}M`
   return tokens >= 1000 ? `${Math.round(tokens / 1000)}K` : String(tokens)
+}
+
+export function publicTokenCount(tokens: number | undefined, locale?: string) {
+  return tokens && tokens > 0 ? formatNumber(tokens, locale) : null
 }

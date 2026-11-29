@@ -32,10 +32,10 @@ import { PublicGuide } from './public-guide'
 import { PublicMediaPrices } from './public-media-prices'
 import {
   hasPublicMediaPricing,
-  publicContext,
   publicFamilies,
   publicPlaygroundModes,
   publicPrice,
+  publicTokenCount,
   usePublicLabels,
   usePublicModels,
   type PublicModel,
@@ -308,8 +308,9 @@ function ModelPage(props: {
   preview: boolean
   notice: React.ReactNode
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const labels = usePublicLabels()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const { model } = props
   const userId = useAuthStore((state) => state.auth.user?.id)
@@ -324,15 +325,11 @@ function ModelPage(props: {
   const facts = [
     [
       t('Context window', { defaultValue: '上下文长度' }),
-      record.context_length && record.context_length > 0
-        ? publicContext(record.context_length)
-        : '',
+      publicTokenCount(record.context_length, locale),
     ],
     [
       t('Max output', { defaultValue: '最大输出' }),
-      record.max_output_tokens && record.max_output_tokens > 0
-        ? publicContext(record.max_output_tokens)
-        : '',
+      publicTokenCount(record.max_output_tokens, locale),
     ],
     [
       t('Input modalities', { defaultValue: '输入模态' }),
