@@ -2636,6 +2636,7 @@
     "Enterprise Account": "Корпоративная учетная запись",
     "Enterprise operation is not permitted": "Действие для компании запрещено",
     "Enterprise record or registered user not found": "Запись о компании или зарегистрированный пользователь не найдены",
+    "Enterprise role for {{username}}": "Роль {{username}} в компании",
     "Enterprise upgrade is effective immediately.": "Переход на корпоративный аккаунт вступает в силу сразу.",
     "Enterprise verification": "Проверка организации",
     "Enterprise verification is required for bank transfers.": "Для банковских переводов требуется проверка организации.",

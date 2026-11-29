@@ -142,3 +142,53 @@ test('an inaccessible project URL never falls back to the personal wallet or a d
     '/api/domestic/usage'
   )
 })
+
+test('enterprise administrators read all projects from the selected enterprise ledger', async () => {
+  window.history.replaceState(null, '', '/portal/account/bills?account_id=28')
+  transport.get.mockImplementation(async (path: string) => {
+    let data: unknown
+    if (path === '/api/domestic/workspaces/28') {
+      data = {
+        account: { id: 28, kind: 'enterprise' },
+        membership: { role: 'admin' },
+        projects: [],
+      }
+    } else if (path === '/api/domestic/workspaces') {
+      data = [
+        { id: 28, role: 'admin', kind: 'enterprise', company_name: 'Shared' },
+      ]
+    } else if (path === '/api/domestic/workspaces/28/usage') {
+      data = {
+        items: [],
+        page: 1,
+        page_size: 20,
+        total: 0,
+        charged_quota: 0,
+        refunded_quota: 0,
+        net_quota: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+      }
+    } else {
+      throw new Error(path)
+    }
+    return { data: { success: true, data } }
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceUsage userId={6} mode='bills' />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText('No usage for these filters')).toBeVisible()
+  expect(screen.getByLabelText('Project')).toHaveValue('0')
+  expect(transport.get).toHaveBeenCalledWith(
+    '/api/domestic/workspaces/28/usage',
+    expect.anything()
+  )
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/usage'
+  )
+})

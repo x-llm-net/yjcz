@@ -93,7 +93,18 @@ func GetDomesticWorkspace(db *gorm.DB, userID int) (DomesticWorkspace, error) {
 }
 
 func CreateDomesticProject(db *gorm.DB, userID int, name, description string) (DomesticProject, error) {
-	project := DomesticProject{ProjectRole: "owner", Name: strings.TrimSpace(name), Description: strings.TrimSpace(description)}
+	return createDomesticProject(db, userID, 0, name, description)
+}
+
+func CreateDomesticScopedProject(db *gorm.DB, actorID, accountID int, name, description string) (DomesticProject, error) {
+	if accountID <= 0 {
+		return DomesticProject{}, gorm.ErrRecordNotFound
+	}
+	return createDomesticProject(db, actorID, accountID, name, description)
+}
+
+func createDomesticProject(db *gorm.DB, actorID, accountID int, name, description string) (DomesticProject, error) {
+	project := DomesticProject{Name: strings.TrimSpace(name), Description: strings.TrimSpace(description)}
 	if project.Name == "" || utf8.RuneCountInString(project.Name) > 64 {
 		return DomesticProject{}, ErrDomesticProjectName
 	}
@@ -101,9 +112,16 @@ func CreateDomesticProject(db *gorm.DB, userID int, name, description string) (D
 		return DomesticProject{}, ErrDomesticProjectDescription
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		account, _, err := ensureDomesticOwner(tx, userID)
+		account, _, err := domesticTeamManager(tx, actorID, accountID)
+		if errors.Is(err, ErrEnterprisePermission) {
+			return ErrDomesticProjectPermission
+		}
 		if err != nil {
 			return err
+		}
+		project.ProjectRole = "admin"
+		if actorID == account.OwnerUserID {
+			project.ProjectRole = "owner"
 		}
 		project.AccountID = account.ID
 		var count int64

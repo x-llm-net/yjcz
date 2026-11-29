@@ -31,10 +31,18 @@ import { DomesticWorkspaceEnterprise } from '../workspace-enterprise'
 const transport = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  put: vi.fn(),
   delete: vi.fn(),
 }))
 vi.mock('@/lib/api', () => ({ api: transport }))
 const ok = (data: unknown) => ({ data: { success: true, data } })
+function ownWorkspace(kind: 'personal' | 'enterprise', id: number) {
+  return ok({
+    account: { kind, id },
+    membership: { role: 'owner' },
+    projects: [],
+  })
+}
 test('submitting company information leaves ownership personal until the reviewed result is approved', async () => {
   let status = 'initial'
   transport.get.mockImplementation(async () =>
@@ -84,9 +92,8 @@ test('submitting company information leaves ownership personal until the reviewe
 test('enterprise owners invite an exact username and revoke only after confirming', async () => {
   let invited = false
   transport.get.mockImplementation(async (path: string) => {
-    if (path === '/api/domestic/enterprise') {
-      return ok({ account_id: 3, kind: 'enterprise', application: null })
-    }
+    if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
+    if (path === '/api/domestic/workspaces') return ok([])
     if (path === '/api/domestic/invitations') return ok([])
     return ok({
       members: [
@@ -106,7 +113,7 @@ test('enterprise owners invite an exact username and revoke only after confirmin
     })
   })
   transport.post.mockImplementation(async (path: string) => {
-    invited = path === '/api/domestic/enterprise/invitations'
+    invited = path === '/api/domestic/workspaces/3/enterprise/invitations'
     return ok({})
   })
   const client = new QueryClient({
@@ -127,7 +134,7 @@ test('enterprise owners invite an exact username and revoke only after confirmin
   )
   expect(await screen.findByRole('cell', { name: 'helper' })).toBeVisible()
   expect(transport.post).toHaveBeenCalledWith(
-    '/api/domestic/enterprise/invitations',
+    '/api/domestic/workspaces/3/enterprise/invitations',
     { username: 'helper' },
     expect.anything()
   )
@@ -146,9 +153,8 @@ test('enterprise owners invite an exact username and revoke only after confirmin
 })
 test('member search combines with role and invitation tabs search their own rows', async () => {
   transport.get.mockImplementation(async (path: string) => {
-    if (path === '/api/domestic/enterprise') {
-      return ok({ account_id: 3, kind: 'enterprise', application: null })
-    }
+    if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
+    if (path === '/api/domestic/workspaces') return ok([])
     if (path === '/api/domestic/invitations') {
       return ok([
         { id: 12, company_name: 'Enterprise A', created_at: 1000 },
@@ -219,9 +225,8 @@ test('member search combines with role and invitation tabs search their own rows
 test('a personal account can accept an invitation received from an enterprise', async () => {
   let accepted = false
   transport.get.mockImplementation(async (path: string) => {
-    if (path === '/api/domestic/enterprise') {
-      return ok({ account_id: 7, kind: 'personal', application: null })
-    }
+    if (path === '/api/domestic/workspace') return ownWorkspace('personal', 7)
+    if (path === '/api/domestic/workspaces') return ok([])
     if (path === '/api/domestic/invitations') {
       return ok(
         accepted
@@ -253,4 +258,100 @@ test('a personal account can accept an invitation received from an enterprise', 
     )
   )
   expect(await screen.findByText('暂无邀请')).toBeVisible()
+})
+
+test('an owner can appoint an administrator and an administrator in another enterprise can remove only ordinary members', async () => {
+  const members = [
+    { user_id: 4, username: 'company-owner', role: 'owner', created_at: 1000 },
+    { user_id: 5, username: 'candidate', role: 'member', created_at: 1000 },
+  ]
+  const options = [
+    { id: 3, company_name: 'Owned', kind: 'enterprise', role: 'owner' },
+    { id: 9, company_name: 'Managed', kind: 'enterprise', role: 'admin' },
+    { id: 11, company_name: 'Other', kind: 'enterprise', role: 'member' },
+  ]
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
+    if (path === '/api/domestic/workspaces') return ok(options)
+    if (path === '/api/domestic/workspaces/9') {
+      return ok({
+        account: { id: 9, kind: 'enterprise' },
+        membership: { role: 'admin' },
+        projects: [],
+      })
+    }
+    if (path === '/api/domestic/invitations') return ok([])
+    if (path === '/api/domestic/workspaces/3/enterprise/members') {
+      return ok({ members, invitations: [] })
+    }
+    if (path === '/api/domestic/workspaces/9/enterprise/members') {
+      return ok({
+        members: [
+          {
+            user_id: 10,
+            username: 'other-owner',
+            role: 'owner',
+            created_at: 1000,
+          },
+          {
+            user_id: 11,
+            username: 'peer-admin',
+            role: 'admin',
+            created_at: 1000,
+          },
+          { user_id: 12, username: 'worker', role: 'member', created_at: 1000 },
+        ],
+        invitations: [],
+      })
+    }
+    throw new Error(path)
+  })
+  transport.put.mockImplementation(async (_path, body) => {
+    members[1] = { ...members[1], role: body.role }
+    return ok({})
+  })
+  transport.delete.mockResolvedValue(ok({}))
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  const promote = await screen.findByRole('combobox', {
+    name: 'Enterprise role for candidate',
+  })
+  fireEvent.change(promote, { target: { value: 'admin' } })
+  await waitFor(() => expect(promote).toHaveValue('admin'))
+  expect(transport.put).toHaveBeenCalledWith(
+    '/api/domestic/workspaces/3/enterprise/members/5',
+    { role: 'admin' },
+    expect.anything()
+  )
+  const picker = screen.getByRole('combobox', { name: 'Workspaces' })
+  expect(within(picker).queryByRole('option', { name: /Other/ })).toBeNull()
+  fireEvent.change(picker, { target: { value: '9' } })
+  expect(await screen.findByRole('cell', { name: 'peer-admin' })).toBeVisible()
+  expect(
+    screen.queryByRole('combobox', { name: /Enterprise role for/ })
+  ).toBeNull()
+  expect(screen.queryByRole('button', { name: '收到的邀请' })).toBeNull()
+  expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1)
+  fireEvent.click(
+    within(screen.getByRole('row', { name: /worker/ })).getByRole('button', {
+      name: 'Remove',
+    })
+  )
+  fireEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'Remove',
+    })
+  )
+  await waitFor(() =>
+    expect(transport.delete).toHaveBeenCalledWith(
+      '/api/domestic/workspaces/9/enterprise/members/12',
+      expect.anything()
+    )
+  )
 })

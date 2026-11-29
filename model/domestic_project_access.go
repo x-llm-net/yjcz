@@ -20,12 +20,14 @@ type DomesticProjectAccess struct {
 	PayerUserID int
 	IsDefault   bool
 	Role        string
+	AccountRole string
 }
 
 type DomesticProjectMemberView struct {
-	UserID   int    `json:"user_id"`
-	Username string `json:"username"`
-	Role     string `json:"role"`
+	UserID      int    `json:"user_id"`
+	Username    string `json:"username"`
+	Role        string `json:"role"`
+	AccountRole string `json:"account_role"`
 }
 
 var ErrDomesticProjectRole = errors.New("Invalid project member role")
@@ -41,15 +43,15 @@ func domesticVisibleProjects(db *gorm.DB, actorID int) *gorm.DB {
 		Joins("JOIN domestic_account_members AS m ON m.account_id = a.id AND m.user_id = ?", actorID).
 		Joins("JOIN users AS actor ON actor.id = m.user_id AND actor.deleted_at IS NULL AND actor.status = ?", common.UserStatusEnabled).
 		Joins("LEFT JOIN domestic_project_grants AS g ON g.project_id = p.id AND g.user_id = m.user_id").
-		Where("a.owner_user_id = m.user_id OR (a.kind = ? AND m.role = ? AND (p.is_default = ? OR g.role IN ?))", "enterprise", "member", true, []string{"admin", "member"})
+		Where("a.owner_user_id = m.user_id OR (a.kind = ? AND (m.role = 'admin' OR (m.role = 'member' AND (p.is_default = ? OR g.role IN ?))))", "enterprise", true, []string{"admin", "member"})
 }
 
-const domesticProjectRoleSQL = "CASE WHEN a.owner_user_id = m.user_id THEN 'owner' WHEN g.role = 'admin' THEN 'admin' ELSE 'member' END"
+const domesticProjectRoleSQL = "CASE WHEN a.owner_user_id = m.user_id THEN 'owner' WHEN m.role = 'admin' OR g.role = 'admin' THEN 'admin' ELSE 'member' END"
 
 func GetDomesticProjectAccess(db *gorm.DB, actorID, projectID int) (DomesticProjectAccess, error) {
 	var access DomesticProjectAccess
 	err := domesticVisibleProjects(db, actorID).Where("p.id = ?", projectID).
-		Select("p.id AS project_id, a.id AS account_id, a.owner_user_id AS payer_user_id, p.is_default, " + domesticProjectRoleSQL + " AS role").Take(&access).Error
+		Select("p.id AS project_id, a.id AS account_id, a.owner_user_id AS payer_user_id, p.is_default, m.role AS account_role, " + domesticProjectRoleSQL + " AS role").Take(&access).Error
 	return access, err
 }
 
@@ -79,7 +81,7 @@ func ListDomesticProjectMembers(db *gorm.DB, actorID, projectID int) ([]Domestic
 		Joins("JOIN users AS u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.status = ?", common.UserStatusEnabled).
 		Joins("LEFT JOIN domestic_project_grants AS g ON g.user_id = m.user_id AND g.project_id = ?", projectID).
 		Where("m.account_id = ?", access.AccountID).
-		Select("m.user_id, u.username, CASE WHEN m.user_id = ? THEN 'owner' WHEN g.role IS NOT NULL THEN g.role WHEN ? THEN 'member' ELSE '' END AS role", access.PayerUserID, access.IsDefault).
+		Select("m.user_id, u.username, m.role AS account_role, CASE WHEN m.user_id = ? THEN 'owner' WHEN m.role = 'admin' THEN 'admin' WHEN g.role IS NOT NULL THEN g.role WHEN ? THEN 'member' ELSE '' END AS role", access.PayerUserID, access.IsDefault).
 		Order("m.user_id ASC").Scan(&items).Error
 	return items, err
 }
@@ -105,15 +107,18 @@ func changeDomesticProjectMember(db *gorm.DB, actorID, projectID, targetID int, 
 			return ErrDomesticProjectPermission
 		}
 		var member DomesticAccountMember
-		if err = tx.Where("account_id = ? AND user_id = ? AND role = ?", access.AccountID, targetID, "member").Take(&member).Error; err != nil {
+		if err = tx.Where("account_id = ? AND user_id = ?", access.AccountID, targetID).Take(&member).Error; err != nil {
 			return err
+		}
+		if member.Role != "member" {
+			return ErrDomesticProjectPermission
 		}
 		var grant DomesticProjectGrant
 		query := tx.Where("project_id = ? AND user_id = ?", projectID, targetID)
 		if err = query.Take(&grant).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if access.Role != "owner" && (grant.Role == "admin" || role == "admin") {
+		if access.Role != "owner" && access.AccountRole != "admin" && (grant.Role == "admin" || role == "admin") {
 			return ErrDomesticProjectPermission
 		}
 		if role == "" {

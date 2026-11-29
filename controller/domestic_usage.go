@@ -15,12 +15,18 @@ func GetDomesticProjectUsage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	respondDomesticUsage(c, projectID)
+	respondDomesticUsage(c, projectID, 0)
 }
 
-func GetDomesticAccountUsage(c *gin.Context) { respondDomesticUsage(c, 0) }
+func GetDomesticAccountUsage(c *gin.Context) { respondDomesticUsage(c, 0, 0) }
 
-func respondDomesticUsage(c *gin.Context, projectID int) {
+func GetDomesticScopedUsage(c *gin.Context) {
+	if id, ok := domesticKeyParam(c, "accountId"); ok {
+		respondDomesticUsage(c, 0, id)
+	}
+}
+
+func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 	var input struct {
 		Start    int64 `form:"start_timestamp"`
 		End      int64 `form:"end_timestamp"`
@@ -32,14 +38,18 @@ func respondDomesticUsage(c *gin.Context, projectID int) {
 		return
 	}
 	ctx := c.Request.Context()
-	data, err := model.GetDomesticUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), c.GetInt("id"), projectID, model.DomesticUsageQuery{StartTimestamp: input.Start, EndTimestamp: input.End, Page: input.Page, PageSize: input.PageSize})
+	data, err := model.GetDomesticUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), c.GetInt("id"), projectID, model.DomesticUsageQuery{AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End, Page: input.Page, PageSize: input.PageSize})
 	if errors.Is(err, model.ErrDomesticUsageQuery) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
 		return
 	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Project not found"))
+			message := "Project not found"
+			if accountID > 0 {
+				message = "Account not found"
+			}
+			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage(message))
 			return
 		}
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to load usage records"))

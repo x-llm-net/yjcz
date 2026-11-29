@@ -95,6 +95,31 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	require.Len(t, account.Items, 4)
 	assert.Equal(t, second.ID, account.Items[2].ProjectID)
 	assert.Equal(t, "Analytics", account.Items[2].ProjectName)
+
+	require.NoError(t, mainDB.Model(&DomesticAccount{}).Where("id = ?", first.Account.ID).Update("kind", "enterprise").Error)
+	member := DomesticAccountMember{AccountID: first.Account.ID, UserID: 2, Role: "member"}
+	require.NoError(t, mainDB.Create(&member).Error)
+	request.AccountID = first.Account.ID
+	_, err = GetDomesticUsage(mainDB, logDB, 2, 0, request)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	require.NoError(t, mainDB.Model(&member).Update("role", "admin").Error)
+	delegated, err := GetDomesticUsage(mainDB, logDB, 2, 0, request)
+	require.NoError(t, err)
+	assert.Equal(t, account, delegated)
+	var exported []DomesticUsageItem
+	require.NoError(t, StreamDomesticScopedUsage(mainDB, logDB, 2, 0, request, func(item DomesticUsageItem) error {
+		exported = append(exported, item)
+		return nil
+	}))
+	assert.Equal(t, account.Items, exported)
+	require.NoError(t, mainDB.Model(&member).Update("role", "member").Error)
+	require.ErrorIs(t, StreamDomesticScopedUsage(mainDB, logDB, 2, 0, request, func(item DomesticUsageItem) error {
+		t.Fatalf("unauthorized export returned a record: %v", item.RequestID)
+		return nil
+	}), gorm.ErrRecordNotFound)
+	require.NoError(t, mainDB.Delete(&member).Error)
+
+	request.AccountID = 0
 	request.StartTimestamp = 110
 	request.EndTimestamp = 111
 	refunds, err := GetDomesticUsage(mainDB, logDB, 1, 0, request)

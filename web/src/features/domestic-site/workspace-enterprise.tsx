@@ -38,6 +38,8 @@ import {
   SearchBox,
   Tabs,
 } from './console-ui'
+import { useProjectScope, type WorkspaceChoice } from './use-project-scope'
+import { WorkspaceAccountPicker } from './workspace-account-picker'
 
 import './console-pages.css'
 
@@ -57,7 +59,7 @@ type Enterprise = {
 type Member = {
   user_id: number
   username: string
-  role: string
+  role: WorkspaceChoice['role']
   created_at: number
 }
 type Invitation = {
@@ -91,46 +93,68 @@ export function DomesticWorkspaceEnterprise(props: {
   const { t } = useTranslation()
   const status = useQuery({
     queryKey: ['domestic-enterprise', props.userId],
+    enabled: props.mode === 'identity',
     queryFn: ({ signal }) =>
       readEnterpriseResource<Enterprise>('/api/domestic/enterprise', signal),
   })
+  if (props.mode === 'members') return <ManagedMembers userId={props.userId} />
   return (
     <section className='dc'>
-      <PageTitle
-        title={
-          props.mode === 'identity'
-            ? t('Enterprise verification')
-            : t('Members')
-        }
-      >
-        {(props.mode === 'identity' || status.isError) && (
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={() => void status.refetch()}
-          >
-            {t('Refresh')}
-          </Button>
-        )}
+      <PageTitle title={t('Enterprise verification')}>
+        <Button
+          variant='outline'
+          size='sm'
+          onClick={() => void status.refetch()}
+        >
+          {t('Refresh')}
+        </Button>
       </PageTitle>
       {status.isPending && <p role='status'>{t('Loading…')}</p>}
       {status.isError && (
         <p role='alert'>{getServerErrorMessage(status.error)}</p>
       )}
-      {status.isSuccess && props.mode === 'identity' && (
+      {status.isSuccess && (
         <Verification
           key={props.userId}
           userId={props.userId}
           info={status.data}
         />
       )}
-      {status.isSuccess && props.mode === 'members' && (
-        <EnterpriseMembers
-          key={props.userId}
-          userId={props.userId}
-          info={status.data}
-        />
+    </section>
+  )
+}
+
+function ManagedMembers({ userId }: { userId: number }) {
+  const { t } = useTranslation()
+  const scope = useProjectScope(userId, false)
+  const workspace = scope.workspace
+  const role = workspace.data?.membership?.role
+  return (
+    <section className='dc'>
+      <PageTitle title={t('Members')} />
+      <WorkspaceAccountPicker scope={scope} managedOnly />
+      {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+      {workspace.isError && (
+        <p role='alert'>
+          {getServerErrorMessage(workspace.error)}{' '}
+          <Button variant='outline' onClick={() => void workspace.refetch()}>
+            {t('Retry')}
+          </Button>
+        </p>
       )}
+      {workspace.isSuccess &&
+        (role === 'owner' || role === 'admin' ? (
+          <EnterpriseMembers
+            key={`${workspace.data.account.id}-${role}`}
+            userId={userId}
+            account={workspace.data.account}
+            role={role}
+          />
+        ) : (
+          <p role='alert'>
+            {t('You do not have permission to perform this action.')}
+          </p>
+        ))}
     </section>
   )
 }
@@ -263,11 +287,16 @@ function Verification(props: { userId: number; info: Enterprise }) {
 
 type TeamAction =
   | { kind: 'invite'; username: string }
+  | { kind: 'role'; userId: number; role: 'member' | 'admin' }
   | { kind: 'remove'; userId: number; name: string }
   | { kind: 'revoke'; id: number; name: string }
   | { kind: 'accept' | 'decline'; id: number }
 
-function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
+function EnterpriseMembers(props: {
+  userId: number
+  account: { id: number; kind: 'personal' | 'enterprise' }
+  role: 'owner' | 'admin'
+}) {
   const { t } = useTranslation()
   const cache = useQueryClient()
   const [tab, setTab] = useState('members')
@@ -277,15 +306,26 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
   const [username, setUsername] = useState('')
   const [confirmation, setConfirmation] =
     useState<Extract<TeamAction, { kind: 'remove' | 'revoke' }>>()
-  const teamKey = ['domestic-enterprise-team', props.userId]
+  const canInvite = props.account.kind === 'enterprise'
+  const isOwner = props.role === 'owner'
+  const base = canInvite
+    ? `/api/domestic/workspaces/${props.account.id}/enterprise`
+    : '/api/domestic/enterprise'
+  const teamKey = [
+    'domestic-enterprise-team',
+    props.userId,
+    props.account.id,
+    props.role,
+  ]
   const incomingKey = ['domestic-enterprise-incoming', props.userId]
   const team = useQuery({
     queryKey: teamKey,
     queryFn: ({ signal }) =>
-      readEnterpriseResource<Team>('/api/domestic/enterprise/members', signal),
+      readEnterpriseResource<Team>(`${base}/members`, signal),
   })
   const incoming = useQuery({
     queryKey: incomingKey,
+    enabled: isOwner,
     queryFn: ({ signal }) =>
       readEnterpriseResource<Invitation[]>('/api/domestic/invitations', signal),
   })
@@ -298,7 +338,7 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
           return requireServerSuccess(
             (
               await api.post(
-                '/api/domestic/enterprise/invitations',
+                `${base}/invitations`,
                 { username: operation.username },
                 config
               )
@@ -306,19 +346,25 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
           )
         case 'remove':
           return requireServerSuccess(
-            (
-              await api.delete(
-                `/api/domestic/enterprise/members/${operation.userId}`,
-                config
-              )
-            ).data
+            (await api.delete(`${base}/members/${operation.userId}`, config))
+              .data
           )
         case 'revoke':
           return requireServerSuccess(
             (
               await api.post(
-                `/api/domestic/enterprise/invitations/${operation.id}/revoke`,
+                `${base}/invitations/${operation.id}/revoke`,
                 {},
+                config
+              )
+            ).data
+          )
+        case 'role':
+          return requireServerSuccess(
+            (
+              await api.put(
+                `${base}/members/${operation.userId}`,
+                { role: operation.role },
                 config
               )
             ).data
@@ -353,6 +399,16 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
         cache.invalidateQueries({
           queryKey: ['domestic-workspaces', props.userId],
         }),
+        cache.invalidateQueries({
+          queryKey: [
+            'domestic-scoped-workspace',
+            props.userId,
+            props.account.id,
+          ],
+        }),
+        cache.invalidateQueries({
+          queryKey: ['domestic-project-members', props.userId],
+        }),
       ])
     },
   })
@@ -379,7 +435,11 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
     ? t('No matching results')
     : t('No invitations', { defaultValue: '暂无邀请' })
   const company = t('Company name', { defaultValue: '企业全称' })
-  const canInvite = props.info.kind === 'enterprise'
+  const roleNames = {
+    owner: t('Owner'),
+    admin: t('Administrator'),
+    member: t('Member'),
+  }
   return (
     <Panel>
       <div className='dc-toolbar'>
@@ -402,10 +462,16 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
                 total: pending.length,
               }),
             },
-            {
-              id: 'received',
-              label: t('Received invitations', { defaultValue: '收到的邀请' }),
-            },
+            ...(isOwner
+              ? [
+                  {
+                    id: 'received',
+                    label: t('Received invitations', {
+                      defaultValue: '收到的邀请',
+                    }),
+                  },
+                ]
+              : []),
           ]}
         />
         {canInvite && (
@@ -441,6 +507,9 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
               <NativeSelectOption value='owner'>
                 {t('Owner')}
               </NativeSelectOption>
+              <NativeSelectOption value='admin'>
+                {t('Administrator')}
+              </NativeSelectOption>
               <NativeSelectOption value='member'>
                 {t('Member')}
               </NativeSelectOption>
@@ -473,9 +542,41 @@ function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
             id: String(m.user_id),
             cells: [
               m.username,
-              m.role === 'owner' ? t('Owner') : t('Member'),
+              canInvite &&
+              isOwner &&
+              m.user_id !== props.userId &&
+              m.role !== 'owner' ? (
+                <NativeSelect
+                  key='role'
+                  aria-label={t('Enterprise role for {{username}}', {
+                    username: m.username,
+                  })}
+                  value={m.role}
+                  size='sm'
+                  disabled={action.isPending}
+                  onChange={(e) => {
+                    const role = e.target.value
+                    if (role === 'admin' || role === 'member') {
+                      action.reset()
+                      action.mutate({ kind: 'role', userId: m.user_id, role })
+                    }
+                  }}
+                >
+                  <NativeSelectOption value='member'>
+                    {roleNames.member}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='admin'>
+                    {roleNames.admin}
+                  </NativeSelectOption>
+                </NativeSelect>
+              ) : (
+                roleNames[m.role]
+              ),
               new Date(m.created_at * 1000).toLocaleDateString(),
-              canInvite && m.user_id !== props.userId && m.role !== 'owner' ? (
+              canInvite &&
+              m.user_id !== props.userId &&
+              m.role !== 'owner' &&
+              (isOwner || m.role === 'member') ? (
                 <Button
                   key='remove'
                   variant='outline'

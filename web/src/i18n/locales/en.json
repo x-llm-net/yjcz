@@ -2636,6 +2636,7 @@
     "Enterprise Account": "Enterprise Account",
     "Enterprise operation is not permitted": "Enterprise operation is not permitted",
     "Enterprise record or registered user not found": "Enterprise record or registered user not found",
+    "Enterprise role for {{username}}": "Enterprise role for {{username}}",
     "Enterprise upgrade is effective immediately.": "Enterprise upgrade is effective immediately.",
     "Enterprise verification": "Enterprise verification",
     "Enterprise verification is required for bank transfers.": "Enterprise verification is required for bank transfers.",

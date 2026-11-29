@@ -183,10 +183,57 @@ func ReviewDomesticEnterprise(db *gorm.DB, reviewerID, applicationID int, decisi
 	return app, err
 }
 
+// The unscoped member routes manage the actor's own settlement account. Scoped
+// mutations take the same first-write account lock used for project grants and
+// keys, before resolving which management privileges the actor currently holds.
+func domesticTeamManager(tx *gorm.DB, actorID, accountID int) (DomesticAccount, DomesticAccountMember, error) {
+	if accountID == 0 {
+		return ensureDomesticOwner(tx, actorID)
+	}
+	// Limit the locking write itself to current owners/administrators. It must
+	// precede all consistent reads to avoid stale snapshots during demotions.
+	adminAccounts := tx.Model(&DomesticAccountMember{}).Select("account_id").Where("user_id = ? AND role = ?", actorID, "admin")
+	locked := tx.Model(&DomesticAccount{}).Where("id = ?", accountID).
+		Where("owner_user_id = ? OR (kind = ? AND id IN (?))", actorID, "enterprise", adminAccounts).
+		UpdateColumn("kind", gorm.Expr("kind"))
+	if locked.Error != nil {
+		return DomesticAccount{}, DomesticAccountMember{}, locked.Error
+	}
+	return readDomesticTeamManager(tx, actorID, accountID)
+}
+
+func readDomesticTeamManager(db *gorm.DB, actorID, accountID int) (DomesticAccount, DomesticAccountMember, error) {
+	var row struct {
+		DomesticAccount
+		Role     string
+		JoinedAt int64
+	}
+	err := db.Model(&DomesticAccount{}).Select("domestic_accounts.*, m.role, m.created_at AS joined_at").
+		Joins("JOIN users AS payer ON payer.id = domestic_accounts.owner_user_id AND payer.deleted_at IS NULL AND payer.status = ?", common.UserStatusEnabled).
+		Joins("JOIN domestic_account_members AS m ON m.account_id = domestic_accounts.id AND m.user_id = ?", actorID).
+		Joins("JOIN users AS actor ON actor.id = m.user_id AND actor.deleted_at IS NULL AND actor.status = ?", common.UserStatusEnabled).
+		Where("domestic_accounts.id = ?", accountID).Take(&row).Error
+	member := DomesticAccountMember{AccountID: accountID, UserID: actorID, Role: row.Role, CreatedAt: row.JoinedAt}
+	if err == nil && row.OwnerUserID != actorID && (row.Kind != "enterprise" || row.Role != "admin") {
+		err = ErrEnterprisePermission
+	}
+	return row.DomesticAccount, member, err
+}
+
 func ListDomesticMembers(db *gorm.DB, ownerID int) (DomesticMemberList, error) {
+	return ListDomesticAccountMembers(db, ownerID, 0)
+}
+
+func ListDomesticAccountMembers(db *gorm.DB, actorID, accountID int) (DomesticMemberList, error) {
 	result := DomesticMemberList{Members: []DomesticEnterpriseMemberView{}, Invitations: []DomesticEnterpriseInvitation{}}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		account, _, err := ensureDomesticOwner(tx, ownerID)
+		var account DomesticAccount
+		var err error
+		if accountID == 0 {
+			account, _, err = ensureDomesticOwner(tx, actorID)
+		} else {
+			account, _, err = readDomesticTeamManager(tx, actorID, accountID)
+		}
 		if err != nil {
 			return err
 		}
@@ -199,13 +246,17 @@ func ListDomesticMembers(db *gorm.DB, ownerID int) (DomesticMemberList, error) {
 }
 
 func InviteDomesticMember(db *gorm.DB, ownerID int, username string) (DomesticEnterpriseInvitation, error) {
+	return InviteDomesticAccountMember(db, ownerID, 0, username)
+}
+
+func InviteDomesticAccountMember(db *gorm.DB, actorID, accountID int, username string) (DomesticEnterpriseInvitation, error) {
 	var invitation DomesticEnterpriseInvitation
 	username = strings.TrimSpace(username)
 	if username == "" || utf8.RuneCountInString(username) > UserNameMaxLength {
 		return invitation, ErrEnterpriseInput
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		account, _, err := ensureDomesticOwner(tx, ownerID)
+		account, _, err := domesticTeamManager(tx, actorID, accountID)
 		if err != nil {
 			return err
 		}
@@ -237,7 +288,7 @@ func InviteDomesticMember(db *gorm.DB, ownerID int, username string) (DomesticEn
 		if err := tx.Select("company_name").Where("account_id = ? AND status = ?", account.ID, "approved").First(&enterprise).Error; err != nil {
 			return err
 		}
-		invitation = DomesticEnterpriseInvitation{AccountID: account.ID, UserID: target.Id, Username: target.Username, CompanyName: enterprise.CompanyName, Status: "pending", CreatedBy: ownerID}
+		invitation = DomesticEnterpriseInvitation{AccountID: account.ID, UserID: target.Id, Username: target.Username, CompanyName: enterprise.CompanyName, Status: "pending", CreatedBy: actorID}
 		return tx.Create(&invitation).Error
 	})
 	return invitation, err
@@ -298,8 +349,12 @@ func RespondDomesticInvitation(db *gorm.DB, userID, invitationID int, decision s
 }
 
 func RevokeDomesticInvitation(db *gorm.DB, ownerID, invitationID int) error {
+	return RevokeDomesticAccountInvitation(db, ownerID, 0, invitationID)
+}
+
+func RevokeDomesticAccountInvitation(db *gorm.DB, actorID, accountID, invitationID int) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		account, _, err := ensureDomesticOwner(tx, ownerID)
+		account, _, err := domesticTeamManager(tx, actorID, accountID)
 		if err != nil {
 			return err
 		}
@@ -321,12 +376,27 @@ func RevokeDomesticInvitation(db *gorm.DB, ownerID, invitationID int) error {
 }
 
 func RemoveDomesticMember(db *gorm.DB, ownerID, targetID int) error {
+	return RemoveDomesticAccountMember(db, ownerID, 0, targetID)
+}
+
+func RemoveDomesticAccountMember(db *gorm.DB, actorID, accountID, targetID int) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		account, _, err := ensureDomesticOwner(tx, ownerID)
+		account, _, err := domesticTeamManager(tx, actorID, accountID)
 		if err != nil {
 			return err
 		}
-		if account.Kind != "enterprise" || targetID == ownerID {
+		if account.Kind != "enterprise" || targetID == account.OwnerUserID || targetID == actorID {
+			return ErrEnterprisePermission
+		}
+		var target DomesticAccountMember
+		err = tx.Where("account_id = ? AND user_id = ?", account.ID, targetID).Take(&target).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if target.Role != "member" && !(account.OwnerUserID == actorID && target.Role == "admin") {
 			return ErrEnterprisePermission
 		}
 		if err := revokeDomesticPersonalKeys(tx, account.ID, 0, targetID); err != nil {
@@ -336,6 +406,51 @@ func RemoveDomesticMember(db *gorm.DB, ownerID, targetID int) error {
 		if err := tx.Where("project_id IN (?) AND user_id = ?", projects, targetID).Delete(&DomesticProjectGrant{}).Error; err != nil {
 			return err
 		}
-		return tx.Where("account_id = ? AND user_id = ? AND role = ?", account.ID, targetID, "member").Delete(&DomesticAccountMember{}).Error
+		return tx.Delete(&target).Error
+	})
+}
+
+func SetDomesticAccountMemberRole(db *gorm.DB, actorID, accountID, targetID int, role string) error {
+	if role != "member" && role != "admin" {
+		return ErrEnterpriseInput
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		account, _, err := domesticTeamManager(tx, actorID, accountID)
+		if err != nil {
+			return err
+		}
+		if account.Kind != "enterprise" || account.OwnerUserID != actorID || account.OwnerUserID == targetID {
+			return ErrEnterprisePermission
+		}
+		var member DomesticAccountMember
+		if err := tx.Where("account_id = ? AND user_id = ?", account.ID, targetID).Take(&member).Error; err != nil {
+			return err
+		}
+		if member.Role != "member" && member.Role != "admin" {
+			return ErrEnterprisePermission
+		}
+		if member.Role == role {
+			return nil
+		}
+		if role == "member" {
+			// An administrator may have issued personal credentials in private
+			// projects where there is no independent project grant. Revocation
+			// is durable even if the user later becomes an administrator again.
+			grants := tx.Model(&DomesticProjectGrant{}).Select("project_id").Where("user_id = ? AND role IN ?", targetID, []string{"admin", "member"})
+			var lost []int
+			err := tx.Table("domestic_projects AS p").
+				Joins("JOIN domestic_project_keys AS k ON k.project_id = p.id AND k.creator_user_id = ? AND k.kind = ? AND COALESCE(k.revoked_at,0) = 0", targetID, "personal").
+				Where("p.account_id = ? AND p.is_default = ? AND p.id NOT IN (?)", account.ID, false, grants).
+				Distinct("p.id").Pluck("p.id", &lost).Error
+			if err != nil {
+				return err
+			}
+			for _, projectID := range lost {
+				if err := revokeDomesticPersonalKeys(tx, account.ID, projectID, targetID); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Model(&member).Update("role", role).Error
 	})
 }

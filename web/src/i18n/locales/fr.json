@@ -2636,6 +2636,7 @@
     "Enterprise Account": "Compte d'entreprise",
     "Enterprise operation is not permitted": "Action interdite pour cette entreprise",
     "Enterprise record or registered user not found": "Dossier d’entreprise ou utilisateur inscrit introuvable",
+    "Enterprise role for {{username}}": "Rôle de {{username}} dans l’entreprise",
     "Enterprise upgrade is effective immediately.": "Le passage au compte entreprise prend effet immédiatement.",
     "Enterprise verification": "Vérification de l’entreprise",
     "Enterprise verification is required for bank transfers.": "La vérification de l’entreprise est requise pour les virements bancaires.",

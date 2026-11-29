@@ -2636,6 +2636,7 @@
     "Enterprise Account": "エンタープライズアカウント",
     "Enterprise operation is not permitted": "この法人アカウントで操作する権限がありません",
     "Enterprise record or registered user not found": "法人の記録または登録済みユーザーが見つかりません",
+    "Enterprise role for {{username}}": "{{username}} の企業ロール",
     "Enterprise upgrade is effective immediately.": "法人アカウントへの切り替えが直ちに反映されました。",
     "Enterprise verification": "法人認証",
     "Enterprise verification is required for bank transfers.": "銀行振込を利用するには法人認証が必要です。",

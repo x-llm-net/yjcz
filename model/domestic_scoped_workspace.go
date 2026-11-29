@@ -23,9 +23,10 @@ func ListDomesticWorkspaces(db *gorm.DB, userID int) ([]DomesticWorkspaceChoice,
 		return tx.Model(&DomesticAccount{}).
 			Select("domestic_accounts.id, domestic_accounts.kind, members.role, COALESCE(application.company_name, '') AS company_name").
 			Joins("JOIN domestic_account_members AS members ON members.account_id = domestic_accounts.id AND members.user_id = ?", userID).
+			Joins("JOIN users AS actor ON actor.id = members.user_id AND actor.deleted_at IS NULL AND actor.status = ?", common.UserStatusEnabled).
 			Joins("JOIN users AS owners ON owners.id = domestic_accounts.owner_user_id AND owners.deleted_at IS NULL AND owners.status = ?", common.UserStatusEnabled).
 			Joins("LEFT JOIN domestic_enterprise_applications AS application ON application.account_id = domestic_accounts.id AND application.status = ?", "approved").
-			Where("domestic_accounts.id = ? OR (domestic_accounts.kind = ? AND members.role = ?)", own.ID, "enterprise", "member").
+			Where("domestic_accounts.id = ? OR (domestic_accounts.kind = ? AND members.role IN ?)", own.ID, "enterprise", []string{"admin", "member"}).
 			Order("domestic_accounts.id ASC").Scan(&choices).Error
 	})
 	return choices, err
@@ -41,8 +42,9 @@ func GetDomesticScopedWorkspace(db *gorm.DB, userID, accountID int) (DomesticWor
 	err := db.Model(&DomesticAccount{}).
 		Select("domestic_accounts.*").
 		Joins("JOIN domestic_account_members AS members ON members.account_id = domestic_accounts.id AND members.user_id = ?", userID).
+		Joins("JOIN users AS actor ON actor.id = members.user_id AND actor.deleted_at IS NULL AND actor.status = ?", common.UserStatusEnabled).
 		Joins("JOIN users AS owners ON owners.id = domestic_accounts.owner_user_id AND owners.deleted_at IS NULL AND owners.status = ?", common.UserStatusEnabled).
-		Where("domestic_accounts.id = ? AND (domestic_accounts.owner_user_id = ? OR (domestic_accounts.kind = ? AND members.role = ?))", accountID, userID, "enterprise", "member").
+		Where("domestic_accounts.id = ? AND (domestic_accounts.owner_user_id = ? OR (domestic_accounts.kind = ? AND members.role IN ?))", accountID, userID, "enterprise", []string{"admin", "member"}).
 		First(&result.Account).Error
 	if err != nil {
 		return result, err

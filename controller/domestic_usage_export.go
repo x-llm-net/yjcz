@@ -21,13 +21,19 @@ import (
 
 func ExportDomesticProjectUsage(c *gin.Context) {
 	if projectID, ok := domesticKeyParam(c, "projectId"); ok {
-		exportDomesticUsage(c, projectID)
+		exportDomesticUsage(c, projectID, 0)
 	}
 }
 
-func ExportDomesticAccountUsage(c *gin.Context) { exportDomesticUsage(c, 0) }
+func ExportDomesticAccountUsage(c *gin.Context) { exportDomesticUsage(c, 0, 0) }
 
-func exportDomesticUsage(c *gin.Context, projectID int) {
+func ExportDomesticScopedUsage(c *gin.Context) {
+	if id, ok := domesticKeyParam(c, "accountId"); ok {
+		exportDomesticUsage(c, 0, id)
+	}
+}
+
+func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 	var input struct {
 		Start int64 `form:"start_timestamp"`
 		End   int64 `form:"end_timestamp"`
@@ -68,7 +74,7 @@ func exportDomesticUsage(c *gin.Context, projectID int) {
 	}
 	beijing := time.FixedZone("CST", 8*60*60)
 	ctx := c.Request.Context()
-	err = model.StreamDomesticUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), userID, projectID, input.Start, input.End, func(row model.DomesticUsageItem) error {
+	err = model.StreamDomesticScopedUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), userID, projectID, model.DomesticUsageQuery{AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End}, func(row model.DomesticUsageItem) error {
 		discount := ""
 		if row.DiscountBasisPoints > 0 {
 			discount = strconv.Itoa(row.DiscountBasisPoints)
@@ -81,6 +87,10 @@ func exportDomesticUsage(c *gin.Context, projectID int) {
 		})
 	})
 	if err != nil {
+		if accountID > 0 && errors.Is(err, gorm.ErrRecordNotFound) {
+			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Account not found"))
+			return
+		}
 		domesticUsageExportError(c, err)
 		return
 	}

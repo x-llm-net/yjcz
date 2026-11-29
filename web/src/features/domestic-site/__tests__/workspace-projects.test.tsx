@@ -24,7 +24,11 @@ import { formatLogQuota } from '@/lib/format'
 
 import { DomesticWorkspacePage } from '../workspace-page'
 
-const transport = vi.hoisted(() => ({ get: vi.fn(), getProfile: vi.fn() }))
+const transport = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  getProfile: vi.fn(),
+}))
 vi.mock('@/lib/api', () => ({ api: transport }))
 vi.mock('@/features/profile/api', () => ({
   getUserProfile: transport.getProfile,
@@ -110,5 +114,62 @@ test('projects and account balance follow their authorized accounts when switchi
   expect(await screen.findByText('8')).toBeVisible()
   await waitFor(() =>
     expect(screen.getByText(formatLogQuota(2500000))).toBeVisible()
+  )
+})
+
+test('an enterprise administrator creates a project in the selected enterprise', async () => {
+  const ok = (data: unknown) => ({ data: { success: true, data } })
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspaces') {
+      return ok([
+        {
+          id: 2,
+          kind: 'enterprise',
+          role: 'admin',
+          company_name: 'Shared company',
+        },
+        { id: 8, kind: 'personal', role: 'owner', company_name: '' },
+      ])
+    }
+    if (path === '/api/domestic/workspace') {
+      return ok({
+        account: { id: 8 },
+        membership: { role: 'owner' },
+        projects: [],
+      })
+    }
+    if (path === '/api/domestic/workspaces/2') {
+      return ok({
+        account: { id: 2 },
+        membership: { role: 'admin' },
+        projects: [],
+      })
+    }
+    throw new Error(path)
+  })
+  transport.post.mockResolvedValue(ok({ id: 17 }))
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspacePage projects userId={23} />
+    </QueryClientProvider>
+  )
+  fireEvent.change(
+    await screen.findByRole('combobox', { name: 'Workspaces' }),
+    { target: { value: '2' } }
+  )
+  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }))
+  fireEvent.change(screen.getByRole('textbox', { name: '项目名称' }), {
+    target: { value: 'Enterprise research' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(transport.post).toHaveBeenCalledWith(
+      '/api/domestic/workspaces/2/projects',
+      { name: 'Enterprise research', description: '' },
+      expect.anything()
+    )
   )
 })

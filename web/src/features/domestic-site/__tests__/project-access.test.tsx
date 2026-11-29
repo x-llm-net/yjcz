@@ -39,6 +39,12 @@ test.each([true, false])(
       { user_id: 6, username: 'boss', role: 'owner' },
       { user_id: 7, username: 'manager', role: 'admin' },
       { user_id: 8, username: 'worker', role: '' },
+      {
+        user_id: 9,
+        username: 'company-admin',
+        role: 'admin',
+        account_role: 'admin',
+      },
     ]
     http.get.mockImplementation(async () => ({
       data: { success: true, data: members.map((m) => ({ ...m })) },
@@ -60,7 +66,7 @@ test.each([true, false])(
           userId={isOwner ? 6 : 7}
           projectId={9}
           projectName='Team'
-          isOwner={isOwner}
+          canManageProjectAdmins={isOwner}
         />
       </QueryClientProvider>
     )
@@ -70,6 +76,9 @@ test.each([true, false])(
     expect(http.get).toHaveBeenCalledWith(endpoint, expect.anything())
     expect(
       screen.queryByRole('combobox', { name: /boss/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('combobox', { name: /company-admin/ })
     ).not.toBeInTheDocument()
     if (isOwner) {
       expect(screen.getByRole('combobox', { name: /manager/ })).toBeVisible()

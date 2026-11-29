@@ -7,17 +7,31 @@ import type { useProjectScope } from './use-project-scope'
 export function WorkspaceAccountPicker({
   scope,
   onChange,
+  managedOnly = false,
 }: {
   scope: ReturnType<typeof useProjectScope>
   onChange?: () => void
+  managedOnly?: boolean
 }) {
   const { t } = useTranslation()
-  const choices = scope.choices.data
-  if (!choices?.length || (choices.length === 1 && !scope.workspace.isError)) {
-    return null
-  }
+  const choices = scope.choices.data?.filter(
+    (item) => !managedOnly || item.role === 'owner' || item.role === 'admin'
+  )
+  if (!choices?.length) return null
   const chosen =
     scope.accountId ?? choices.find((item) => item.role === 'owner')?.id
+  if (
+    choices.length === 1 &&
+    choices[0].id === chosen &&
+    !scope.workspace.isError
+  ) {
+    return null
+  }
+  const roleNames = {
+    owner: t('Owner'),
+    admin: t('Administrator'),
+    member: t('Member'),
+  }
   return (
     <label className='grid gap-1 text-sm'>
       {t('Workspaces')}
@@ -43,7 +57,7 @@ export function WorkspaceAccountPicker({
               (item.kind === 'personal'
                 ? t('Individual')
                 : t('Enterprise'))}{' '}
-            · {item.role === 'owner' ? t('Owner') : t('Member')} #{item.id}
+            · {roleNames[item.role]} #{item.id}
           </NativeSelectOption>
         ))}
       </NativeSelect>

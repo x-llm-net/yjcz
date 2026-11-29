@@ -187,10 +187,10 @@ func ValidateDomesticKeyAccess(db *gorm.DB, token *Token) (bool, error) {
 		Select(`k.token_id, CASE WHEN COALESCE(k.revoked_at, 0) = 0
 			AND t.status = ? AND payer.id = ?
 			AND (k.kind = ? OR (k.kind = ? AND m.user_id IS NOT NULL AND (
-				m.user_id = a.owner_user_id OR (a.kind = ? AND m.role = ? AND
-				(p.is_default = ? OR g.role IN ?))
+				m.user_id = a.owner_user_id OR (a.kind = ? AND
+				(m.role = ? OR (m.role = ? AND (p.is_default = ? OR g.role IN ?))))
 			))) THEN 1 ELSE 0 END AS allowed`,
-			common.TokenStatusEnabled, token.UserId, "project", "personal", "enterprise", "member", true, []string{"admin", "member"}).Scan(&state).Error
+			common.TokenStatusEnabled, token.UserId, "project", "personal", "enterprise", "admin", "member", true, []string{"admin", "member"}).Scan(&state).Error
 	if err != nil {
 		return false, fmt.Errorf("%w: %v", ErrDatabase, err)
 	}

@@ -36,13 +36,14 @@ type ProjectMember = {
   user_id: number
   username: string
   role: GrantRole | 'owner'
+  account_role?: 'owner' | 'admin' | 'member'
 }
 
 export function ProjectAccess(props: {
   userId: number
   projectId: number
   projectName: string
-  isOwner: boolean
+  canManageProjectAdmins: boolean
 }) {
   const { t } = useTranslation()
   const cache = useQueryClient()
@@ -128,8 +129,9 @@ export function ProjectAccess(props: {
                 className='flex flex-wrap items-center justify-between gap-2 border-b py-2'
               >
                 <span>{member.username}</span>
-                {member.role === 'owner' ||
-                (member.role === 'admin' && !props.isOwner) ? (
+                {member.account_role === 'admin' ||
+                member.role === 'owner' ||
+                (member.role === 'admin' && !props.canManageProjectAdmins) ? (
                   <span>{roles[member.role]}</span>
                 ) : (
                   <NativeSelect
@@ -146,7 +148,7 @@ export function ProjectAccess(props: {
                       if (role === '') setRemove(member)
                       if (
                         role === 'member' ||
-                        (role === 'admin' && props.isOwner)
+                        (role === 'admin' && props.canManageProjectAdmins)
                       ) {
                         change.mutate({ userId: member.user_id, role })
                       }
@@ -158,7 +160,7 @@ export function ProjectAccess(props: {
                     <NativeSelectOption value='member'>
                       {roles.member}
                     </NativeSelectOption>
-                    {props.isOwner && (
+                    {props.canManageProjectAdmins && (
                       <NativeSelectOption value='admin'>
                         {roles.admin}
                       </NativeSelectOption>

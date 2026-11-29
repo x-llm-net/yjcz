@@ -165,3 +165,107 @@ func TestDomesticEnterpriseInvitationIsBoundToTargetAndCannotResurrectRemoval(t 
 	require.Len(t, list.Members, 1)
 	assert.Equal(t, 1, list.Members[0].UserID)
 }
+
+func TestDomesticEnterpriseAccountMemberRoles(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, MigrateDomesticEnterprise(db))
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	reviewer := User{Username: "reviewer", AffCode: "reviewer", Role: common.RoleRootUser, Status: common.UserStatusEnabled}
+	peer := User{Username: "account-peer", AffCode: "peer", Status: common.UserStatusEnabled}
+	target := User{Username: "invite-target", AffCode: "invitee", Status: common.UserStatusEnabled}
+	for _, user := range []*User{&reviewer, &peer, &target} {
+		require.NoError(t, db.Create(user).Error)
+	}
+	app, err := ApplyDomesticEnterprise(db, 1, "Team", "91310000MA1G12345X")
+	require.NoError(t, err)
+	_, err = ReviewDomesticEnterprise(db, reviewer.Id, app.ID, "approve", "")
+	require.NoError(t, err)
+	account := app.AccountID
+	for _, user := range []int{2, peer.Id} {
+		require.NoError(t, db.Create(&DomesticAccountMember{AccountID: account, UserID: user, Role: "member"}).Error)
+	}
+	_, err = ListDomesticAccountMembers(db, 2, account)
+	assert.ErrorIs(t, err, ErrEnterprisePermission)
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "admin"))
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, peer.Id, "admin"))
+	rows, err := ListDomesticAccountMembers(db, 2, account)
+	require.NoError(t, err)
+	assert.Len(t, rows.Members, 3)
+	personal, err := GetDomesticWorkspace(db, 2)
+	require.NoError(t, err)
+	assert.NotEqual(t, account, personal.Account.ID)
+	own, err := ListDomesticMembers(db, 2)
+	require.NoError(t, err)
+	require.Len(t, own.Members, 1)
+	assert.Equal(t, 2, own.Members[0].UserID)
+	assert.ErrorIs(t, SetDomesticAccountMemberRole(db, 2, account, peer.Id, "member"), ErrEnterprisePermission)
+	assert.ErrorIs(t, SetDomesticAccountMemberRole(db, 1, account, 1, "member"), ErrEnterprisePermission)
+	assert.ErrorIs(t, SetDomesticAccountMemberRole(db, 1, account, peer.Id, "owner"), ErrEnterpriseInput)
+	assert.ErrorIs(t, RemoveDomesticAccountMember(db, 2, account, 1), ErrEnterprisePermission)
+	assert.ErrorIs(t, RemoveDomesticAccountMember(db, 2, account, peer.Id), ErrEnterprisePermission)
+	assert.ErrorIs(t, RemoveDomesticAccountMember(db, 2, account, 2), ErrEnterprisePermission)
+	_, err = ListDomesticAccountMembers(db, target.Id, account)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	inv, err := InviteDomesticAccountMember(db, 2, account, target.Username)
+	require.NoError(t, err)
+	assert.Equal(t, 2, inv.CreatedBy)
+	assert.ErrorIs(t, RevokeDomesticAccountInvitation(db, 2, personal.Account.ID, inv.ID), ErrEnterprisePermission)
+	require.NoError(t, RevokeDomesticAccountInvitation(db, peer.Id, account, inv.ID))
+	inv, err = InviteDomesticAccountMember(db, 2, account, target.Username)
+	require.NoError(t, err)
+	_, err = RespondDomesticInvitation(db, target.Id, inv.ID, "accept")
+	require.NoError(t, err)
+	var invited DomesticAccountMember
+	require.NoError(t, db.Where("account_id = ? AND user_id = ?", account, target.Id).Take(&invited).Error)
+	assert.Equal(t, "member", invited.Role)
+	require.NoError(t, RemoveDomesticAccountMember(db, 2, account, target.Id))
+	require.NoError(t, RemoveDomesticAccountMember(db, 1, account, peer.Id))
+	rows, err = ListDomesticAccountMembers(db, 1, account)
+	require.NoError(t, err)
+	assert.Len(t, rows.Members, 2)
+}
+
+func TestDomesticAccountAdminDowngradeRevokesOnlyLostPersonalKeys(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	account := workspace.Account.ID
+	require.NoError(t, db.Model(&DomesticAccount{}).Where("id = ?", account).Update("kind", "enterprise").Error)
+	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: account, UserID: 2, Role: "member"}).Error)
+	lost, err := CreateDomesticProject(db, 1, "admin-only private", "")
+	require.NoError(t, err)
+	granted, err := CreateDomesticProject(db, 1, "explicit member", "")
+	require.NoError(t, err)
+	require.NoError(t, SetDomesticProjectMemberRole(db, 1, granted.ID, 2, "member"))
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "admin"))
+	app, err := IssueDomesticKey(db, 2, lost.ID, "project-service", "project")
+	require.NoError(t, err)
+	var keys []DomesticKeyIssued
+	for _, project := range []int{lost.ID, granted.ID, workspace.Projects[0].ID} {
+		key, err := IssueDomesticKey(db, 2, project, "operator")
+		require.NoError(t, err)
+		keys = append(keys, key)
+	}
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "member"))
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "member"))
+	assert.ErrorIs(t, RemoveDomesticAccountMember(db, 2, account, 1), ErrEnterprisePermission)
+	for _, key := range []DomesticKeyIssued{keys[0], keys[1], keys[2], app} {
+		cached := Token{Id: key.ID, UserId: 1, Status: common.TokenStatusEnabled}
+		managed, err := ValidateDomesticKeyAccess(db, &cached)
+		require.True(t, managed)
+		if key.ID == keys[0].ID {
+			assert.ErrorIs(t, err, ErrTokenInvalid)
+		} else {
+			assert.NoError(t, err)
+		}
+	}
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "admin"))
+	require.NoError(t, db.Model(&Token{}).Where("id = ?", keys[0].ID).Update("status", common.TokenStatusEnabled).Error)
+	_, err = ValidateDomesticKeyAccess(db, &Token{Id: keys[0].ID, UserId: 1, Status: common.TokenStatusEnabled})
+	assert.ErrorIs(t, err, ErrTokenInvalid)
+	_, err = IssueDomesticKey(db, 2, lost.ID, "replacement")
+	assert.NoError(t, err)
+}

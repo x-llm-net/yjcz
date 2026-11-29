@@ -2636,6 +2636,7 @@
     "Enterprise Account": "Business account",
     "Enterprise operation is not permitted": "Bạn không có quyền thực hiện thao tác này",
     "Enterprise record or registered user not found": "Không tìm thấy hồ sơ doanh nghiệp hoặc người dùng đã đăng ký",
+    "Enterprise role for {{username}}": "Vai trò của {{username}} trong doanh nghiệp",
     "Enterprise upgrade is effective immediately.": "Tài khoản doanh nghiệp có hiệu lực ngay.",
     "Enterprise verification": "Xác minh doanh nghiệp",
     "Enterprise verification is required for bank transfers.": "Cần xác minh doanh nghiệp để chuyển khoản ngân hàng.",

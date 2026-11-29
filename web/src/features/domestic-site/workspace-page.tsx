@@ -32,6 +32,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
 import { ProjectAccess } from './project-access'
+import type { WorkspaceChoice } from './use-project-scope'
 
 import './console-pages.css'
 
@@ -42,12 +43,10 @@ type Project = {
   is_default: boolean
   project_role?: 'owner' | 'admin' | 'member'
 }
-type Workspace = { account: { id: number }; projects: Project[] }
-type WorkspaceChoice = {
-  id: number
-  kind: 'personal' | 'enterprise'
-  role: 'owner' | 'member'
-  company_name: string
+type Workspace = {
+  account: { id: number }
+  membership?: { role: WorkspaceChoice['role'] }
+  projects: Project[]
 }
 type Result<T> = { success: boolean; data?: T; message?: string }
 
@@ -85,13 +84,15 @@ export function DomesticWorkspacePage({
       ? (choices.data.find((choice) => choice.id === chosenID) ??
         choices.data.find((choice) => choice.role === 'owner'))
       : undefined
-  const sharedID = selected?.role === 'member' ? selected.id : undefined
+  const sharedID =
+    selected && selected.role !== 'owner' ? selected.id : undefined
   const ownKey = ['domestic-workspace', userId]
+  const workspaceKey = sharedID
+    ? ['domestic-scoped-workspace', userId, sharedID]
+    : ownKey
   const canReadWorkspace = !projects || !!selected
   const workspace = useQuery({
-    queryKey: sharedID
-      ? ['domestic-scoped-workspace', userId, sharedID]
-      : ownKey,
+    queryKey: workspaceKey,
     enabled: canReadWorkspace,
     queryFn: ({ signal }) =>
       readWorkspace<Workspace>(
@@ -101,16 +102,26 @@ export function DomesticWorkspacePage({
         signal
       ),
   })
-  const canCreate = selected?.role === 'owner' && workspace.isSuccess
+  const isEnterpriseAdmin =
+    selected?.role === 'admin' && workspace.data?.membership?.role === 'admin'
+  const canCreate =
+    workspace.isSuccess && (selected?.role === 'owner' || isEnterpriseAdmin)
+  const roleNames = {
+    owner: t('Owner'),
+    admin: t('Administrator'),
+    member: t('Member'),
+  }
   const profile = useQuery({
     queryKey: ['domestic-account-balance', userId],
     queryFn: async () => requireServerSuccess(await getUserProfile()).data,
     enabled: !projects,
   })
   const create = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (accountId: number | undefined) => {
       const response = await api.post<Result<Project>>(
-        '/api/domestic/projects',
+        accountId
+          ? `/api/domestic/workspaces/${accountId}/projects`
+          : '/api/domestic/projects',
         {
           name: name.trim(),
           description: description.trim(),
@@ -119,17 +130,21 @@ export function DomesticWorkspacePage({
       )
       return requireServerSuccess(response.data)
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, accountId) => {
       setOpen(false)
       setName('')
       setDescription('')
-      await queryClient.invalidateQueries({ queryKey: ownKey })
+      await queryClient.invalidateQueries({
+        queryKey: accountId
+          ? ['domestic-scoped-workspace', userId, accountId]
+          : ownKey,
+      })
     },
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (canCreate && name.trim() && !create.isPending) create.mutate()
+    if (canCreate && name.trim() && !create.isPending) create.mutate(sharedID)
   }
 
   return (
@@ -159,8 +174,11 @@ export function DomesticWorkspacePage({
           {t('Workspaces')}
           <NativeSelect
             value={selected?.id ?? ''}
+            disabled={create.isPending}
             onChange={(event) => {
               setOpen(false)
+              setName('')
+              setDescription('')
               setChosenID(Number(event.target.value))
             }}
           >
@@ -171,7 +189,7 @@ export function DomesticWorkspacePage({
                     ? t('Individual')
                     : t('Enterprise'))}
                 {' · '}
-                {choice.role === 'owner' ? t('Owner') : t('Member')}
+                {roleNames[choice.role]}
                 {' #'}
                 {choice.id}
               </NativeSelectOption>
@@ -271,7 +289,11 @@ export function DomesticWorkspacePage({
                     <Button
                       variant='outline'
                       size='sm'
-                      render={<a href='/portal/account/members' />}
+                      render={
+                        <a
+                          href={`/portal/account/members?account_id=${selected.id}`}
+                        />
+                      }
                     >
                       {t('Members')}
                     </Button>
@@ -284,7 +306,9 @@ export function DomesticWorkspacePage({
                       userId={userId}
                       projectId={project.id}
                       projectName={project.name}
-                      isOwner={selected.role === 'owner'}
+                      canManageProjectAdmins={
+                        selected.role === 'owner' || isEnterpriseAdmin
+                      }
                     />
                   )}
               </div>

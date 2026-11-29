@@ -43,6 +43,16 @@ func ListDomesticProjects(c *gin.Context) {
 }
 
 func CreateDomesticProject(c *gin.Context) {
+	createDomesticProject(c, 0)
+}
+
+func CreateDomesticScopedProject(c *gin.Context) {
+	if id, ok := domesticKeyParam(c, "accountId"); ok {
+		createDomesticProject(c, id)
+	}
+}
+
+func createDomesticProject(c *gin.Context, accountID int) {
 	var body struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
@@ -51,7 +61,22 @@ func CreateDomesticProject(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
 		return
 	}
-	project, err := model.CreateDomesticProject(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), body.Name, body.Description)
+	db := model.DB.WithContext(c.Request.Context())
+	var project model.DomesticProject
+	var err error
+	if accountID > 0 {
+		project, err = model.CreateDomesticScopedProject(db, c.GetInt("id"), accountID, body.Name, body.Description)
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Account not found"))
+			return
+		case errors.Is(err, model.ErrDomesticProjectPermission):
+			domesticProjectAccessError(c, err)
+			return
+		}
+	} else {
+		project, err = model.CreateDomesticProject(db, c.GetInt("id"), body.Name, body.Description)
+	}
 	if err != nil {
 		domesticWorkspaceError(c, err)
 		return

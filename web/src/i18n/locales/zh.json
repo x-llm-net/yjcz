@@ -2636,6 +2636,7 @@
     "Enterprise Account": "企业账户",
     "Enterprise operation is not permitted": "无权执行此企业操作",
     "Enterprise record or registered user not found": "未找到企业记录或已注册用户",
+    "Enterprise role for {{username}}": "{{username}} 的企业角色",
     "Enterprise upgrade is effective immediately.": "企业升级已立即生效。",
     "Enterprise verification": "企业认证",
     "Enterprise verification is required for bank transfers.": "企业实名认证后可使用对公转账。",

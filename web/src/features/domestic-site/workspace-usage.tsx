@@ -118,9 +118,13 @@ export function DomesticWorkspaceUsage(props: {
       ? start.slice(0, 7)
       : ''
   const invalidRange = Boolean(start && end && start > end)
+  const accountPath =
+    scope.accountId === undefined
+      ? '/api/domestic/usage'
+      : `/api/domestic/workspaces/${scope.accountId}/usage`
   const path = project
     ? `/api/domestic/projects/${project.id}/usage`
-    : '/api/domestic/usage'
+    : accountPath
   const dates = {
     start_timestamp: start
       ? Date.parse(`${start}T00:00:00+08:00`) / 1000

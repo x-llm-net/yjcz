@@ -130,3 +130,82 @@ func RemoveDomesticMember(c *gin.Context) {
 	err := model.RemoveDomesticMember(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), id)
 	enterpriseResponse(c, nil, err)
 }
+
+func ListDomesticAccountMembers(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	data, err := model.ListDomesticAccountMembers(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID)
+	enterpriseResponse(c, data, err)
+}
+
+func InviteDomesticAccountMember(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+	}
+	if c.ShouldBindJSON(&body) != nil {
+		enterpriseResponse(c, nil, model.ErrEnterpriseInput)
+		return
+	}
+	data, err := model.InviteDomesticAccountMember(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, body.Username)
+	enterpriseResponse(c, data, err)
+}
+
+func RevokeDomesticAccountInvitation(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	invitationID, ok := domesticKeyParam(c, "invitationId")
+	if !ok {
+		return
+	}
+	err := model.RevokeDomesticAccountInvitation(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, invitationID)
+	enterpriseResponse(c, nil, err)
+}
+
+func RemoveDomesticAccountMember(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	userID, ok := domesticKeyParam(c, "userId")
+	if !ok {
+		return
+	}
+	err := model.RemoveDomesticAccountMember(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, userID)
+	enterpriseResponse(c, nil, err)
+}
+
+func SetDomesticAccountMemberRole(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	userID, ok := domesticKeyParam(c, "userId")
+	if !ok {
+		return
+	}
+	var body struct {
+		Role string `json:"role"`
+	}
+	if c.ShouldBindJSON(&body) != nil || (body.Role != "admin" && body.Role != "member") {
+		enterpriseResponse(c, nil, model.ErrEnterpriseInput)
+		return
+	}
+	err := model.SetDomesticAccountMemberRole(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, userID, body.Role)
+	enterpriseResponse(c, nil, err)
+	content := "Updated enterprise member role"
+	if err != nil {
+		content = "Failed to update enterprise member role"
+	}
+	model.RecordOperationAuditLog(c.GetInt("id"), c.GetInt("role"), content, c.ClientIP(), "domestic.member_role",
+		model.AuditFields{"account_id": accountID, "target_user_id": userID, "role": body.Role},
+		auditOperatorInfo(c), &model.AuditRequestInfo{Method: c.Request.Method, Route: c.FullPath(), Status: c.Writer.Status(), Success: err == nil}, c)
+	markAuditLogged(c)
+}

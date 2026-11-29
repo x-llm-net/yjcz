@@ -9,6 +9,7 @@ import (
 )
 
 type DomesticUsageQuery struct {
+	AccountID      int
 	StartTimestamp int64
 	EndTimestamp   int64
 	Page           int
@@ -59,7 +60,7 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 	if q.Page < 1 || q.PageSize < 1 || q.PageSize > 100 || q.Page-1 > math.MaxInt/q.PageSize {
 		return page, ErrDomesticUsageQuery
 	}
-	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q.StartTimestamp, q.EndTimestamp)
+	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q.AccountID, q.StartTimestamp, q.EndTimestamp)
 	if err != nil || scope.query == nil {
 		return page, err
 	}
@@ -93,12 +94,12 @@ type domesticUsageScope struct {
 	keyLinks map[int]DomesticProjectKey
 }
 
-func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, startTime, endTime int64) (domesticUsageScope, error) {
+func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID, accountID int, startTime, endTime int64) (domesticUsageScope, error) {
 	var scope domesticUsageScope
 	if startTime < 0 || endTime < 0 || (endTime != 0 && endTime <= startTime) {
 		return scope, ErrDomesticUsageQuery
 	}
-	if userID <= 0 || projectID < 0 {
+	if userID <= 0 || projectID < 0 || accountID < 0 || accountID > 0 && projectID > 0 {
 		return scope, gorm.ErrRecordNotFound
 	}
 	// Resolve ownership and key attribution exclusively on the primary database.
@@ -123,6 +124,17 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, startT
 		}
 	} else {
 		accounts := mainDB.Model(&DomesticAccount{}).Select("id").Where("owner_user_id = ?", userID)
+		if accountID > 0 {
+			workspace, err := GetDomesticScopedWorkspace(mainDB, userID, accountID)
+			if err != nil {
+				return scope, err
+			}
+			if workspace.Account.OwnerUserID != userID && workspace.Membership.Role != "admin" {
+				return scope, gorm.ErrRecordNotFound
+			}
+			payerID = workspace.Account.OwnerUserID
+			accounts = mainDB.Model(&DomesticAccount{}).Select("id").Where("id = ?", accountID)
+		}
 		if err := mainDB.Select("id", "name").Where("account_id IN (?)", accounts).Find(&projects).Error; err != nil {
 			return scope, err
 		}
@@ -193,7 +205,11 @@ func (scope domesticUsageScope) item(row Log, displayIndex int) DomesticUsageIte
 }
 
 func StreamDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, startTime, endTime int64, write func(DomesticUsageItem) error) error {
-	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, startTime, endTime)
+	return StreamDomesticScopedUsage(mainDB, logDB, userID, projectID, DomesticUsageQuery{StartTimestamp: startTime, EndTimestamp: endTime}, write)
+}
+
+func StreamDomesticScopedUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticUsageQuery, write func(DomesticUsageItem) error) error {
+	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q.AccountID, q.StartTimestamp, q.EndTimestamp)
 	if err != nil || scope.query == nil {
 		return err
 	}

@@ -2636,6 +2636,7 @@
     "Enterprise Account": "企業用戶",
     "Enterprise operation is not permitted": "無權執行此企業操作",
     "Enterprise record or registered user not found": "找不到企業紀錄或已註冊使用者",
+    "Enterprise role for {{username}}": "{{username}} 的企業角色",
     "Enterprise upgrade is effective immediately.": "企業升級已立即生效。",
     "Enterprise verification": "企業認證",
     "Enterprise verification is required for bank transfers.": "企業實名認證後可使用對公轉帳。",

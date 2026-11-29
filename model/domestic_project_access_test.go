@@ -9,6 +9,73 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestDomesticAccountAdminManagesEnterpriseProjects(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, MigrateDomesticEnterprise(db))
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	accountID := workspace.Account.ID
+	require.NoError(t, db.Model(&workspace.Account).Update("kind", "enterprise").Error)
+	projectAdmin := User{Username: "project-admin", AffCode: "projad"}
+	outsider := User{Username: "outsider", AffCode: "out001"}
+	require.NoError(t, db.Create(&projectAdmin).Error)
+	require.NoError(t, db.Create(&outsider).Error)
+	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: accountID, UserID: 2, Role: "admin"}).Error)
+	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: accountID, UserID: projectAdmin.Id, Role: "member"}).Error)
+
+	project, err := CreateDomesticScopedProject(db, 2, accountID, " Production ", " API project ")
+	require.NoError(t, err)
+	assert.Equal(t, accountID, project.AccountID)
+	assert.Equal(t, "Production", project.Name)
+	assert.Equal(t, "API project", project.Description)
+	assert.Equal(t, "admin", project.ProjectRole)
+	_, err = CreateDomesticProject(db, 1, "Production", "")
+	assert.ErrorIs(t, err, ErrDomesticProjectDuplicate)
+	list, err := ListDomesticWorkspaces(db, 2)
+	require.NoError(t, err)
+	assert.Contains(t, list, DomesticWorkspaceChoice{ID: accountID, Kind: "enterprise", Role: "admin"})
+	scope, err := GetDomesticScopedWorkspace(db, 2, accountID)
+	require.NoError(t, err)
+	require.Len(t, scope.Projects, 2)
+	for _, visible := range scope.Projects {
+		assert.Equal(t, "admin", visible.ProjectRole)
+	}
+	access, err := GetDomesticProjectAccess(db, 2, project.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, access.PayerUserID)
+	assert.Equal(t, "admin", access.AccountRole)
+
+	require.NoError(t, SetDomesticProjectMemberRole(db, 2, project.ID, projectAdmin.Id, "admin"))
+	_, err = CreateDomesticScopedProject(db, projectAdmin.Id, accountID, "outside-role", "")
+	assert.ErrorIs(t, err, ErrDomesticProjectPermission)
+	_, err = CreateDomesticScopedProject(db, outsider.Id, accountID, "outsider", "")
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = CreateDomesticScopedProject(db, 2, 0, "missing account", "")
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	people, err := ListDomesticProjectMembers(db, projectAdmin.Id, project.ID)
+	require.NoError(t, err)
+	require.Len(t, people, 3)
+	assert.Equal(t, "admin", people[1].Role)
+	assert.Equal(t, "admin", people[1].AccountRole)
+	assert.Equal(t, "admin", people[2].Role)
+	assert.Equal(t, "member", people[2].AccountRole)
+	for _, target := range []int{1, 2} {
+		assert.ErrorIs(t, RemoveDomesticProjectMember(db, projectAdmin.Id, project.ID, target), ErrDomesticProjectPermission)
+		assert.ErrorIs(t, SetDomesticProjectMemberRole(db, projectAdmin.Id, project.ID, target, "member"), ErrDomesticProjectPermission)
+	}
+	require.NoError(t, RemoveDomesticProjectMember(db, 2, project.ID, projectAdmin.Id))
+	_, err = GetDomesticProjectAccess(db, projectAdmin.Id, project.ID)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	require.NoError(t, db.Model(&DomesticAccountMember{}).Where("account_id = ? AND user_id = ?", accountID, 2).Update("role", "member").Error)
+	_, err = GetDomesticProjectAccess(db, 2, project.ID)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	access, err = GetDomesticProjectAccess(db, 2, workspace.Projects[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, "member", access.Role)
+}
+
 func TestDomesticProjectAccessAndKeyLifecycle(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, db.AutoMigrate(&Token{}))

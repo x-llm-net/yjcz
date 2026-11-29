@@ -14,13 +14,13 @@ type Project = {
 }
 type Workspace = {
   account: { id: number; kind: 'personal' | 'enterprise' }
-  membership: { role: 'owner' | 'member' }
+  membership: { role: 'owner' | 'admin' | 'member' }
   projects: Project[]
 }
-type Choice = {
+export type WorkspaceChoice = {
   id: number
   kind: 'personal' | 'enterprise'
-  role: 'owner' | 'member'
+  role: 'owner' | 'admin' | 'member'
   company_name: string
 }
 
@@ -76,7 +76,7 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
     enabled: !!workspace.data?.account?.id || workspace.isError,
     retry: false,
     queryFn: async ({ signal }) => {
-      const { data } = await api.get<Result<Choice[]>>(
+      const { data } = await api.get<Result<WorkspaceChoice[]>>(
         '/api/domestic/workspaces',
         { signal, skipErrorHandler: true }
       )
@@ -90,7 +90,9 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
   const projects = workspace.data?.projects ?? []
   const isOwner =
     accountId === undefined || workspace.data?.membership?.role === 'owner'
-  const showAll = allOwnProjects && isOwner
+  const canManageAccount =
+    isOwner || workspace.data?.membership?.role === 'admin'
+  const showAll = allOwnProjects && canManageAccount
   let project = projects.find((item) => item.id === projectId)
   if (!showAll && projectId === undefined) {
     project = projects.find((item) => item.is_default) ?? projects[0]
