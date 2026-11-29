@@ -26,7 +26,7 @@ import {
   ChevronRight,
   Download,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -53,6 +53,7 @@ import { monthLabel } from './console-data'
 import { Metrics, PageTitle, Panel } from './console-ui'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
+import { WorkspaceUsageTrend, type DailyUsage } from './workspace-usage-trend'
 
 import './console-pages.css'
 
@@ -82,11 +83,20 @@ type Usage = {
   input_tokens: number
   output_tokens: number
   items: Item[]
+  daily?: DailyUsage[]
   filters?: { keys: { id: number; name: string }[]; models: string[] }
 }
 
 const allUsageFilters = { tokenId: 0, modelName: '', requestId: '' }
 const requestIdMaxBytes = 64
+const daySeconds = 86_400
+const maxDailyTrendDays = 93
+const beijingDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
 
 export function DomesticWorkspaceUsage(props: {
   userId: number
@@ -108,6 +118,7 @@ export function DomesticWorkspaceUsage(props: {
   const [{ start, end, page }, setReport] = usageMode
     ? usageReport
     : billingReport
+  const startInput = useRef<HTMLInputElement>(null)
   const setPage = (page: number) => setReport((report) => ({ ...report, page }))
   const [pageSize, setPageSize] = useState(20)
   const projectNames = new Map(
@@ -122,6 +133,17 @@ export function DomesticWorkspaceUsage(props: {
       ? start.slice(0, 7)
       : ''
   const invalidRange = Boolean(start && end && start > end)
+  const startTimestamp = start
+    ? Date.parse(`${start}T00:00:00+08:00`) / 1000
+    : undefined
+  const endTimestamp = end
+    ? Date.parse(`${end}T00:00:00+08:00`) / 1000 + daySeconds
+    : undefined
+  const showDailyTrend =
+    startTimestamp !== undefined &&
+    endTimestamp !== undefined &&
+    !invalidRange &&
+    endTimestamp - startTimestamp <= maxDailyTrendDays * daySeconds
   const accountPath =
     scope.accountId === undefined
       ? '/api/domestic/usage'
@@ -157,12 +179,8 @@ export function DomesticWorkspaceUsage(props: {
     ...(applied.tokenId ? { token_id: applied.tokenId } : {}),
     ...(applied.modelName ? { model_name: applied.modelName } : {}),
     ...(applied.requestId ? { request_id: applied.requestId } : {}),
-    start_timestamp: start
-      ? Date.parse(`${start}T00:00:00+08:00`) / 1000
-      : undefined,
-    end_timestamp: end
-      ? Date.parse(`${end}T00:00:00+08:00`) / 1000 + 86400
-      : undefined,
+    start_timestamp: startTimestamp,
+    end_timestamp: endTimestamp,
   }
   const exportCsv = useMutation({
     retry: false,
@@ -232,7 +250,12 @@ export function DomesticWorkspaceUsage(props: {
       const { data } = await api.get<Result<Usage>>(path, {
         signal,
         skipErrorHandler: true,
-        params: { ...filters, page, page_size: pageSize },
+        params: {
+          ...filters,
+          ...(showDailyTrend ? { daily: true } : {}),
+          page,
+          page_size: pageSize,
+        },
       })
       const reply = requireServerSuccess(data).data
       if (!reply || !Array.isArray(reply.items)) {
@@ -357,6 +380,7 @@ export function DomesticWorkspaceUsage(props: {
                   {t('Period (Beijing time)')}
                 </legend>
                 <Input
+                  ref={startInput}
                   aria-label={t('Start')}
                   type='date'
                   className='w-auto'
@@ -377,6 +401,22 @@ export function DomesticWorkspaceUsage(props: {
                     setReport({ start, end: e.target.value, page: 1 })
                   }}
                 />
+                {usageMode && (
+                  <Button
+                    size='sm'
+                    variant='ghost'
+                    onClick={() => {
+                      const now = Date.now()
+                      setReport({
+                        start: beijingDate.format(now - 6 * daySeconds * 1000),
+                        end: beijingDate.format(now),
+                        page: 1,
+                      })
+                    }}
+                  >
+                    {t('Last 7 days')}
+                  </Button>
+                )}
                 <Button
                   size='sm'
                   variant='ghost'
@@ -547,6 +587,15 @@ export function DomesticWorkspaceUsage(props: {
                   },
                 ]}
               />
+              {result.daily && result.daily.length > 0 && (
+                <WorkspaceUsageTrend
+                  rows={result.daily}
+                  onViewDate={(date) => {
+                    setReport({ start: date, end: date, page: 1 })
+                    startInput.current?.focus()
+                  }}
+                />
+              )}
               <Panel>
                 {usageMode && (
                   <div className='dc-toolbar'>

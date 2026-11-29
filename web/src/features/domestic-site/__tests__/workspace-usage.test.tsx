@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 
 import { formatLogQuota } from '@/lib/format'
@@ -84,6 +85,7 @@ test('the account ledger keeps its server totals across pages and filters by pro
 
   expect(await screen.findByRole('cell', { name: 'request-1' })).toBeVisible()
   expect(reads[0].path).toBe('/api/domestic/usage')
+  expect(reads[0].params).not.toHaveProperty('daily')
   expect(screen.getByRole('cell', { name: 'Lab' })).toBeVisible()
   expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
@@ -174,6 +176,7 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
         params: expect.objectContaining({
           start_timestamp: Date.parse('2028-01-31T16:00:00Z') / 1000,
           end_timestamp: Date.parse('2028-02-29T16:00:00Z') / 1000,
+          daily: true,
           page: 1,
         }),
       })
@@ -203,6 +206,133 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   fireEvent.change(restoredMonth, { target: { value: '' } })
   expect(screen.getByLabelText('Start')).toHaveValue('')
   expect(screen.getByLabelText('End')).toHaveValue('')
+})
+
+test('the Beijing seven-day trend drills into a refund day with the same filters', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2028-02-29T16:00:00Z'))
+  const user = userEvent.setup()
+  const refundDay = {
+    date: '2028-02-27',
+    charged_quota: 0,
+    refunded_quota: 7000,
+    net_quota: -7000,
+  }
+  const chargeDay = {
+    date: '2028-02-29',
+    charged_quota: 25000,
+    refunded_quota: 0,
+    net_quota: 25000,
+  }
+  const drillStart = Date.UTC(2028, 1, 26, 16) / 1000
+  const drillEnd = Date.UTC(2028, 1, 27, 16) / 1000
+  get.mockImplementation(
+    async (path: string, config: { params: Record<string, unknown> }) => {
+      if (path === '/api/domestic/workspace') {
+        return {
+          data: {
+            success: true,
+            data: { projects: [{ id: 7, name: 'Lab', is_default: false }] },
+          },
+        }
+      }
+      const drill = config.params.start_timestamp === drillStart
+      return {
+        data: {
+          success: true,
+          data: {
+            items: [],
+            total: 0,
+            page: 1,
+            page_size: 20,
+            charged_quota: 25000,
+            refunded_quota: 7000,
+            net_quota: 18000,
+            input_tokens: 0,
+            output_tokens: 0,
+            ...(config.params.daily === true && {
+              daily: drill ? [refundDay] : [refundDay, chargeDay],
+            }),
+          },
+        },
+      }
+    }
+  )
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <DomesticWorkspaceUsage userId={4} mode='usage' />
+    </QueryClientProvider>
+  )
+
+  fireEvent.change(await screen.findByLabelText('Project'), {
+    target: { value: '7' },
+  })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Request ID' }), {
+    target: { value: 'request-42' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(
+    screen.queryByRole('heading', { name: 'Daily cost trend' })
+  ).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }))
+  const date = await screen.findByRole('combobox', { name: 'Date' })
+  expect(date).toHaveValue('2028-02-29')
+  expect(get).toHaveBeenCalledWith(
+    '/api/domestic/projects/7/usage',
+    expect.objectContaining({
+      params: expect.objectContaining({
+        daily: true,
+        request_id: 'request-42',
+        start_timestamp: Date.UTC(2028, 1, 23, 16) / 1000,
+        end_timestamp: Date.UTC(2028, 2, 1, 16) / 1000,
+      }),
+    })
+  )
+  await user.selectOptions(date, refundDay.date)
+  expect(screen.getByText(formatLogQuota(-7000))).toBeVisible()
+  date.focus()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'View details' })).toHaveFocus()
+  await user.keyboard('{Enter}')
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith(
+      '/api/domestic/projects/7/usage',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          daily: true,
+          request_id: 'request-42',
+          start_timestamp: drillStart,
+          end_timestamp: drillEnd,
+          page: 1,
+        }),
+      })
+    )
+  )
+  expect(screen.getByLabelText('Start')).toHaveFocus()
+  expect(screen.getByLabelText('End')).toHaveValue(refundDay.date)
+  expect(await screen.findByRole('combobox', { name: 'Date' })).toHaveValue(
+    refundDay.date
+  )
+
+  fireEvent.change(screen.getByLabelText('Start'), {
+    target: { value: '2027-08-01' },
+  })
+  await waitFor(() => {
+    const call = get.mock.lastCall
+    expect(call?.[0]).toBe('/api/domestic/projects/7/usage')
+    expect(call?.[1].params).toMatchObject({
+      start_timestamp: Date.UTC(2027, 6, 31, 16) / 1000,
+      request_id: 'request-42',
+    })
+    expect(call?.[1].params).not.toHaveProperty('daily')
+  })
+  expect(
+    screen.queryByRole('heading', { name: 'Daily cost trend' })
+  ).not.toBeInTheDocument()
 })
 
 test('applied key, model and exact request ID filter totals, rows and CSV for the selected project and month', async () => {

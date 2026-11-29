@@ -35,6 +35,7 @@ func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 		RequestID string `form:"request_id"`
 		Page      int    `form:"page,default=1"`
 		PageSize  int    `form:"page_size,default=20"`
+		Daily     bool   `form:"daily"`
 	}
 	if err := c.ShouldBindQuery(&input); err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
@@ -44,7 +45,7 @@ func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 	query := model.DomesticUsageQuery{
 		AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End,
 		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID,
-		Page: input.Page, PageSize: input.PageSize,
+		Page: input.Page, PageSize: input.PageSize, Daily: input.Daily,
 	}
 	data, err := model.GetDomesticUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), c.GetInt("id"), projectID, query)
 	if errors.Is(err, model.ErrDomesticUsageQuery) {

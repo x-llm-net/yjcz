@@ -19,6 +19,7 @@ type DomesticUsageQuery struct {
 	RequestID      string
 	Page           int
 	PageSize       int
+	Daily          bool
 }
 
 type DomesticUsageItem struct {
@@ -54,6 +55,7 @@ type DomesticUsagePage struct {
 	NetQuota int64                `json:"net_quota"`
 	Items    []DomesticUsageItem  `json:"items"`
 	Filters  DomesticUsageFilters `json:"filters"`
+	Daily    []DomesticUsageDay   `json:"daily,omitempty"`
 }
 
 type DomesticUsageKeyChoice struct {
@@ -68,6 +70,13 @@ type DomesticUsageFilters struct {
 
 var ErrDomesticUsageQuery = errors.New("Invalid usage time range or pagination")
 
+// Charge and refund quotas are both stored as positive magnitudes on the original logs.
+const domesticUsageTotalsSQL = `COUNT(*) AS total,
+		COALESCE(SUM(CASE WHEN type = ? THEN quota ELSE 0 END),0) AS charged_quota,
+		COALESCE(SUM(CASE WHEN type = ? THEN quota ELSE 0 END),0) AS refunded_quota,
+		COALESCE(SUM(prompt_tokens),0) AS input_tokens,
+		COALESCE(SUM(completion_tokens),0) AS output_tokens`
+
 // A log entry is a posted accounting event. An asynchronous task can generate an
 // initial charge plus later debits or refunds, each with its own log request ID.
 // The span totals can therefore include refunds for charges from a prior span.
@@ -77,8 +86,13 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		return page, ErrDomesticUsageQuery
 	}
 	scope, err := domesticUsageScopeFor(mainDB, logDB, userID, projectID, q)
-	if err != nil || scope.query == nil {
+	if err != nil {
 		return page, err
+	}
+	firstDay, daily := domesticUsageDays(q)
+	page.Daily = daily
+	if scope.query == nil {
+		return page, nil
 	}
 	// Keep choices within the same authorized date range even when a selected
 	// combination has no rows. Historical names remain available for revoked keys.
@@ -92,12 +106,12 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 	}
 	scope.query = q.filterRows(scope.query)
 	query := scope.query
-	// Charge and refund quotas are both stored as positive magnitudes on the original logs.
-	if err := query.Session(&gorm.Session{}).Select(`COUNT(*) AS total,
-		COALESCE(SUM(CASE WHEN type = ? THEN quota ELSE 0 END),0) AS charged_quota,
-		COALESCE(SUM(CASE WHEN type = ? THEN quota ELSE 0 END),0) AS refunded_quota,
-		COALESCE(SUM(prompt_tokens),0) AS input_tokens,
-		COALESCE(SUM(completion_tokens),0) AS output_tokens`, LogTypeConsume, LogTypeRefund).Scan(&page.DomesticUsageTotals).Error; err != nil {
+	if len(page.Daily) > 0 {
+		page.DomesticUsageTotals, err = aggregateDomesticUsageDays(query, firstDay, page.Daily)
+	} else {
+		err = query.Session(&gorm.Session{}).Select(domesticUsageTotalsSQL, LogTypeConsume, LogTypeRefund).Scan(&page.DomesticUsageTotals).Error
+	}
+	if err != nil {
 		return page, err
 	}
 	page.NetQuota = page.ChargedQuota - page.RefundedQuota

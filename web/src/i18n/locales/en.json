@@ -1971,6 +1971,7 @@
     "Daily": "Daily",
     "Daily Check-in": "Daily Check-in",
     "Daily check-in, received {{quota}}": "Daily check-in, received {{quota}}",
+    "Daily cost trend": "Daily cost trend",
     "Daily token usage by model across the past few weeks": "Daily token usage by model across the past few weeks",
     "Daily token usage by model across the past month": "Daily token usage by model across the past month",
     "Daily token usage by model over the past month": "Daily token usage by model over the past month",

@@ -1971,6 +1971,7 @@
     "Daily": "每天",
     "Daily Check-in": "每日簽到",
     "Daily check-in, received {{quota}}": "使用者簽到，獲得額度 {{quota}}",
+    "Daily cost trend": "每日費用趨勢",
     "Daily token usage by model across the past few weeks": "過去幾週內按模型分佈的每日 Token 使用量",
     "Daily token usage by model across the past month": "過去一個月內各模型的每日 Token 用量",
     "Daily token usage by model over the past month": "過去一個月內按模型分佈的每日 Token 使用量",
