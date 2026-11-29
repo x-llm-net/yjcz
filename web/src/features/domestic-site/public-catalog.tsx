@@ -7,6 +7,7 @@ import {
   Grid2X2,
   List,
   Search,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -90,6 +91,7 @@ export function PublicCatalog(props: {
   const [context, setContext] = useState(0)
   const [sort, setSort] = useState('recommended')
   const [grid, setGrid] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const shelf = useRef<HTMLDivElement>(null)
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const models = props.models.filter(
@@ -167,7 +169,22 @@ export function PublicCatalog(props: {
         ))}
       </div>
       <div className='dp-catalog-body'>
-        <aside className='dp-panel dp-filters'>
+        <Button
+          type='button'
+          variant='outline'
+          className='dp-filter-toggle'
+          aria-expanded={filtersOpen}
+          aria-controls='catalog-filters'
+          onClick={() => setFiltersOpen(!filtersOpen)}
+        >
+          <SlidersHorizontal aria-hidden='true' />
+          {t('Filters', { defaultValue: '筛选' })}
+        </Button>
+        <aside
+          id='catalog-filters'
+          data-open={filtersOpen}
+          className='dp-panel dp-filters'
+        >
           <div className='dp-filter-heading'>
             <h2>{t('Filters', { defaultValue: '筛选' })}</h2>
             <Button variant='ghost' size='sm' onClick={reset}>

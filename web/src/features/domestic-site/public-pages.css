@@ -385,6 +385,9 @@
 .dp-filter-heading {
   justify-content: space-between;
 }
+.dp-catalog .dp-filter-toggle {
+  display: none;
+}
 .dp-filters fieldset {
   margin-top: 22px;
   border: 0;
@@ -715,6 +718,13 @@
   }
   .dp-catalog-body {
     display: block;
+  }
+  .dp-catalog .dp-filter-toggle {
+    display: inline-flex;
+    margin-bottom: 10px;
+  }
+  .dp-filters[data-open='false'] {
+    display: none;
   }
   .dp-filters {
     margin-bottom: 14px;

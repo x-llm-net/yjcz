@@ -34,12 +34,15 @@ export function PublicGuide(props: {
     props.model || guideModels.find((m) => m.id === selected) || guideModels[0]
   const types = model?.record.supported_endpoint_types || []
   const configured =
-    typeof status?.server_address === 'string' ? status.server_address : ''
+    typeof status?.server_address === 'string'
+      ? status.server_address.trim().replace(/\/+$/, '')
+      : ''
   const address =
     !props.preview &&
+    configured !== 'http://localhost:3000' &&
     /^https?:\/\//i.test(configured) &&
     URL.canParse(configured)
-      ? configured.replace(/\/+$/, '')
+      ? configured
       : window.location.origin
   let endpoint = '/v1/models'
   let payload: Record<string, unknown> | undefined

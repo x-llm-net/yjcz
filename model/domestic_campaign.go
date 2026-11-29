@@ -48,6 +48,32 @@ type DomesticCampaignGrant struct {
 	CreatedAt  int64  `json:"created_at" gorm:"autoCreateTime"`
 }
 
+type DomesticAccountCampaignGrant struct {
+	Title     string `json:"title"`
+	AmountFen int64  `json:"amount_fen"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func GetDomesticAccountCampaignGrant(db *gorm.DB, actorID, accountID int) (*DomesticAccountCampaignGrant, error) {
+	var row struct {
+		DomesticAccountCampaignGrant
+		GrantID *int
+	}
+	err := db.Table("domestic_accounts AS a").
+		Joins("JOIN users AS u ON u.id = a.owner_user_id AND u.deleted_at IS NULL AND u.status = ?", common.UserStatusEnabled).
+		Joins("LEFT JOIN domestic_campaign_grants AS g ON g.account_id = a.id").
+		Joins("LEFT JOIN domestic_campaigns AS c ON c.id = g.campaign_id").
+		Where("a.id = ? AND a.owner_user_id = ?", accountID, actorID).
+		Select("g.id AS grant_id, c.title, g.amount_fen, g.created_at").Take(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	if row.GrantID == nil {
+		return nil, nil
+	}
+	return &row.DomesticAccountCampaignGrant, nil
+}
+
 var (
 	ErrDomesticCampaignCode       = errors.New("Campaign code must contain four ASCII letters or digits")
 	ErrDomesticCampaignUnknown    = errors.New("Unknown campaign code")

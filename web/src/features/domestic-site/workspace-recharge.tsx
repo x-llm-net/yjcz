@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -17,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -35,6 +35,7 @@ import {
   getPaymentMethodName,
   getStatusConfig,
 } from '@/features/wallet/lib/billing'
+import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import { formatLogQuota } from '@/lib/format'
 import {
@@ -42,6 +43,7 @@ import {
   requireServerSuccess,
 } from '@/lib/server-error-message'
 
+import { money } from './console-data'
 import { Panel, PageTitle } from './console-ui'
 import { BankOrders } from './workspace-recharge-bank'
 import { OnlineRecharge } from './workspace-recharge-online'
@@ -51,7 +53,7 @@ import './console-pages.css'
 export { DomesticBankReconciliation } from './workspace-recharge-bank'
 
 export function DomesticRecharge({ userId }: { userId: number }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [page, setPage] = useState(1)
   const profile = useQuery({
     queryKey: ['domestic-account-balance', userId],
@@ -80,9 +82,29 @@ export function DomesticRecharge({ userId }: { userId: number }) {
       return pageData
     },
   })
+  const ownAccountId =
+    account.data?.membership.role === 'owner' &&
+    account.data.account.owner_user_id === userId
+      ? account.data.account.id
+      : undefined
+  const registrationCredit = useQuery({
+    queryKey: ['domestic-registration-credit', userId, ownAccountId],
+    enabled: ownAccountId !== undefined,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<{
+        success: boolean
+        data: { title: string; amount_fen: number; created_at: number } | null
+      }>(`/api/domestic/workspaces/${ownAccountId}/campaign-grant`, {
+        signal,
+        skipErrorHandler: true,
+      })
+      return requireServerSuccess(data).data ?? null
+    },
+  })
   function refresh() {
     void profile.refetch()
     void history.refetch()
+    if (ownAccountId !== undefined) void registrationCredit.refetch()
   }
   return (
     <section className='dc'>
@@ -112,10 +134,50 @@ export function DomesticRecharge({ userId }: { userId: number }) {
       )}
       {account.isSuccess &&
         account.data.account.kind === 'enterprise' &&
-        account.data.account.owner_user_id === userId &&
-        account.data.membership.role === 'owner' && (
-          <BankOrders userId={userId} accountId={account.data.account.id} />
+        ownAccountId !== undefined && (
+          <BankOrders userId={userId} accountId={ownAccountId} />
         )}
+      {ownAccountId !== undefined && registrationCredit.isError && (
+        <Panel>
+          <h2>{t('Registration credit')}</h2>
+          <p role='alert'>
+            {getServerErrorMessage(registrationCredit.error)}{' '}
+            <Button
+              variant='outline'
+              onClick={() => void registrationCredit.refetch()}
+            >
+              {t('Retry')}
+            </Button>
+          </p>
+        </Panel>
+      )}
+      {ownAccountId !== undefined && registrationCredit.data && (
+        <Panel>
+          <h2>{t('Registration credit')}</h2>
+          <Table aria-label={t('Registration credit')}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('Activity name')}</TableHead>
+                <TableHead>{t('Amount (CNY)')}</TableHead>
+                <TableHead>{t('Time')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow>
+                <TableCell>{registrationCredit.data.title}</TableCell>
+                <TableCell>{money(registrationCredit.data.amount_fen)}</TableCell>
+                <TableCell>
+                  {new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
+                    timeZone: 'Asia/Shanghai',
+                    dateStyle: 'short',
+                    timeStyle: 'medium',
+                  }).format(registrationCredit.data.created_at * 1000)}
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </Panel>
+      )}
       <Panel>
         <h2>{t('Online recharge history')}</h2>
         {history.isPending && <p role='status'>{t('Loading…')}</p>}

@@ -48,6 +48,7 @@ func SetApiRouter(router *gin.Engine) {
 		accountTeam.DELETE("/members/:userId", middleware.UserCriticalRateLimit("account-security"), controller.RemoveDomesticAccountMember)
 		accountTeam.PUT("/members/:userId", middleware.UserCriticalRateLimit("account-security"), anonymousRequestBodyLimit, controller.SetDomesticAccountMemberRole)
 		workspaceRoute.GET("/workspaces/:accountId/bank-topups/recipient", controller.GetDomesticBankRecipient)
+		workspaceRoute.GET("/workspaces/:accountId/campaign-grant", controller.GetDomesticAccountCampaignGrant)
 		workspaceRoute.GET("/workspaces/:accountId/bank-topups", controller.ListDomesticBankTopups)
 		workspaceRoute.POST("/workspaces/:accountId/bank-topups", middleware.UserCriticalRateLimit("domestic-bank-topup"), anonymousRequestBodyLimit, controller.CreateDomesticBankTopup)
 		bankAdmin := apiRouter.Group("/domestic/admin/bank-topups", middleware.DisableCache(), middleware.RootAuth())

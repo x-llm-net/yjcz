@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Plus } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -129,10 +130,22 @@ function ManagedMembers({ userId }: { userId: number }) {
   const scope = useProjectScope(userId, false)
   const workspace = scope.workspace
   const role = workspace.data?.membership?.role
+  const accountPicker = <WorkspaceAccountPicker scope={scope} managedOnly />
+  if (workspace.isSuccess && (role === 'owner' || role === 'admin')) {
+    return (
+      <EnterpriseMembers
+        key={`${workspace.data.account.id}-${role}`}
+        userId={userId}
+        account={workspace.data.account}
+        role={role}
+        accountPicker={accountPicker}
+      />
+    )
+  }
   return (
     <section className='dc'>
       <PageTitle title={t('Members')} />
-      <WorkspaceAccountPicker scope={scope} managedOnly />
+      {accountPicker}
       {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
       {workspace.isError && (
         <p role='alert'>
@@ -142,19 +155,11 @@ function ManagedMembers({ userId }: { userId: number }) {
           </Button>
         </p>
       )}
-      {workspace.isSuccess &&
-        (role === 'owner' || role === 'admin' ? (
-          <EnterpriseMembers
-            key={`${workspace.data.account.id}-${role}`}
-            userId={userId}
-            account={workspace.data.account}
-            role={role}
-          />
-        ) : (
-          <p role='alert'>
-            {t('You do not have permission to perform this action.')}
-          </p>
-        ))}
+      {workspace.isSuccess && (
+        <p role='alert'>
+          {t('You do not have permission to perform this action.')}
+        </p>
+      )}
     </section>
   )
 }
@@ -294,6 +299,7 @@ type TeamAction =
 
 function EnterpriseMembers(props: {
   userId: number
+  accountPicker: ReactNode
   account: { id: number; kind: 'personal' | 'enterprise' }
   role: 'owner' | 'admin'
 }) {
@@ -440,7 +446,7 @@ function EnterpriseMembers(props: {
     admin: t('Administrator'),
     member: t('Member'),
   }
-  return (
+  const memberList = (
     <Panel>
       <div className='dc-toolbar'>
         <Tabs
@@ -474,17 +480,6 @@ function EnterpriseMembers(props: {
               : []),
           ]}
         />
-        {canInvite && (
-          <Button
-            className='dc-primary'
-            onClick={() => {
-              action.reset()
-              setOpen(true)
-            }}
-          >
-            {t('Invite members')}
-          </Button>
-        )}
       </div>
       <div className='dc-toolbar'>
         <SearchBox
@@ -731,5 +726,25 @@ function EnterpriseMembers(props: {
         )}
       </ConfirmDialog>
     </Panel>
+  )
+  return (
+    <section className='dc'>
+      <PageTitle title={t('Members')}>
+        {canInvite && (
+          <Button
+            className='dc-primary'
+            onClick={() => {
+              action.reset()
+              setOpen(true)
+            }}
+          >
+            <Plus aria-hidden='true' />
+            {t('Invite members')}
+          </Button>
+        )}
+      </PageTitle>
+      {props.accountPicker}
+      {memberList}
+    </section>
   )
 }

@@ -167,6 +167,49 @@ func TestDomesticCampaignSignupWalletAndLedger(t *testing.T) {
 	require.Equal(t, []DomesticCampaignGrant{*secondGrant}, grants)
 }
 
+func TestDomesticAccountCampaignGrantTracksOwner(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, MigrateDomesticCampaign(db))
+	require.NoError(t, MigrateDomesticEnterprise(db))
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	accountID := workspace.Account.ID
+	before, err := GetDomesticAccountCampaignGrant(db, 1, accountID)
+	require.NoError(t, err)
+	assert.Nil(t, before)
+
+	campaign := DomesticCampaign{Title: "首发活动", Code: "GIFT", AmountFen: 200, StartsAt: 1, EndsAt: 2}
+	require.NoError(t, db.Create(&campaign).Error)
+	ledger := DomesticCampaignGrant{CampaignID: campaign.ID, AccountID: accountID, UserID: 1, Code: campaign.Code, AmountFen: 123, Quota: 500, CreatedAt: 1760000000}
+	require.NoError(t, db.Create(&ledger).Error)
+	want := &DomesticAccountCampaignGrant{Title: campaign.Title, AmountFen: ledger.AmountFen, CreatedAt: ledger.CreatedAt}
+	personal, err := GetDomesticAccountCampaignGrant(db, 1, accountID)
+	require.NoError(t, err)
+	assert.Equal(t, want, personal)
+	other, err := GetDomesticAccountCampaignGrant(db, 2, accountID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.Nil(t, other)
+
+	reviewer := User{Username: "grant-reviewer", AffCode: "grant1", Role: common.RoleRootUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&reviewer).Error)
+	application, err := ApplyDomesticEnterprise(db, 1, "示例公司", "91310000MA1G12345X")
+	require.NoError(t, err)
+	_, err = ReviewDomesticEnterprise(db, reviewer.Id, application.ID, "approve", "")
+	require.NoError(t, err)
+	enterprise, err := GetDomesticAccountCampaignGrant(db, 1, accountID)
+	require.NoError(t, err)
+	assert.Equal(t, want, enterprise)
+
+	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: accountID, UserID: 2, Role: "admin"}).Error)
+	other, err = GetDomesticAccountCampaignGrant(db, 2, accountID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.Nil(t, other)
+	require.NoError(t, db.Model(&User{}).Where("id = ?", 1).Update("status", common.UserStatusDisabled).Error)
+	disabled, err := GetDomesticAccountCampaignGrant(db, 1, accountID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.Nil(t, disabled)
+}
+
 func TestDomesticCampaignRejectsUnrepresentableWalletAmount(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, MigrateDomesticCampaign(db))

@@ -142,6 +142,23 @@ func ListDomesticCampaignGrants(c *gin.Context) {
 	common.ApiSuccess(c, page)
 }
 
+func GetDomesticAccountCampaignGrant(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	grant, err := model.GetDomesticAccountCampaignGrant(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Account not found"))
+		return
+	}
+	if err != nil {
+		writeDomesticCampaignError(c, err)
+		return
+	}
+	common.ApiSuccess(c, grant)
+}
+
 func registerWithDomesticCampaign(c *gin.Context, user *model.User, inviterID int, code string) error {
 	if strings.TrimSpace(code) == "" {
 		return user.Insert(inviterID)
