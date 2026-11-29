@@ -53,6 +53,7 @@ const PriceBreakdown = lazy(async () => ({
 
 function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
   const { t } = useTranslation()
+  const signedIn = useAuthStore((state) => Boolean(state.auth.user))
   const features = [
     {
       icon: Code2,
@@ -105,21 +106,23 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
             )}
           </p>
           <div className='dp-actions'>
-            <Button
-              className='dp-primary'
-              render={<a href='/portal/account' />}
+            <a
+              className={buttonVariants({ className: 'dp-primary' })}
+              href='/portal/playground'
             >
-              {t('Get started', { defaultValue: '立即开始' })}
-              <ArrowRight />
-            </Button>
-            <Button
-              className='dp-secondary'
-              variant='outline'
-              render={<a href='/portal/models' />}
+              {t('Try model')}
+              <ArrowRight aria-hidden='true' />
+            </a>
+            <a
+              className={buttonVariants({
+                variant: 'outline',
+                className: 'dp-secondary',
+              })}
+              href='/portal/models'
             >
               {t('Explore models', { defaultValue: '发现模型' })}
-              <ArrowRight />
-            </Button>
+              <ArrowRight aria-hidden='true' />
+            </a>
           </div>
         </div>
         <div className='dp-brand-band' aria-hidden='true'>
@@ -210,6 +213,18 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
               <ArrowRight size={15} />
             </a>
           </article>
+        </div>
+      </section>
+      <section className='dp-home-block'>
+        <div className='dp-home-next'>
+          <h2>{t('Get started')}</h2>
+          <a
+            className={buttonVariants({ className: 'dp-primary' })}
+            href={signedIn ? '/portal/account' : '/sign-up'}
+          >
+            {signedIn ? t('Console') : t('Sign up')}
+            <ArrowRight aria-hidden='true' />
+          </a>
         </div>
       </section>
     </main>

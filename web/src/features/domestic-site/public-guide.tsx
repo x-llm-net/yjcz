@@ -22,6 +22,7 @@ export function PublicGuide(props: {
   const supportedExamples = new Set([
     'openai',
     'openai-chat',
+    'openai-response',
     'image-generation',
     'openai-video',
   ])
@@ -31,7 +32,14 @@ export function PublicGuide(props: {
     )
   )
   const model =
-    props.model || guideModels.find((m) => m.id === selected) || guideModels[0]
+    props.model ||
+    guideModels.find((m) => m.id === selected) ||
+    guideModels.find((m) =>
+      m.record.supported_endpoint_types?.every(
+        (type) => type !== 'image-generation' && type !== 'openai-video'
+      )
+    ) ||
+    guideModels[0]
   const types = model?.record.supported_endpoint_types || []
   const configured =
     typeof status?.server_address === 'string'
@@ -66,6 +74,9 @@ export function PublicGuide(props: {
       model: model.id,
       messages: [{ role: 'user', content: 'Hello' }],
     }
+  } else if (model && types.includes('openai-response')) {
+    endpoint = '/v1/responses'
+    payload = { model: model.id, input: 'Hello' }
   }
   const url = new URL(`${address}${endpoint}`).href
   const post = Boolean(payload)

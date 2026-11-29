@@ -90,6 +90,7 @@
   color: #111116;
   line-height: 1.3;
   letter-spacing: -0.045em;
+  text-wrap: balance;
 }
 .dp-hero h1 span {
   color: var(--dp-purple);
@@ -181,6 +182,16 @@
 .dp-home-title {
   text-align: center;
   margin-bottom: 34px;
+}
+.dp-home-next {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  padding: 48px 16px;
+  text-align: center;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: linear-gradient(145deg, #f3edff, #fbfaff 75%);
 }
 .dp-home-block h2 {
   font-size: clamp(26px, 3vw, 38px);
@@ -684,18 +695,26 @@
 @media (max-width: 680px) {
   .dp-hero {
     min-height: 475px;
-    height: 64vh;
+    height: 62vh;
     max-height: 570px;
   }
   .dp-hero-art {
     bottom: 62px;
   }
   .dp-hero-art i {
-    width: 61%;
+    width: 47%;
     border-radius: 27px;
   }
+  .dp-hero-art i:nth-child(1),
+  .dp-hero-art i:nth-child(3) {
+    right: 75%;
+  }
+  .dp-hero-art i:nth-child(2),
+  .dp-hero-art i:nth-child(4) {
+    left: 81%;
+  }
   .dp-hero h1 {
-    font-size: 39px;
+    font-size: clamp(30px, 9.2vw, 39px);
   }
   .dp-brand-band {
     gap: 22px;
@@ -707,6 +726,7 @@
   }
   .dp-hero-copy {
     padding: 20px 14px;
+    transform: translateY(-23px);
   }
   .dp-hero-copy p {
     font-size: 14px;
