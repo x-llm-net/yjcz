@@ -1,0 +1,43 @@
+# Use a credentials file outside the checkout and a database dedicated to this site.
+# docker compose --env-file /path/to/domestic.env -f compose.domestic.yml up -d --build
+# Set DOMESTIC_VERSION to the source revision to keep separate images for rollback.
+# The health check expects the model catalog to be available to anonymous visitors.
+name: domestic-model-site
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: domestic-model-site:${DOMESTIC_VERSION:-local}
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 130s
+    command: ["--log-dir", "/app/logs"]
+    ports:
+      - "127.0.0.1:${DOMESTIC_PORT:-3300}:3000"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      GIN_MODE: release
+      SQL_DSN: "${SQL_DSN:?Set SQL_DSN to the domestic site's database}"
+      LOG_SQL_DSN: "${LOG_SQL_DSN:-}"
+      REDIS_CONN_STRING: "${REDIS_CONN_STRING:-}"
+      SESSION_SECRET: "${SESSION_SECRET:?Set a persistent SESSION_SECRET}"
+      CRYPTO_SECRET: "${CRYPTO_SECRET:?Set a persistent CRYPTO_SECRET}"
+      SESSION_COOKIE_SECURE: "true"
+      SESSION_COOKIE_TRUSTED_URL: "${SESSION_COOKIE_TRUSTED_URL:?Set the public site's HTTPS origin}"
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-none}"
+    volumes:
+      - data:/data
+      - logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-proxy -q -O - http://127.0.0.1:3000/api/domestic/catalog | grep -q '\"success\":true'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  data:
+  logs:
