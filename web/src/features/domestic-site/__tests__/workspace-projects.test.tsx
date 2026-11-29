@@ -28,11 +28,69 @@ const transport = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   getProfile: vi.fn(),
+  updateProfile: vi.fn(),
 }))
 vi.mock('@/lib/api', () => ({ api: transport }))
 vi.mock('@/features/profile/api', () => ({
   getUserProfile: transport.getProfile,
+  updateUserProfile: transport.updateProfile,
 }))
+
+test('an account owner can retry editing only their own display name', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  transport.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: { account: { id: 8, company_name: 'Company' }, projects: [] },
+    },
+  })
+  const profile = {
+    id: 23,
+    username: 'developer01',
+    display_name: 'Original',
+    quota: 1000,
+  }
+  transport.getProfile.mockImplementation(async () => ({
+    success: true,
+    data: { ...profile },
+  }))
+  transport.updateProfile
+    .mockResolvedValueOnce({ success: false, message: 'Please retry' })
+    .mockImplementationOnce(async ({ display_name }) => {
+      profile.display_name = display_name
+      return { success: true }
+    })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspacePage projects={false} userId={23} />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText('developer01')).toBeVisible()
+  expect(screen.getByText('8')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  const input = screen.getByRole('textbox', { name: 'Display Name' })
+  expect(input).toHaveValue('Original')
+  const save = screen.getByRole('button', { name: 'Save' })
+  fireEvent.change(input, { target: { value: '   ' } })
+  expect(save).toBeDisabled()
+  const valid = '😀'.repeat(20)
+  fireEvent.change(input, { target: { value: `${valid}a` } })
+  expect(save).toBeDisabled()
+  fireEvent.change(input, { target: { value: ` ${valid} ` } })
+  expect(save).toBeEnabled()
+  fireEvent.click(save)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Please retry')
+  expect(input).toBeEnabled()
+  fireEvent.click(save)
+  expect(await screen.findByText(valid)).toBeVisible()
+  expect(transport.updateProfile).toHaveBeenLastCalledWith({
+    display_name: valid,
+  })
+  expect(screen.getByText('developer01')).toBeVisible()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+})
 
 test('projects and account balance follow their authorized accounts when switching workspaces', async () => {
   const client = new QueryClient({

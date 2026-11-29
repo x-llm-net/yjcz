@@ -26,13 +26,15 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
-import { getUserProfile } from '@/features/profile/api'
+import { getUserProfile, updateUserProfile } from '@/features/profile/api'
+import type { UserProfile } from '@/features/profile/types'
 import { api } from '@/lib/api'
 import { formatLogQuota } from '@/lib/format'
 import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
 import { ProjectAccess } from './project-access'
@@ -62,6 +64,90 @@ async function readWorkspace<T>(path: string, signal: AbortSignal) {
   const result = requireServerSuccess(response.data)
   if (!result.data) throw new Error('missing_workspace')
   return result.data
+}
+
+function AccountDisplayName({ profile }: { profile: UserProfile }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [draft, setDraft] = useState<string | null>(null)
+  const displayName = draft?.trim() ?? ''
+  const length = [...displayName].length
+  const valid = length > 0 && length <= 20
+  const save = useMutation({
+    mutationFn: async (value: string) =>
+      requireServerSuccess(await updateUserProfile({ display_name: value })),
+    onSuccess: (_data, value) => {
+      const key = ['domestic-account-balance', profile.id]
+      queryClient.setQueryData<UserProfile>(key, (current) =>
+        current ? { ...current, display_name: value } : current
+      )
+      const auth = useAuthStore.getState().auth
+      if (auth.user?.id === profile.id) {
+        auth.setUser({ ...auth.user, display_name: value })
+      }
+      setDraft(null)
+      void queryClient.invalidateQueries({ queryKey: key })
+    },
+    meta: { errorToast: false },
+  })
+
+  if (draft === null) {
+    return (
+      <div className='flex flex-wrap items-center gap-2'>
+        <span className='wrap-anywhere'>{profile.display_name || '—'}</span>
+        <Button
+          size='sm'
+          variant='outline'
+          onClick={() => {
+            save.reset()
+            setDraft(profile.display_name ?? '')
+          }}
+        >
+          {t('Edit')}
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <form
+      className='grid gap-2'
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (valid && !save.isPending) save.mutate(displayName)
+      }}
+    >
+      <Input
+        aria-label={t('Display Name')}
+        aria-describedby='domestic-display-name-length'
+        aria-invalid={!valid}
+        required
+        disabled={save.isPending}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <small id='domestic-display-name-length'>{length}/20</small>
+      {save.isError && (
+        <p role='alert'>
+          {getServerErrorMessage(save.error, t('Failed to update profile'))}
+        </p>
+      )}
+      <div className='flex gap-2'>
+        <Button type='submit' size='sm' disabled={!valid || save.isPending}>
+          {save.isPending ? t('Saving…') : t('Save')}
+        </Button>
+        <Button
+          type='button'
+          size='sm'
+          variant='outline'
+          disabled={save.isPending}
+          onClick={() => setDraft(null)}
+        >
+          {t('Cancel')}
+        </Button>
+      </div>
+    </form>
+  )
 }
 
 export function DomesticWorkspacePage({
@@ -263,11 +349,37 @@ export function DomesticWorkspacePage({
           <dl className='dc-kv'>
             <dt>{t('Account ID', { defaultValue: '账户 ID' })}</dt>
             <dd>{workspace.data.account.id}</dd>
+            <dt>{t('Username')}</dt>
+            <dd>{profile.data?.username || '—'}</dd>
+            <dt>{t('Display Name')}</dt>
+            <dd>
+              {profile.data && profile.data.id === userId ? (
+                <AccountDisplayName key={userId} profile={profile.data} />
+              ) : (
+                '—'
+              )}
+            </dd>
             <dt>{t('Projects')}</dt>
             <dd>{workspace.data.projects.length}</dd>
             <dt>{t('Available balance')}</dt>
             <dd>{profile.data ? formatLogQuota(profile.data.quota) : '—'}</dd>
           </dl>
+          {profile.isPending && <p role='status'>{t('Loading…')}</p>}
+          {profile.isError && (
+            <p role='alert'>
+              {getServerErrorMessage(
+                profile.error,
+                t('Failed to load profile')
+              )}{' '}
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() => void profile.refetch()}
+              >
+                {t('Retry')}
+              </Button>
+            </p>
+          )}
           <Button
             variant='outline'
             render={<a href='/portal/account/projects' />}
