@@ -599,6 +599,7 @@
     "Amount the user pays to purchase this plan; the actual currency depends on the payment gateway.": "ユーザーがこのプランを購入する際に支払う金額。実際の通貨は決済ゲートウェイによって異なります。",
     "Amount to pay:": "支払い金額:",
     "An empty field uses the system website address. If Passkeys already work, keep the existing domain.": "空欄の場合はシステムのサイトアドレスが使われます。パスキーが正常に使えている場合は、既存のドメインを維持してください。",
+    "An error was recorded for this request. A later attempt may have succeeded.": "このリクエストでエラーが記録されました。その後の試行で成功した可能性があります。",
     "An expression draft already exists. Open the Expression tab to keep editing it.": "式の下書きが既にあります。「式」タブを開いて編集を続けてください。",
     "An unexpected error occurred": "予期せぬエラーが発生しました",
     "An unknown error occurred": "不明なエラーが発生しました",

@@ -513,42 +513,62 @@ test('request ID links follow browser history and authorized workspaces', async 
   const personal = { id: 1, kind: 'personal', role: 'owner' }
   const enterprise = { id: 28, kind: 'enterprise', role: 'member' }
   const project = { id: 9, name: 'Service', project_role: 'member' }
-  get.mockImplementation(async (path: string) => {
-    let data: unknown
-    switch (path) {
-      case '/api/domestic/workspace':
-        data = { account: personal, projects: [] }
-        break
-      case '/api/domestic/workspaces':
-        data = [personal, enterprise]
-        break
-      case '/api/domestic/workspaces/28':
-        data = {
-          account: enterprise,
-          membership: { role: 'member' },
-          projects: [project],
-        }
-        break
-      case '/api/domestic/usage':
-      case '/api/domestic/projects/9/usage':
-        data = {
-          items: [],
-          page: 1,
-          page_size: 20,
-          total: 0,
-          charged_quota: 0,
-          refunded_quota: 0,
-          net_quota: 0,
-          input_tokens: 0,
-          output_tokens: 0,
-          filters: { keys: [{ id: 2, name: 'Service' }], models: [] },
-        }
-        break
-      default:
-        throw new Error(path)
-    }
-    return { data: { success: true, data } }
+  let releaseProjectFilterOptions: (() => void) | undefined
+  const projectFilterOptions = new Promise<void>((resolve) => {
+    releaseProjectFilterOptions = resolve
   })
+  get.mockImplementation(
+    async (
+      path: string,
+      options?: {
+        params?: { request_id?: string; skip_filter_options?: boolean }
+      }
+    ) => {
+      let data: unknown
+      switch (path) {
+        case '/api/domestic/workspace':
+          data = { account: personal, projects: [] }
+          break
+        case '/api/domestic/workspaces':
+          data = [personal, enterprise]
+          break
+        case '/api/domestic/workspaces/28':
+          data = {
+            account: enterprise,
+            membership: { role: 'member' },
+            projects: [project],
+          }
+          break
+        case '/api/domestic/usage':
+        case '/api/domestic/projects/9/usage':
+          if (
+            path === '/api/domestic/projects/9/usage' &&
+            options?.params?.request_id === 'Request_%' &&
+            !options.params.skip_filter_options
+          ) {
+            await projectFilterOptions
+          }
+          data = {
+            items: [],
+            page: 1,
+            page_size: 20,
+            total: 0,
+            charged_quota: 0,
+            refunded_quota: 0,
+            net_quota: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            filters: options?.params?.skip_filter_options
+              ? { keys: [], models: [] }
+              : { keys: [{ id: 2, name: 'Historic key' }], models: [] },
+          }
+          break
+        default:
+          throw new Error(path)
+      }
+      return { data: { success: true, data } }
+    }
+  )
   const history = createMemoryHistory({
     initialEntries: ['/portal/account/bills?request_id=%20Request_%25%20'],
   })
@@ -568,15 +588,18 @@ test('request ID links follow browser history and authorized workspaces', async 
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
-  const expectLedger = (scope: string, requestId: string) =>
+  const expectLedger = (scope: string, requestId: string, compact = false) =>
     waitFor(() => {
       const calls = get.mock.calls.filter(([path]) => path.endsWith('/usage'))
       expect(calls.at(-1)).toMatchObject([
         scope,
         { params: { request_id: requestId, page: 1 } },
       ])
+      expect(calls.at(-1)?.[1].params.skip_filter_options).toBe(
+        compact ? true : undefined
+      )
     })
-  await expectLedger('/api/domestic/usage', 'Request_%')
+  await expectLedger('/api/domestic/usage', 'Request_%', true)
   const requestField = await screen.findByRole('textbox', {
     name: 'Request ID',
   })
@@ -585,12 +608,25 @@ test('request ID links follow browser history and authorized workspaces', async 
   fireEvent.change(await screen.findByLabelText('Workspaces'), {
     target: { value: '28' },
   })
-  await expectLedger('/api/domestic/projects/9/usage', 'Request_%')
+  await expectLedger('/api/domestic/projects/9/usage', 'Request_%', true)
   expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue(
     'Request_%'
   )
-
-  fireEvent.change(await screen.findByRole('combobox', { name: 'API Key' }), {
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '导出 CSV' })).toBeEnabled()
+  )
+  expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute(
+    'aria-expanded',
+    'false'
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+  await expectLedger('/api/domestic/projects/9/usage', 'Request_%')
+  expect(screen.getByRole('table')).toBeVisible()
+  expect(screen.getByRole('button', { name: '导出 CSV' })).toBeEnabled()
+  expect(screen.getByRole('combobox', { name: 'API Key' })).toBeDisabled()
+  releaseProjectFilterOptions?.()
+  await screen.findByRole('option', { name: 'Historic key · #2' })
+  fireEvent.change(screen.getByRole('combobox', { name: 'API Key' }), {
     target: { value: '2' },
   })
   fireEvent.change(screen.getByRole('textbox', { name: 'Request ID' }), {
@@ -626,6 +662,75 @@ test('request ID links follow browser history and authorized workspaces', async 
     await screen.findByRole('textbox', { name: 'Request ID' })
   ).toHaveValue('')
 })
+
+test.each(['usage', 'bills'] as const)(
+  'recorded exceptions are requested and displayed only by the exact lookup on %s',
+  async (mode) => {
+    get.mockImplementation(async (path: string) => {
+      if (path === '/api/domestic/workspace') {
+        return { data: { success: true, data: { projects: [] } } }
+      }
+      return {
+        data: {
+          success: true,
+          data: {
+            items: [],
+            page: 1,
+            page_size: 20,
+            total: 0,
+            charged_quota: 0,
+            refunded_quota: 0,
+            net_quota: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            has_recorded_error: true,
+          },
+        },
+      }
+    })
+    const path = `/portal/account/${mode}`
+    const history = createMemoryHistory({
+      initialEntries: [`${path}?request_id=req-known`],
+    })
+    const root = createRootRoute()
+    const route = createRoute({
+      getParentRoute: () => root,
+      path,
+      component: () => <DomesticWorkspaceUsage userId={4} mode={mode} />,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([route]),
+      history,
+    })
+    await router.load()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    await screen.findByRole('table')
+    const notice =
+      'An error was recorded for this request. A later attempt may have succeeded.'
+    const call = get.mock.calls.find(
+      ([url, config]) =>
+        url === '/api/domestic/usage' &&
+        config.params.request_id === 'req-known'
+    )
+    expect(call?.[1].params.request_id).toBe('req-known')
+    if (mode === 'bills') {
+      expect(call?.[1].params).not.toHaveProperty('include_recorded_error')
+      expect(screen.queryByText(notice)).toBeNull()
+      return
+    }
+    expect(call?.[1].params.include_recorded_error).toBe(true)
+    expect(screen.getByText(notice)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull())
+  }
+)
 
 test('a Task ID link opens all dates and clears linked filters together', async () => {
   const history = createMemoryHistory({
@@ -669,6 +774,7 @@ test('a Task ID link opens all dates and clears linked filters together', async 
         params: {
           task_id: 'task_Video+43',
           request_id: 'Request-42',
+          skip_filter_options: true,
           start_timestamp: undefined,
           end_timestamp: undefined,
           page: 1,

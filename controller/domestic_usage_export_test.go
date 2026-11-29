@@ -66,7 +66,7 @@ func TestDomesticUsageTaskDatabaseMatrix(t *testing.T) {
 			require.NoError(t, mainDB.Create(&model.DomesticProjectKey{ProjectID: 3, TokenID: 4}).Error)
 			now := common.GetTimestamp()
 			for _, entry := range []model.Log{
-				{CreatedAt: now + 1, UserId: 1, TokenId: 4, Type: model.LogTypeConsume, Quota: 9, RequestId: "charge", Other: `{"is_task":true,"task_id":"task_B"}`},
+				{CreatedAt: now + 1, UserId: 1, TokenId: 4, TokenName: "metered", ModelName: "billed-model", Type: model.LogTypeConsume, Quota: 9, RequestId: "charge", Other: `{"is_task":true,"task_id":"task_B"}`},
 				{CreatedAt: now + 2, UserId: 1, TokenId: 4, Type: model.LogTypeRefund, Quota: 3, RequestId: "refund", Other: `{ "is_task":true, "ta\u0073k_id" : "task_\u0042" }`},
 				{CreatedAt: now + 3, UserId: 1, TokenId: 4, Type: model.LogTypeConsume, Quota: 40, RequestId: "case", Other: `{"is_task":true,"task_id":"task_b"}`},
 				{CreatedAt: now + 4, UserId: 1, TokenId: 4, Type: model.LogTypeConsume, Quota: 40, RequestId: "malformed", Other: `{"task_id":"task_B"`},
@@ -81,6 +81,31 @@ func TestDomesticUsageTaskDatabaseMatrix(t *testing.T) {
 			require.Len(t, page.Items, 2)
 			assert.Equal(t, "refund", page.Items[0].RequestID)
 			assert.Equal(t, "charge", page.Items[1].RequestID)
+			assert.Equal(t, []model.DomesticUsageKeyChoice{{ID: 4, Name: "metered"}}, page.Filters.Keys)
+			assert.Equal(t, []string{"billed-model"}, page.Filters.Models)
+			for _, filter := range []string{"task_id=task_B", "request_id=charge"} {
+				readUsage := func(query string) model.DomesticUsagePage {
+					recorder := httptest.NewRecorder()
+					c, _ := gin.CreateTestContext(recorder)
+					c.Set("id", 1)
+					c.Request = httptest.NewRequest(http.MethodGet, "/api/domestic/usage?"+query, nil)
+					GetDomesticAccountUsage(c)
+					require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+					var response struct {
+						Success bool                    `json:"success"`
+						Data    model.DomesticUsagePage `json:"data"`
+					}
+					require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+					require.True(t, response.Success)
+					return response.Data
+				}
+				defaultPage := readUsage(filter)
+				compactPage := readUsage(filter + "&skip_filter_options=true")
+				assert.Equal(t, page.Filters, defaultPage.Filters)
+				assert.Equal(t, model.DomesticUsageFilters{Keys: []model.DomesticUsageKeyChoice{}, Models: []string{}}, compactPage.Filters)
+				compactPage.Filters = defaultPage.Filters
+				assert.Equal(t, defaultPage, compactPage)
+			}
 			var exported []model.DomesticUsageItem
 			require.NoError(t, model.StreamDomesticScopedUsage(mainDB, logDB, 1, 0, q, func(item model.DomesticUsageItem) error {
 				exported = append(exported, item)

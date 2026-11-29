@@ -599,6 +599,7 @@
     "Amount the user pays to purchase this plan; the actual currency depends on the payment gateway.": "用户购买该套餐需支付的金额，具体币种由支付渠道决定",
     "Amount to pay:": "待支付金额：",
     "An empty field uses the system website address. If Passkeys already work, keep the existing domain.": "留空时使用系统网站地址。若通行密钥已能正常使用，请保留现有域名。",
+    "An error was recorded for this request. A later attempt may have succeeded.": "此请求曾记录到异常，后续尝试可能已成功。",
     "An expression draft already exists. Open the Expression tab to keep editing it.": "已有计费表达式草稿，请打开“计费表达式”选项卡继续编辑。",
     "An unexpected error occurred": "发生意外错误",
     "An unknown error occurred": "发生未知错误",

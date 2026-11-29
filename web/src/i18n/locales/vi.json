@@ -599,6 +599,7 @@
     "Amount the user pays to purchase this plan; the actual currency depends on the payment gateway.": "Số tiền người dùng trả để mua gói này; loại tiền tệ thực tế tùy thuộc vào cổng thanh toán.",
     "Amount to pay:": "Amount due:",
     "An empty field uses the system website address. If Passkeys already work, keep the existing domain.": "Nếu để trống, địa chỉ trang web của hệ thống sẽ được sử dụng. Nếu khóa truy cập đang hoạt động, hãy giữ tên miền hiện tại.",
+    "An error was recorded for this request. A later attempt may have succeeded.": "Hệ thống đã ghi nhận lỗi cho yêu cầu này. Lần thử sau có thể đã thành công.",
     "An expression draft already exists. Open the Expression tab to keep editing it.": "Đã có bản nháp biểu thức. Mở thẻ Biểu thức để tiếp tục chỉnh sửa.",
     "An unexpected error occurred": "Đã xảy ra lỗi không mong muốn",
     "An unknown error occurred": "Đã xảy ra lỗi không xác định",

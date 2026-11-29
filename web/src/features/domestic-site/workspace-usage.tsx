@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import {
   ArrowDownLeft,
@@ -92,6 +92,7 @@ type Usage = {
   items: Item[]
   daily?: DailyUsage[]
   filters?: { keys: { id: number; name: string }[]; models: string[] }
+  has_recorded_error?: boolean
 }
 
 type UsageReport = {
@@ -163,6 +164,10 @@ export function DomesticWorkspaceUsage(props: {
   const linkedTaskId =
     (taskIds.length === 1 && normalizeTaskId(taskIds[0])) || ''
   const linkedFilters = JSON.stringify([linkedRequestId, linkedTaskId])
+  const focusedReceipt = Boolean(linkedRequestId || linkedTaskId)
+  const [filterOptionsExpanded, setFilterOptionsExpanded] = useState(false)
+  const skipFilterOptions = focusedReceipt && !filterOptionsExpanded
+  const queryClient = useQueryClient()
   const usageReport = useState<UsageReport>()
   const billingReport = useState<UsageReport>()
   const [report, setReport] = usageMode ? usageReport : billingReport
@@ -324,23 +329,27 @@ export function DomesticWorkspaceUsage(props: {
       }
     },
   })
+  const includeRecordedError =
+    usageMode && !!applied.requestId && !applied.taskId
+  const usageKey = [
+    'domestic-project-usage',
+    props.userId,
+    scope.accountId,
+    scope.projectId,
+    project?.id,
+    project?.project_role,
+    start,
+    end,
+    applied.tokenId,
+    applied.modelName,
+    applied.requestId,
+    applied.taskId,
+    includeRecordedError,
+    page,
+    pageSize,
+  ]
   const usage = useQuery({
-    queryKey: [
-      'domestic-project-usage',
-      props.userId,
-      scope.accountId,
-      scope.projectId,
-      project?.id,
-      project?.project_role,
-      start,
-      end,
-      applied.tokenId,
-      applied.modelName,
-      applied.requestId,
-      applied.taskId,
-      page,
-      pageSize,
-    ],
+    queryKey: [...usageKey, skipFilterOptions],
     enabled: scope.canRead && !invalidRange,
     queryFn: async ({ signal }) => {
       const { data } = await api.get<Result<Usage>>(path, {
@@ -349,6 +358,8 @@ export function DomesticWorkspaceUsage(props: {
         params: {
           ...filters,
           ...(showDailyTrend ? { daily: true } : {}),
+          ...(includeRecordedError ? { include_recorded_error: true } : {}),
+          ...(skipFilterOptions ? { skip_filter_options: true } : {}),
           page,
           page_size: pageSize,
         },
@@ -360,9 +371,15 @@ export function DomesticWorkspaceUsage(props: {
       return reply
     },
   })
-  const result = usage.data
-  const keyOptions = result?.filters?.keys ?? []
-  const modelOptions = result?.filters?.models ?? []
+  const compactResult =
+    focusedReceipt && !skipFilterOptions
+      ? queryClient.getQueryData<Usage>([...usageKey, true])
+      : undefined
+  const result = usage.data ?? compactResult
+  const keyOptions = usage.data?.filters?.keys ?? []
+  const modelOptions = usage.data?.filters?.models ?? []
+  const loadingFilterOptions =
+    focusedReceipt && !skipFilterOptions && !usage.data
   const dateFormat = new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
     timeZone: 'Asia/Shanghai',
     dateStyle: 'short',
@@ -383,10 +400,7 @@ export function DomesticWorkspaceUsage(props: {
         <Button
           variant='outline'
           disabled={
-            !scope.canRead ||
-            invalidRange ||
-            !usage.isSuccess ||
-            exportCsv.isPending
+            !scope.canRead || invalidRange || !result || exportCsv.isPending
           }
           aria-busy={exportCsv.isPending}
           onClick={() => exportCsv.mutate()}
@@ -538,67 +552,95 @@ export function DomesticWorkspaceUsage(props: {
                   }
                 }}
               >
-                <label className='grid min-w-0 gap-1 text-sm'>
-                  {t('API Key')}
-                  <NativeSelect
-                    value={draft.tokenId}
-                    onChange={(event) =>
-                      setSelection({
-                        scope: filterScope,
-                        linkedFilters,
-                        applied,
-                        draft: {
-                          ...draft,
-                          tokenId: Number(event.target.value),
-                        },
-                      })
-                    }
+                {focusedReceipt && (
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    aria-controls='domestic-usage-filter-options'
+                    aria-expanded={filterOptionsExpanded}
+                    disabled={usage.isPending && !result}
+                    onClick={() => setFilterOptionsExpanded((open) => !open)}
                   >
-                    <NativeSelectOption value={0}>
-                      {t('All keys')}
-                    </NativeSelectOption>
-                    {draft.tokenId > 0 &&
-                      !keyOptions.some((key) => key.id === draft.tokenId) && (
-                        <NativeSelectOption value={draft.tokenId}>
-                          #{draft.tokenId}
-                        </NativeSelectOption>
-                      )}
-                    {keyOptions.map((key) => (
-                      <NativeSelectOption key={key.id} value={key.id}>
-                        {key.name ? `${key.name} · #${key.id}` : `#${key.id}`}
+                    {t('Filters')}
+                  </Button>
+                )}
+                <div
+                  id='domestic-usage-filter-options'
+                  aria-busy={loadingFilterOptions && usage.isPending}
+                  className={
+                    skipFilterOptions
+                      ? 'hidden'
+                      : 'flex flex-wrap items-end gap-2'
+                  }
+                >
+                  <label className='grid min-w-0 gap-1 text-sm'>
+                    {t('API Key')}
+                    <NativeSelect
+                      value={draft.tokenId}
+                      disabled={loadingFilterOptions}
+                      onChange={(event) =>
+                        setSelection({
+                          scope: filterScope,
+                          linkedFilters,
+                          applied,
+                          draft: {
+                            ...draft,
+                            tokenId: Number(event.target.value),
+                          },
+                        })
+                      }
+                    >
+                      <NativeSelectOption value={0}>
+                        {t('All keys')}
                       </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </label>
-                <label className='grid min-w-0 gap-1 text-sm'>
-                  {t('Model')}
-                  <NativeSelect
-                    value={draft.modelName}
-                    onChange={(event) =>
-                      setSelection({
-                        scope: filterScope,
-                        linkedFilters,
-                        applied,
-                        draft: { ...draft, modelName: event.target.value },
-                      })
-                    }
-                  >
-                    <NativeSelectOption value=''>
-                      {t('All models')}
-                    </NativeSelectOption>
-                    {draft.modelName &&
-                      !modelOptions.includes(draft.modelName) && (
-                        <NativeSelectOption value={draft.modelName}>
-                          {draft.modelName}
+                      {draft.tokenId > 0 &&
+                        !keyOptions.some((key) => key.id === draft.tokenId) && (
+                          <NativeSelectOption value={draft.tokenId}>
+                            #{draft.tokenId}
+                          </NativeSelectOption>
+                        )}
+                      {keyOptions.map((key) => (
+                        <NativeSelectOption key={key.id} value={key.id}>
+                          {key.name ? `${key.name} · #${key.id}` : `#${key.id}`}
                         </NativeSelectOption>
-                      )}
-                    {modelOptions.map((model) => (
-                      <NativeSelectOption key={model} value={model}>
-                        {model}
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  <label className='grid min-w-0 gap-1 text-sm'>
+                    {t('Model')}
+                    <NativeSelect
+                      value={draft.modelName}
+                      disabled={loadingFilterOptions}
+                      onChange={(event) =>
+                        setSelection({
+                          scope: filterScope,
+                          linkedFilters,
+                          applied,
+                          draft: { ...draft, modelName: event.target.value },
+                        })
+                      }
+                    >
+                      <NativeSelectOption value=''>
+                        {t('All models')}
                       </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </label>
+                      {draft.modelName &&
+                        !modelOptions.includes(draft.modelName) && (
+                          <NativeSelectOption value={draft.modelName}>
+                            {draft.modelName}
+                          </NativeSelectOption>
+                        )}
+                      {modelOptions.map((model) => (
+                        <NativeSelectOption key={model} value={model}>
+                          {model}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  {loadingFilterOptions && usage.isPending && result && (
+                    <p role='status'>{t('Loading…')}</p>
+                  )}
+                </div>
                 <UsageIdFilter
                   id='usage-request-id'
                   label={t('Request ID')}
@@ -660,7 +702,7 @@ export function DomesticWorkspaceUsage(props: {
       </Panel>
       {scope.canRead && !invalidRange && (
         <>
-          {usage.isPending && <p role='status'>{t('Loading…')}</p>}
+          {usage.isPending && !result && <p role='status'>{t('Loading…')}</p>}
           {usage.isError && (
             <p role='alert'>
               {getServerErrorMessage(usage.error)}{' '}
@@ -673,8 +715,15 @@ export function DomesticWorkspaceUsage(props: {
               </Button>
             </p>
           )}
-          {usage.isSuccess && result && (
+          {result && (
             <>
+              {includeRecordedError && result.has_recorded_error && (
+                <p className='dc-callout' role='status'>
+                  {t(
+                    'An error was recorded for this request. A later attempt may have succeeded.'
+                  )}
+                </p>
+              )}
               <Metrics
                 items={[
                   {

@@ -12,16 +12,18 @@ import (
 )
 
 type DomesticUsageQuery struct {
-	AccountID      int
-	StartTimestamp int64
-	EndTimestamp   int64
-	TokenID        *int
-	ModelName      string
-	RequestID      string
-	TaskID         string
-	Page           int
-	PageSize       int
-	Daily          bool
+	AccountID            int
+	StartTimestamp       int64
+	EndTimestamp         int64
+	TokenID              *int
+	ModelName            string
+	RequestID            string
+	TaskID               string
+	Page                 int
+	PageSize             int
+	Daily                bool
+	SkipFilterOptions    bool
+	IncludeRecordedError bool
 }
 
 type DomesticUsageItem struct {
@@ -59,6 +61,8 @@ type DomesticUsagePage struct {
 	Items    []DomesticUsageItem  `json:"items"`
 	Filters  DomesticUsageFilters `json:"filters"`
 	Daily    []DomesticUsageDay   `json:"daily,omitempty"`
+
+	HasRecordedError bool `json:"has_recorded_error,omitempty"`
 }
 
 type DomesticUsageKeyChoice struct {
@@ -99,15 +103,27 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 	if scope.query == nil {
 		return page, nil
 	}
-	// Keep choices within the same authorized date range even when a selected
-	// combination has no rows. Historical names remain available for revoked keys.
-	const maxChoices = 200
-	if err := scope.query.Session(&gorm.Session{}).Select("token_id AS id, MAX(token_name) AS name").Group("token_id").Order("token_id DESC").Limit(maxChoices).Scan(&page.Filters.Keys).Error; err != nil {
-		return page, err
+	if q.IncludeRecordedError && q.RequestID != "" && q.TaskID == "" {
+		var match struct{ Found int }
+		err := q.filterRows(scope.query.Session(&gorm.Session{})).
+			Where("type = ?", LogTypeError).Select("1 AS found").Limit(1).Scan(&match).Error
+		if err != nil {
+			return page, err
+		}
+		page.HasRecordedError = match.Found == 1
 	}
-	column := domesticUsageModelColumn()
-	if err := scope.query.Session(&gorm.Session{}).Select("DISTINCT " + column + " AS model_choice").Where("model_name <> ''").Order("model_choice").Limit(maxChoices).Scan(&page.Filters.Models).Error; err != nil {
-		return page, err
+	scope.query = scope.query.Where("type IN ?", []int{LogTypeConsume, LogTypeRefund})
+	if !q.SkipFilterOptions {
+		// Keep choices within the same authorized date range even when a selected
+		// combination has no rows. Historical names remain available for revoked keys.
+		const maxChoices = 200
+		if err := scope.query.Session(&gorm.Session{}).Select("token_id AS id, MAX(token_name) AS name").Group("token_id").Order("token_id DESC").Limit(maxChoices).Scan(&page.Filters.Keys).Error; err != nil {
+			return page, err
+		}
+		column := domesticUsageModelColumn()
+		if err := scope.query.Session(&gorm.Session{}).Select("DISTINCT " + column + " AS model_choice").Where("model_name <> ''").Order("model_choice").Limit(maxChoices).Scan(&page.Filters.Models).Error; err != nil {
+			return page, err
+		}
 	}
 	scope.query = q.filterRows(scope.query)
 	offset := (q.Page - 1) * q.PageSize
@@ -252,7 +268,7 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q Dome
 	if len(keyIDs) == 0 {
 		return scope, nil
 	}
-	query := logDB.Model(&Log{}).Where("user_id = ? AND token_id IN ? AND type IN ?", payerID, keyIDs, []int{LogTypeConsume, LogTypeRefund})
+	query := logDB.Model(&Log{}).Where("user_id = ? AND token_id IN ?", payerID, keyIDs)
 	if startTime > 0 {
 		query = query.Where("created_at >= ?", startTime)
 	}
@@ -381,7 +397,7 @@ func StreamDomesticScopedUsage(mainDB, logDB *gorm.DB, userID, projectID int, q 
 	if err != nil || scope.query == nil {
 		return err
 	}
-	scope.query = q.filterRows(scope.query)
+	scope.query = q.filterRows(scope.query.Where("type IN ?", []int{LogTypeConsume, LogTypeRefund}))
 	return scope.eachRow(logDB, q.TaskID, func(row Log, metadata domesticUsageLogMetadata, index int) error {
 		return write(scope.item(row, metadata, index))
 	})
