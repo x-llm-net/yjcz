@@ -1,0 +1,109 @@
+package model
+
+import (
+	"math"
+	"path/filepath"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
+	mainDB := domesticWorkspaceFixture(t)
+	require.NoError(t, MigrateDomesticKeys(mainDB))
+	require.NoError(t, mainDB.AutoMigrate(&Token{}))
+	logDB, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "logs.db")), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := logDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, logDB.AutoMigrate(&Log{}))
+	first, err := GetDomesticWorkspace(mainDB, 1)
+	require.NoError(t, err)
+	project := first.Projects[0].ID
+	second, err := CreateDomesticProject(mainDB, 1, "Analytics", "")
+	require.NoError(t, err)
+	foreign, err := GetDomesticWorkspace(mainDB, 2)
+	require.NoError(t, err)
+	require.NoError(t, mainDB.Create(&[]DomesticProjectKey{{TokenID: 11, ProjectID: project}, {TokenID: 12, ProjectID: second.ID}, {TokenID: 13, ProjectID: foreign.Projects[0].ID}}).Error)
+	// Model token no longer exists; historical ownership and the billed key name survive.
+	entries := []Log{
+		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 100, Quota: 70, TokenName: "deleted-key", ModelName: "sample", PromptTokens: 14, CompletionTokens: 3, RequestId: "req-charge", Content: "private-prompt", Other: "hidden-route", UpstreamRequestId: "upstream-identity", ChannelId: 88},
+		{UserId: 1, TokenId: 11, Type: LogTypeRefund, CreatedAt: 110, Quota: 25, RequestId: "req-refund"},
+		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 120, Quota: 5, RequestId: "req-delta"},
+		{UserId: 1, TokenId: 12, Type: LogTypeConsume, CreatedAt: 105, Quota: 10, RequestId: "other-project"},
+		{UserId: 2, TokenId: 11, Type: LogTypeConsume, CreatedAt: 104, Quota: 1000, RequestId: "wrong-owner"},
+		{UserId: 1, TokenId: 13, Type: LogTypeConsume, CreatedAt: 107, Quota: 1000, RequestId: "wrong-project"},
+		{UserId: 2, TokenId: 13, Type: LogTypeConsume, CreatedAt: 107, Quota: 30, RequestId: "other-owner"},
+		{UserId: 1, TokenId: 11, Type: LogTypeTopup, CreatedAt: 110, Quota: 1000},
+		{UserId: 1, TokenId: 11, Type: LogTypeError, CreatedAt: 110, Quota: 1000},
+		{UserId: 1, TokenId: 99, Type: LogTypeConsume, CreatedAt: 110, Quota: 1000},
+	}
+	require.NoError(t, logDB.Omit("channel_name").Create(&entries).Error)
+	request := DomesticUsageQuery{Page: 1, PageSize: 1, StartTimestamp: 100, EndTimestamp: 120}
+	page, err := GetDomesticUsage(mainDB, logDB, 1, project, request)
+	require.NoError(t, err)
+	assert.Equal(t, 1, page.Page)
+	assert.Equal(t, 1, page.PageSize)
+	assert.EqualValues(t, 2, page.Total)
+	assert.EqualValues(t, 70, page.ChargedQuota)
+	assert.EqualValues(t, 25, page.RefundedQuota)
+	assert.EqualValues(t, 45, page.NetQuota)
+	assert.EqualValues(t, 14, page.InputTokens)
+	assert.EqualValues(t, 3, page.OutputTokens)
+	require.Len(t, page.Items, 1)
+	assert.Equal(t, "refund", page.Items[0].EventType)
+	assert.Equal(t, 25, page.Items[0].Quota)
+	request.Page = 2
+	page, err = GetDomesticUsage(mainDB, logDB, 1, project, request)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	assert.Equal(t, "charge", page.Items[0].EventType)
+	assert.Equal(t, "req-charge", page.Items[0].RequestID)
+	assert.Equal(t, project, page.Items[0].ProjectID)
+	assert.Equal(t, "deleted-key", page.Items[0].KeyName)
+	assert.Equal(t, "sample", page.Items[0].ModelName)
+	data, err := common.Marshal(page)
+	require.NoError(t, err)
+	for _, private := range []string{"private-prompt", "hidden-route", "upstream-identity", "channel_id", "upstream_request_id"} {
+		assert.NotContains(t, string(data), private)
+	}
+	request.Page = 3
+	page, err = GetDomesticUsage(mainDB, logDB, 1, project, request)
+	require.NoError(t, err)
+	assert.Equal(t, 3, page.Page)
+	assert.Equal(t, 1, page.PageSize)
+	assert.NotNil(t, page.Items)
+	assert.Empty(t, page.Items)
+	assert.EqualValues(t, 2, page.Total)
+	empty, err := GetDomesticUsage(mainDB, logDB, 1, project, DomesticUsageQuery{Page: 1, PageSize: 17, StartTimestamp: 999})
+	require.NoError(t, err)
+	assert.Equal(t, 1, empty.Page)
+	assert.Equal(t, 17, empty.PageSize)
+	assert.Zero(t, empty.Total)
+	assert.NotNil(t, empty.Items)
+	assert.Empty(t, empty.Items)
+	request = DomesticUsageQuery{Page: 1, PageSize: 20}
+	account, err := GetDomesticUsage(mainDB, logDB, 1, 0, request)
+	require.NoError(t, err)
+	assert.EqualValues(t, 4, account.Total)
+	assert.EqualValues(t, 60, account.NetQuota)
+	require.Len(t, account.Items, 4)
+	assert.Equal(t, second.ID, account.Items[2].ProjectID)
+	assert.Equal(t, "Analytics", account.Items[2].ProjectName)
+	request.StartTimestamp = 110
+	request.EndTimestamp = 111
+	refunds, err := GetDomesticUsage(mainDB, logDB, 1, 0, request)
+	require.NoError(t, err)
+	assert.EqualValues(t, -25, refunds.NetQuota)
+	_, err = GetDomesticUsage(mainDB, logDB, 2, project, request)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	for _, invalid := range []DomesticUsageQuery{{Page: 0, PageSize: 3}, {Page: 1, PageSize: 101}, {Page: math.MaxInt, PageSize: 2}, {Page: 1, PageSize: 2, StartTimestamp: 9, EndTimestamp: 9}} {
+		_, err = GetDomesticUsage(mainDB, logDB, 1, 0, invalid)
+		assert.ErrorIs(t, err, ErrDomesticUsageQuery)
+	}
+}

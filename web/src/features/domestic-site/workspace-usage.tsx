@@ -1,0 +1,448 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { useQuery } from '@tanstack/react-query'
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Calculator,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { toIntlLocale } from '@/i18n/languages'
+import { api } from '@/lib/api'
+import dayjs from '@/lib/dayjs'
+import { formatLogQuota } from '@/lib/format'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+
+import { Metrics, PageTitle, Panel } from './console-ui'
+
+import './console-pages.css'
+
+type Result<T> = { success: boolean; message?: string; data?: T }
+type Project = { id: number; name: string; is_default: boolean }
+type Item = {
+  id: number
+  project_id: number
+  project_name?: string
+  request_id: string
+  created_at: number
+  key_id: number
+  key_name: string
+  model_name: string
+  event_type: 'charge' | 'refund'
+  quota: number
+  input_tokens: number
+  output_tokens: number
+}
+type Usage = {
+  page: number
+  page_size: number
+  total: number
+  charged_quota: number
+  refunded_quota: number
+  net_quota: number
+  input_tokens: number
+  output_tokens: number
+  items: Item[]
+}
+
+export function DomesticWorkspaceUsage(props: {
+  userId: number
+  mode: 'usage' | 'bills'
+}) {
+  const { t, i18n } = useTranslation()
+  const [chosen, setChosen] = useState(0)
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const workspace = useQuery({
+    queryKey: ['domestic-workspace', props.userId],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<Result<{ projects: Project[] }>>(
+        '/api/domestic/workspace',
+        { signal, skipErrorHandler: true }
+      )
+      const reply = requireServerSuccess(data).data
+      if (!Array.isArray(reply?.projects)) {
+        throw new Error('Failed to access account workspace')
+      }
+      return reply
+    },
+  })
+  const projects = workspace.data?.projects ?? []
+  const project = projects.find((item) => item.id === chosen)
+  const projectNames = new Map(
+    projects.map((item) => [
+      item.id,
+      item.is_default ? t('Default project') : item.name,
+    ])
+  )
+  const billingMonth =
+    start.endsWith('-01') &&
+    dayjs(start).endOf('month').format('YYYY-MM-DD') === end
+      ? start.slice(0, 7)
+      : ''
+  const invalidRange = Boolean(start && end && start > end)
+  const usage = useQuery({
+    queryKey: [
+      'domestic-project-usage',
+      props.userId,
+      project?.id,
+      start,
+      end,
+      page,
+      pageSize,
+    ],
+    enabled: workspace.isSuccess && !invalidRange,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<Result<Usage>>(
+        project
+          ? `/api/domestic/projects/${project.id}/usage`
+          : '/api/domestic/usage',
+        {
+          signal,
+          skipErrorHandler: true,
+          params: {
+            page,
+            page_size: pageSize,
+            start_timestamp: start
+              ? Date.parse(`${start}T00:00:00+08:00`) / 1000
+              : undefined,
+            end_timestamp: end
+              ? Date.parse(`${end}T00:00:00+08:00`) / 1000 + 86400
+              : undefined,
+          },
+        }
+      )
+      const reply = requireServerSuccess(data).data
+      if (!reply || !Array.isArray(reply.items)) {
+        throw new Error('Invalid response')
+      }
+      return reply
+    },
+  })
+  const result = usage.data
+  const dateFormat = new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
+    timeZone: 'Asia/Shanghai',
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  })
+  const usageMode = props.mode === 'usage'
+  return (
+    <section className='dc'>
+      <PageTitle
+        title={usageMode ? t('Usage analytics') : t('Bills')}
+        description={t(
+          'Recorded usage and billing for API keys in your projects.',
+          {
+            defaultValue: '账户下项目密钥的实际用量与计费流水。',
+          }
+        )}
+      />
+      <Panel>
+        {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+        {workspace.isError && (
+          <p role='alert'>
+            {getServerErrorMessage(workspace.error)}{' '}
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => void workspace.refetch()}
+            >
+              {t('Retry')}
+            </Button>
+          </p>
+        )}
+
+        {workspace.isSuccess && (
+          <>
+            <div className='flex flex-wrap items-end gap-4'>
+              <label className='grid gap-1 text-sm'>
+                {t('Project')}
+                <NativeSelect
+                  value={project?.id ?? 0}
+                  onChange={(e) => {
+                    setPage(1)
+                    setChosen(Number(e.target.value))
+                  }}
+                >
+                  <NativeSelectOption value={0}>
+                    {t('All projects')}
+                  </NativeSelectOption>
+                  {projects.map((p) => (
+                    <NativeSelectOption key={p.id} value={p.id}>
+                      {p.is_default ? t('Default project') : p.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </label>
+              {!usageMode && (
+                <label className='grid gap-1 text-sm'>
+                  {t('Billing month')}
+                  <Input
+                    type='month'
+                    className='w-auto'
+                    value={billingMonth}
+                    onChange={(event) => {
+                      const month = event.target.value
+                      const firstDay = month ? `${month}-01` : ''
+                      setStart(firstDay)
+                      setEnd(
+                        firstDay
+                          ? dayjs(firstDay).endOf('month').format('YYYY-MM-DD')
+                          : ''
+                      )
+                      setPage(1)
+                    }}
+                  />
+                </label>
+              )}
+              <fieldset className='flex flex-wrap items-center gap-2'>
+                <legend className='mb-1 text-sm'>
+                  {t('Period (Beijing time)')}
+                </legend>
+                <Input
+                  aria-label={t('Start')}
+                  type='date'
+                  className='w-auto'
+                  value={start}
+                  max={end || undefined}
+                  onChange={(e) => {
+                    setStart(e.target.value)
+                    setPage(1)
+                  }}
+                />
+                <span aria-hidden='true'>–</span>
+                <Input
+                  aria-label={t('End')}
+                  type='date'
+                  className='w-auto'
+                  value={end}
+                  min={start || undefined}
+                  onChange={(e) => {
+                    setEnd(e.target.value)
+                    setPage(1)
+                  }}
+                />
+                <Button
+                  size='sm'
+                  variant='ghost'
+                  disabled={!start && !end}
+                  onClick={() => {
+                    setStart('')
+                    setEnd('')
+                    setPage(1)
+                  }}
+                >
+                  {t('Reset')}
+                </Button>
+              </fieldset>
+            </div>
+            {invalidRange && (
+              <p role='alert'>{t('End time must be after start time.')}</p>
+            )}
+          </>
+        )}
+      </Panel>
+      {workspace.isSuccess && !invalidRange && (
+        <>
+          {usage.isPending && <p role='status'>{t('Loading…')}</p>}
+          {usage.isError && (
+            <p role='alert'>
+              {getServerErrorMessage(usage.error)}{' '}
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => void usage.refetch()}
+              >
+                {t('Retry')}
+              </Button>
+            </p>
+          )}
+          {usage.isSuccess && result && (
+            <>
+              <Metrics
+                items={[
+                  {
+                    label: t('Charges', { defaultValue: '扣费' }),
+                    value: formatLogQuota(result.charged_quota),
+                    icon: <ArrowUpRight size={16} />,
+                  },
+                  {
+                    label: t('Refunds', { defaultValue: '退款' }),
+                    value: formatLogQuota(result.refunded_quota),
+                    icon: <ArrowDownLeft size={16} />,
+                  },
+                  {
+                    label: t('Net charges', { defaultValue: '净扣费' }),
+                    value: formatLogQuota(result.net_quota),
+                    icon: <Calculator size={16} />,
+                  },
+                ]}
+              />
+              <Panel>
+                {usageMode && (
+                  <div className='dc-toolbar'>
+                    <span>
+                      {t('Input tokens')}{' '}
+                      <strong>
+                        {result.input_tokens.toLocaleString(
+                          toIntlLocale(i18n.language)
+                        )}
+                      </strong>
+                    </span>
+                    <span>
+                      {t('Output tokens')}{' '}
+                      <strong>
+                        {result.output_tokens.toLocaleString(
+                          toIntlLocale(i18n.language)
+                        )}
+                      </strong>
+                    </span>
+                  </div>
+                )}
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t('Time')}</TableHead>
+                      <TableHead>{t('Request ID')}</TableHead>
+                      <TableHead>{t('Project')}</TableHead>
+                      <TableHead>{t('Key')}</TableHead>
+                      <TableHead>{t('Model')}</TableHead>
+                      {usageMode && (
+                        <>
+                          <TableHead>{t('Input tokens')}</TableHead>
+                          <TableHead>{t('Output tokens')}</TableHead>
+                        </>
+                      )}
+                      <TableHead>{t('Type')}</TableHead>
+                      <TableHead>{t('Amount')}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {result.items.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell>
+                          {dateFormat.format(row.created_at * 1000)}
+                        </TableCell>
+                        <TableCell>{row.request_id || '—'}</TableCell>
+                        <TableCell>
+                          {projectNames.get(row.project_id) ??
+                            row.project_name ??
+                            (row.project_id ? `#${row.project_id}` : '—')}
+                        </TableCell>
+                        <TableCell>
+                          {row.key_name || `#${row.key_id}`}
+                        </TableCell>
+                        <TableCell>{row.model_name || '—'}</TableCell>
+                        {usageMode && (
+                          <>
+                            <TableCell>{row.input_tokens}</TableCell>
+                            <TableCell>{row.output_tokens}</TableCell>
+                          </>
+                        )}
+                        <TableCell>
+                          {row.event_type === 'refund'
+                            ? t('Refund')
+                            : t('Charges', { defaultValue: '扣费' })}
+                        </TableCell>
+                        <TableCell>{formatLogQuota(row.quota)}</TableCell>
+                      </TableRow>
+                    ))}
+                    {!result.items.length && (
+                      <TableRow>
+                        <TableCell
+                          colSpan={usageMode ? 9 : 7}
+                          className='dc-empty'
+                        >
+                          {t('No usage for these filters')}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+                <nav aria-label={t('Page')} className='dc-pagination'>
+                  <label>
+                    {t('Per page')}
+                    <NativeSelect
+                      value={pageSize}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value))
+                        setPage(1)
+                      }}
+                    >
+                      {[10, 20, 50].map((size) => (
+                        <NativeSelectOption key={size} value={size}>
+                          {size}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  <span>{t('{{count}} records', { count: result.total })}</span>
+                  <div className='dc-page-actions'>
+                    <Button
+                      variant='ghost'
+                      size='icon'
+                      disabled={page <= 1}
+                      aria-label={t('Previous page')}
+                      onClick={() => setPage(Math.max(1, page - 1))}
+                    >
+                      <ChevronLeft size={16} />
+                    </Button>
+                    <b>
+                      {result.page} /{' '}
+                      {Math.max(1, Math.ceil(result.total / result.page_size))}
+                    </b>
+                    <Button
+                      variant='ghost'
+                      size='icon'
+                      disabled={page * result.page_size >= result.total}
+                      aria-label={t('Next page')}
+                      onClick={() => setPage(page + 1)}
+                    >
+                      <ChevronRight size={16} />
+                    </Button>
+                  </div>
+                </nav>
+              </Panel>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

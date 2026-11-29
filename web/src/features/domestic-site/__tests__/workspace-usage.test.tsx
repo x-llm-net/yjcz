@@ -1,0 +1,179 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+
+import { formatLogQuota } from '@/lib/format'
+
+import { DomesticWorkspaceUsage } from '../workspace-usage'
+
+const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('@/lib/api', () => ({ api: { get } }))
+
+test('the account ledger keeps its server totals across pages and filters by project for Beijing calendar dates', async () => {
+  const reads: { path: string; params: Record<string, number> }[] = []
+  get.mockImplementation(
+    async (path: string, config: { params: Record<string, number> }) => {
+      if (path === '/api/domestic/workspace') {
+        return {
+          data: {
+            success: true,
+            data: { projects: [{ id: 7, name: 'Lab', is_default: false }] },
+          },
+        }
+      }
+      const params = config.params
+      reads.push({ path, params })
+      return {
+        data: {
+          success: true,
+          data: {
+            page: params.page,
+            page_size: params.page_size,
+            total: 21,
+            charged_quota: 35000,
+            refunded_quota: 7000,
+            net_quota: 28000,
+            input_tokens: 125,
+            output_tokens: 25,
+            items: [
+              {
+                id: params.page,
+                project_id: 7,
+                request_id: `request-${params.page}`,
+                created_at: 1893456000,
+                key_id: 9,
+                key_name: 'app',
+                model_name: 'deepseek-chat',
+                event_type: params.page === 1 ? 'charge' : 'refund',
+                quota: params.page === 1 ? 2000 : 300,
+                input_tokens: 18,
+                output_tokens: 9,
+              },
+            ],
+          },
+        },
+      }
+    }
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceUsage userId={4} mode='usage' />
+    </QueryClientProvider>
+  )
+
+  expect(await screen.findByRole('cell', { name: 'request-1' })).toBeVisible()
+  expect(reads[0].path).toBe('/api/domestic/usage')
+  expect(screen.getByRole('cell', { name: 'Lab' })).toBeVisible()
+  expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+  expect(await screen.findByRole('cell', { name: 'request-2' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'Refund' })).toBeVisible()
+  expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
+
+  fireEvent.change(screen.getByLabelText('Project'), { target: { value: '7' } })
+  await waitFor(() =>
+    expect(reads.at(-1)).toMatchObject({
+      path: '/api/domestic/projects/7/usage',
+      params: { page: 1 },
+    })
+  )
+  fireEvent.change(screen.getByLabelText('Start'), {
+    target: { value: '2030-01-01' },
+  })
+  fireEvent.change(screen.getByLabelText('End'), {
+    target: { value: '2030-01-01' },
+  })
+  await waitFor(() =>
+    expect(reads.at(-1)?.params).toMatchObject({
+      start_timestamp: 1893427200,
+      end_timestamp: 1893513600,
+    })
+  )
+  const beforeInvalidRange = reads.length
+  fireEvent.change(screen.getByLabelText('Start'), {
+    target: { value: '2030-01-02' },
+  })
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(reads).toHaveLength(beforeInvalidRange)
+})
+
+test('the bills month selector covers the whole Beijing month and stays consistent with manual dates', async () => {
+  get.mockImplementation(
+    async (
+      path: string,
+      options: { params: { page: number; page_size: number } }
+    ) => ({
+      data: {
+        success: true,
+        data:
+          path === '/api/domestic/workspace'
+            ? { projects: [] }
+            : {
+                page: options.params.page,
+                page_size: options.params.page_size,
+                total: 0,
+                charged_quota: 0,
+                refunded_quota: 0,
+                net_quota: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                items: [],
+              },
+      },
+    })
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceUsage userId={5} mode='bills' />
+    </QueryClientProvider>
+  )
+  const month = await screen.findByLabelText('Billing month')
+  fireEvent.change(month, { target: { value: '2028-02' } })
+  expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
+  expect(screen.getByLabelText('End')).toHaveValue('2028-02-29')
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith(
+      '/api/domestic/usage',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          start_timestamp: Date.parse('2028-01-31T16:00:00Z') / 1000,
+          end_timestamp: Date.parse('2028-02-29T16:00:00Z') / 1000,
+          page: 1,
+        }),
+      })
+    )
+  )
+  fireEvent.change(screen.getByLabelText('End'), {
+    target: { value: '2028-02-18' },
+  })
+  expect(month).toHaveValue('')
+  fireEvent.change(month, { target: { value: '2028-12' } })
+  expect(screen.getByLabelText('End')).toHaveValue('2028-12-31')
+  fireEvent.change(month, { target: { value: '' } })
+  expect(screen.getByLabelText('Start')).toHaveValue('')
+  expect(screen.getByLabelText('End')).toHaveValue('')
+})

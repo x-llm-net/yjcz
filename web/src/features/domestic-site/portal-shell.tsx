@@ -49,6 +49,7 @@ import { DomesticPlaygroundPage } from './playground-page'
 import { DomesticPublicPages } from './public-pages'
 import { DomesticWorkspaceKeys } from './workspace-keys'
 import { DomesticWorkspacePage } from './workspace-page'
+import { DomesticWorkspaceUsage } from './workspace-usage'
 
 import './portal-shell.css'
 
@@ -210,6 +211,9 @@ function ConsoleShell({ section }: { section: Section }) {
   }
   if (user && section === 'keys') {
     content = <DomesticWorkspaceKeys userId={user.id} />
+  }
+  if (user && (section === 'usage' || section === 'bills')) {
+    content = <DomesticWorkspaceUsage userId={user.id} mode={section} />
   }
   if (!hasPreview && !user) {
     content = (

@@ -24,7 +24,9 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { getUserProfile } from '@/features/profile/api'
 import { api } from '@/lib/api'
+import { formatLogQuota } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
@@ -64,6 +66,11 @@ export function DomesticWorkspacePage({
       if (!result.data) throw new Error('missing_workspace')
       return result.data
     },
+  })
+  const profile = useQuery({
+    queryKey: ['domestic-account-balance', userId],
+    queryFn: async () => requireServerSuccess(await getUserProfile()).data,
+    enabled: !projects,
   })
   const create = useMutation({
     mutationFn: async () => {
@@ -132,6 +139,8 @@ export function DomesticWorkspacePage({
             <dd>{workspace.data.account.id}</dd>
             <dt>{t('Projects')}</dt>
             <dd>{workspace.data.projects.length}</dd>
+            <dt>{t('Available balance')}</dt>
+            <dd>{profile.data ? formatLogQuota(profile.data.quota) : '—'}</dd>
           </dl>
           <Button
             variant='outline'

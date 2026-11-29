@@ -1,0 +1,49 @@
+package controller
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+func GetDomesticProjectUsage(c *gin.Context) {
+	projectID, ok := domesticKeyParam(c, "projectId")
+	if !ok {
+		return
+	}
+	respondDomesticUsage(c, projectID)
+}
+
+func GetDomesticAccountUsage(c *gin.Context) { respondDomesticUsage(c, 0) }
+
+func respondDomesticUsage(c *gin.Context, projectID int) {
+	var input struct {
+		Start    int64 `form:"start_timestamp"`
+		End      int64 `form:"end_timestamp"`
+		Page     int   `form:"page,default=1"`
+		PageSize int   `form:"page_size,default=20"`
+	}
+	if err := c.ShouldBindQuery(&input); err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
+		return
+	}
+	ctx := c.Request.Context()
+	data, err := model.GetDomesticUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), c.GetInt("id"), projectID, model.DomesticUsageQuery{StartTimestamp: input.Start, EndTimestamp: input.End, Page: input.Page, PageSize: input.PageSize})
+	if errors.Is(err, model.ErrDomesticUsageQuery) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
+		return
+	}
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Project not found"))
+			return
+		}
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to load usage records"))
+		return
+	}
+	common.ApiSuccess(c, data)
+}
