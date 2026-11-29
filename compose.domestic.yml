@@ -28,6 +28,9 @@ services:
       SESSION_COOKIE_SECURE: "true"
       SESSION_COOKIE_TRUSTED_URL: "${SESSION_COOKIE_TRUSTED_URL:?Set the public site's HTTPS origin}"
       TRUSTED_PROXIES: "${TRUSTED_PROXIES:-none}"
+      DOMESTIC_BANK_ACCOUNT_NAME: "${DOMESTIC_BANK_ACCOUNT_NAME:-}"
+      DOMESTIC_BANK_NAME: "${DOMESTIC_BANK_NAME:-}"
+      DOMESTIC_BANK_ACCOUNT_NUMBER: "${DOMESTIC_BANK_ACCOUNT_NUMBER:-}"
     volumes:
       - data:/data
       - logs:/app/logs
