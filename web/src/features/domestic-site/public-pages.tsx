@@ -15,7 +15,7 @@ import {
 import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { getEndpointTypeLabels } from '@/features/pricing/constants'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { toIntlLocale } from '@/i18n/languages'
@@ -396,22 +396,21 @@ function ModelPage(props: {
         </div>
         <div className='dp-model-actions'>
           {publicPlaygroundModes(model).length > 0 && (
-            <Button
-              className='dp-black-button'
-              render={
-                <a
-                  href={`/portal/playground/${encodeURIComponent(model.id)}`}
-                />
-              }
+            <a
+              className={buttonVariants({ className: 'dp-black-button' })}
+              href={`/portal/playground/${encodeURIComponent(model.id)}`}
             >
               <SquareTerminal aria-hidden='true' />
               {t('Try model', { defaultValue: '立即体验' })}
-            </Button>
+            </a>
           )}
-          <Button variant='outline' render={<a href='#quickstart' />}>
+          <a
+            className={buttonVariants({ variant: 'outline' })}
+            href='#quickstart'
+          >
             <Code2 aria-hidden='true' />
             {t('Call the API', { defaultValue: '调用 API' })}
-          </Button>
+          </a>
         </div>
       </header>
       {record.description && (
