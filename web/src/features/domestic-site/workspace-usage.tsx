@@ -63,6 +63,7 @@ type Item = {
   key_id: number
   key_name: string
   model_name: string
+  discount_basis_points?: number
   event_type: 'charge' | 'refund'
   quota: number
   input_tokens: number
@@ -350,6 +351,7 @@ export function DomesticWorkspaceUsage(props: {
                         </>
                       )}
                       <TableHead>{t('Type')}</TableHead>
+                      <TableHead>{t('Percent of list price')}</TableHead>
                       <TableHead>{t('Amount')}</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -380,13 +382,24 @@ export function DomesticWorkspaceUsage(props: {
                             ? t('Refund')
                             : t('Charges', { defaultValue: '扣费' })}
                         </TableCell>
+                        <TableCell>
+                          {row.discount_basis_points
+                            ? new Intl.NumberFormat(
+                                toIntlLocale(i18n.language),
+                                {
+                                  style: 'percent',
+                                  maximumFractionDigits: 2,
+                                }
+                              ).format(row.discount_basis_points / 10000)
+                            : '—'}
+                        </TableCell>
                         <TableCell>{formatLogQuota(row.quota)}</TableCell>
                       </TableRow>
                     ))}
                     {!result.items.length && (
                       <TableRow>
                         <TableCell
-                          colSpan={usageMode ? 9 : 7}
+                          colSpan={usageMode ? 10 : 8}
                           className='dc-empty'
                         >
                           {t('No usage for these filters')}

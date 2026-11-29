@@ -59,6 +59,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/verify":                    accessTokenAnyRule,
 
 	// Domestic workspace and operations use signed-in dashboard sessions.
+	"GET /api/domestic/admin/discounts":                                      accessTokenSessionRule,
+	"GET /api/domestic/admin/discounts/accounts":                             accessTokenSessionRule,
+	"PUT /api/domestic/admin/discounts":                                      accessTokenSessionRule,
+	"GET /api/domestic/workspaces/:accountId/model-discount":                 accessTokenSessionRule,
 	"DELETE /api/domestic/enterprise/members/:userId":                        accessTokenSessionRule,
 	"DELETE /api/domestic/projects/:projectId/members/:userId":               accessTokenSessionRule,
 	"GET /api/domestic/admin/campaigns":                                      accessTokenSessionRule,

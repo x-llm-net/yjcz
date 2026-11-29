@@ -16,20 +16,21 @@ type DomesticUsageQuery struct {
 }
 
 type DomesticUsageItem struct {
-	ProjectID     int    `json:"project_id"`
-	ProjectName   string `json:"project_name"`
-	ID            int    `json:"id"`
-	RequestID     string `json:"request_id"`
-	CreatedAt     int64  `json:"created_at"`
-	KeyID         int    `json:"key_id"`
-	KeyName       string `json:"key_name"`
-	KeyKind       string `json:"key_kind"`
-	CreatorUserID int    `json:"creator_user_id"`
-	ModelName     string `json:"model_name"`
-	EventType     string `json:"event_type"`
-	Quota         int    `json:"quota"`
-	InputTokens   int    `json:"input_tokens"`
-	OutputTokens  int    `json:"output_tokens"`
+	ProjectID           int    `json:"project_id"`
+	ProjectName         string `json:"project_name"`
+	ID                  int    `json:"id"`
+	RequestID           string `json:"request_id"`
+	CreatedAt           int64  `json:"created_at"`
+	KeyID               int    `json:"key_id"`
+	KeyName             string `json:"key_name"`
+	KeyKind             string `json:"key_kind"`
+	DiscountBasisPoints int    `json:"discount_basis_points,omitempty"`
+	CreatorUserID       int    `json:"creator_user_id"`
+	ModelName           string `json:"model_name"`
+	EventType           string `json:"event_type"`
+	Quota               int    `json:"quota"`
+	InputTokens         int    `json:"input_tokens"`
+	OutputTokens        int    `json:"output_tokens"`
 }
 
 type DomesticUsageTotals struct {
@@ -135,7 +136,7 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		order = clickHouseLogOrder("")
 	}
 	var entries []Log
-	if err := query.Select("id", "request_id", "created_at", "token_id", "token_name", "model_name", "type", "quota", "prompt_tokens", "completion_tokens").Order(order).Offset(offset).Limit(q.PageSize).Find(&entries).Error; err != nil {
+	if err := query.Select("id", "request_id", "created_at", "token_id", "token_name", "model_name", "type", "quota", "prompt_tokens", "completion_tokens", "other").Order(order).Offset(offset).Limit(q.PageSize).Find(&entries).Error; err != nil {
 		return page, err
 	}
 	for i, row := range entries {
@@ -147,11 +148,17 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		if clickhouse {
 			id = offset + i + 1
 		}
+		var pricing struct {
+			DiscountBasisPoints int `json:"domestic_discount_basis_points"`
+		}
+		if row.Other != "" {
+			_ = common.UnmarshalJsonStr(row.Other, &pricing)
+		}
 		link := keyLinks[row.TokenId]
 		page.Items = append(page.Items, DomesticUsageItem{
 			ProjectID: link.ProjectID, ProjectName: names[link.ProjectID], ID: id, RequestID: row.RequestId,
 			CreatedAt: row.CreatedAt, KeyID: row.TokenId, KeyName: row.TokenName, KeyKind: link.Kind,
-			CreatorUserID: link.CreatorUserID, ModelName: row.ModelName, EventType: event, Quota: row.Quota,
+			CreatorUserID: link.CreatorUserID, DiscountBasisPoints: pricing.DiscountBasisPoints, ModelName: row.ModelName, EventType: event, Quota: row.Quota,
 			InputTokens: row.PromptTokens, OutputTokens: row.CompletionTokens,
 		})
 	}

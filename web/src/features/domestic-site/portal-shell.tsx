@@ -31,6 +31,7 @@ import {
   Menu,
   Search,
   ShieldCheck,
+  Tags,
   UsersRound,
   Wallet,
   X,
@@ -49,6 +50,7 @@ import { getDomesticPreview } from './demo-access'
 import { DomesticPlaygroundPage } from './playground-page'
 import { DomesticPublicPages } from './public-pages'
 import { DomesticCampaigns } from './workspace-campaigns'
+import { DomesticDiscounts } from './workspace-discounts'
 import { DomesticWorkspaceEnterprise } from './workspace-enterprise'
 import { DomesticEnterpriseReview } from './workspace-enterprise-review'
 import { DomesticWorkspaceKeys } from './workspace-keys'
@@ -68,6 +70,7 @@ const consoleSections = [
   'recharge',
   'activity',
   'reviews',
+  'discounts',
 ] as const
 
 type Section = (typeof consoleSections)[number]
@@ -205,12 +208,14 @@ function ConsoleShell({ section }: { section: Section }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const hasPreview = Boolean(getDomesticPreview())
   const user = useAuthStore((state) => state.auth.user)
-  let content =
-    section === 'reviews' ? (
-      <DomesticEnterpriseReview />
-    ) : (
-      <DomesticConsolePages section={section} />
-    )
+  let content
+  if (section === 'reviews') {
+    content = <DomesticEnterpriseReview />
+  } else if (section === 'discounts') {
+    content = <DomesticDiscounts />
+  } else {
+    content = <DomesticConsolePages section={section} />
+  }
   if (user && (section === 'overview' || section === 'projects')) {
     content = (
       <DomesticWorkspacePage
@@ -290,6 +295,11 @@ function ConsoleShell({ section }: { section: Section }) {
       : []),
     ...(user?.role === ROLE.SUPER_ADMIN
       ? [
+          {
+            id: 'discounts',
+            text: t('Model discounts'),
+            icon: Tags,
+          },
           {
             id: 'reviews',
             text: t('Enterprise verification reviews', {

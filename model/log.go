@@ -338,6 +338,12 @@ type RecordConsumeLogParams struct {
 }
 
 func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams) {
+	if basisPoints := common.GetContextKeyInt(c, constant.ContextKeyDomesticDiscountBasisPoints); basisPoints > 0 {
+		if params.Other == nil {
+			params.Other = NewLogOther()
+		}
+		params.Other.SetPublic("domestic_discount_basis_points", basisPoints)
+	}
 	// Request plugin report hooks read what the request settled, whether or
 	// not consume logs are kept.
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &params)

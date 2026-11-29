@@ -264,6 +264,9 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	//    不沿用上一次尝试的表达式快照。
 	info.OriginModelName = modelName
 	info.TieredBillingSnapshot = nil
+	if err := helper.FreezeDomesticDiscount(c, info); err != nil {
+		return nil, service.TaskErrorWrapperLocal(err, "model_price_error", http.StatusServiceUnavailable)
+	}
 	var priceData types.PriceData
 	var err error
 	pluginKey := c.GetString("task_plugin_key")

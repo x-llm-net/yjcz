@@ -122,6 +122,11 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		actualGroupRatio = userGroupRatio
 	}
 
+	if relayInfo.DomesticDiscountBasisPoints > 0 {
+		actualGroupRatio = relayInfo.PriceData.GroupRatioInfo.GroupRatio
+		modelRatio = relayInfo.PriceData.ModelRatio
+	}
+
 	quotaInfo := QuotaInfo{
 		InputDetails: TokenDetails{
 			TextTokens:  textInputTokens,

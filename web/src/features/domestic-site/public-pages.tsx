@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -15,7 +16,14 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { toIntlLocale } from '@/i18n/languages'
+import { api } from '@/lib/api'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { PublicCatalog, PublicModelCard } from './public-catalog'
 import { PublicGuide } from './public-guide'
@@ -27,6 +35,8 @@ import {
   usePublicModels,
   type PublicModel,
 } from './public-models'
+import { useProjectScope } from './use-project-scope'
+import { WorkspaceAccountPicker } from './workspace-account-picker'
 
 import './public-pages.css'
 
@@ -201,6 +211,77 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
   )
 }
 
+function AccountModelDiscount({
+  userId,
+  modelId,
+}: {
+  userId: number
+  modelId: string
+}) {
+  const { t, i18n } = useTranslation()
+  const scope = useProjectScope(userId, true)
+  const accountId = scope.workspace.data?.account?.id
+  const discount = useQuery({
+    queryKey: ['domestic-account-model-discount', userId, accountId, modelId],
+    enabled: scope.workspace.isSuccess && !!accountId,
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<{
+        success: boolean
+        data?: { account_id: number; model_name: string; basis_points: number }
+      }>(`/api/domestic/workspaces/${accountId}/model-discount`, {
+        params: { model_name: modelId },
+        signal,
+        skipErrorHandler: true,
+      })
+      const row = requireServerSuccess(data).data
+      if (
+        !row ||
+        row.account_id !== accountId ||
+        row.model_name !== modelId ||
+        !Number.isInteger(row.basis_points) ||
+        row.basis_points <= 0 ||
+        row.basis_points > 10000
+      ) {
+        throw new Error('Invalid response')
+      }
+      return row.basis_points
+    },
+  })
+  const failed = scope.workspace.isError ? scope.workspace : discount
+  let content = <p role='status'>{t('Loading…')}</p>
+  if (failed.isError) {
+    content = (
+      <p role='alert'>
+        {getServerErrorMessage(failed.error)}{' '}
+        <Button variant='link' size='sm' onClick={() => void failed.refetch()}>
+          {t('Retry')}
+        </Button>
+      </p>
+    )
+  } else if (discount.isSuccess) {
+    const rate = new Intl.NumberFormat(toIntlLocale(i18n.language), {
+      style: 'percent',
+      maximumFractionDigits: 2,
+    }).format(discount.data / 10000)
+    content = (
+      <p>
+        {t('Your account pays {{rate}} of the list price.', {
+          rate,
+          defaultValue: '本账户按目录价的 {{rate}} 计费。',
+        })}
+      </p>
+    )
+  }
+  return (
+    <div className='mt-4 grid gap-2 text-sm'>
+      <WorkspaceAccountPicker scope={scope} />
+      {content}
+    </div>
+  )
+}
+
 function ModelPage(props: {
   model: PublicModel
   models: PublicModel[]
@@ -211,6 +292,7 @@ function ModelPage(props: {
   const labels = usePublicLabels()
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const { model } = props
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { record } = model
   const variants = record.billing_plugin_variants || []
   const prices =
@@ -341,6 +423,13 @@ function ModelPage(props: {
               </div>
             ))}
           </div>
+        )}
+        {userId && !props.preview && (
+          <AccountModelDiscount
+            key={userId}
+            userId={userId}
+            modelId={model.id}
+          />
         )}
       </section>
       <PublicGuide

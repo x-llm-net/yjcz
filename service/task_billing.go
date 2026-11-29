@@ -154,6 +154,9 @@ func taskBillingOther(task *model.Task) *model.LogOther {
 	// 前端列表按 is_task 选择任务档位渲染分支,缺失会把差额/退款日志误判成普通 relay 动态计费
 	other.SetPublic("is_task", true)
 	if bc := task.PrivateData.BillingContext; bc != nil {
+		if bc.DomesticDiscountBasisPoints > 0 {
+			other.SetPublic("domestic_discount_basis_points", bc.DomesticDiscountBasisPoints)
+		}
 		other.SetPublic("model_price", bc.ModelPrice)
 		if bc.ModelRatio > 0 {
 			other.SetPublic("model_ratio", bc.ModelRatio)
@@ -388,35 +391,32 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		return false
 	}
 
-	modelName := taskModelName(task)
-
-	// 获取模型价格和倍率
-	modelRatio, hasRatioSetting, _ := ratio_setting.GetModelRatio(modelName)
-	// 只有配置了倍率(非固定价格)时才按 token 重新计费
-	if !hasRatioSetting || modelRatio <= 0 {
-		return false
-	}
-
-	// 获取用户和组的倍率信息
-	group := task.Group
-	if group == "" {
-		user, err := model.GetUserById(task.UserId, false)
-		if err == nil {
-			group = user.Group
+	var modelRatio, finalGroupRatio float64
+	if bc := task.PrivateData.BillingContext; bc != nil && bc.DomesticDiscountBasisPoints > 0 {
+		// The charged account and both pricing factors are frozen at submission.
+		modelRatio, finalGroupRatio = bc.ModelRatio, bc.GroupRatio
+		if modelRatio <= 0 {
+			return false
 		}
-	}
-	if group == "" {
-		return false
-	}
-
-	groupRatio := ratio_setting.GetGroupRatio(group)
-	userGroupRatio, hasUserGroupRatio := ratio_setting.GetGroupGroupRatio(group, group)
-
-	var finalGroupRatio float64
-	if hasUserGroupRatio {
-		finalGroupRatio = userGroupRatio
 	} else {
-		finalGroupRatio = groupRatio
+		ratio, ok, _ := ratio_setting.GetModelRatio(taskModelName(task))
+		if !ok || ratio <= 0 {
+			return false
+		}
+		modelRatio = ratio
+		group := task.Group
+		if group == "" {
+			if user, err := model.GetUserById(task.UserId, false); err == nil {
+				group = user.Group
+			}
+		}
+		if group == "" {
+			return false
+		}
+		finalGroupRatio = ratio_setting.GetGroupRatio(group)
+		if userRate, ok := ratio_setting.GetGroupGroupRatio(group, group); ok {
+			finalGroupRatio = userRate
+		}
 	}
 
 	// 计算 OtherRatios 乘积（视频折扣、时长等）

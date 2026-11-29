@@ -177,7 +177,8 @@ type RelayInfo struct {
 	// RequestPluginRecord, which every attempt keeps.
 	requestPluginIngressRecord int
 
-	PriceData hosttypes.PriceData
+	PriceData                   hosttypes.PriceData
+	DomesticDiscountBasisPoints int
 
 	// QuotaClamp is set (non-nil) when a quota conversion saturated at the
 	// supported single-request bound (or NaN fallback) while computing this request's charge.
