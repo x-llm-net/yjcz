@@ -110,6 +110,7 @@ func migrateTokenControllerTestDB(t *testing.T, db *gorm.DB) {
 	if err := db.AutoMigrate(&model.Token{}); err != nil {
 		t.Fatalf("failed to migrate token table: %v", err)
 	}
+	require.NoError(t, model.MigrateDomesticWorkspace(db))
 	require.NoError(t, model.MigrateDomesticKeys(db))
 }
 
@@ -738,6 +739,7 @@ func TestAPITokenAuditDatabaseMatrix(t *testing.T) {
 				model.DB = db
 				common.SetDatabaseTypes(database.typ, database.typ)
 				require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}))
+				require.NoError(t, model.MigrateDomesticWorkspace(db))
 				require.NoError(t, model.MigrateDomesticKeys(db))
 				// Initialize production column quoting as well as the existing audit table.
 				require.NoError(t, model.InitLogDB())

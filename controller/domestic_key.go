@@ -19,6 +19,10 @@ func domesticKeyError(c *gin.Context, err error) {
 		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Project or API key not found"))
 	case errors.Is(err, model.ErrDomesticKeyName):
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Key name must contain 1 to 50 bytes"))
+	case errors.Is(err, model.ErrDomesticKeyKind):
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
+	case errors.Is(err, model.ErrDomesticProjectPermission):
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("You do not have permission to perform this action."))
 	case errors.Is(err, model.ErrDomesticKeyLimit):
 		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Maximum number of tokens reached ({{max}})", map[string]any{"max": operation_setting.GetMaxUserTokens()}))
 	default:
@@ -56,12 +60,13 @@ func CreateDomesticKey(c *gin.Context) {
 	}
 	var input struct {
 		Name string `json:"name"`
+		Kind string `json:"kind"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
 		return
 	}
-	key, err := model.IssueDomesticKey(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), projectID, input.Name)
+	key, err := model.IssueDomesticKey(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), projectID, input.Name, input.Kind)
 	if err != nil {
 		domesticKeyError(c, err)
 		return

@@ -83,6 +83,8 @@ func TestDomesticEnterpriseReviewPreservesAccountAndSettledResources(t *testing.
 
 func TestDomesticEnterpriseInvitationIsBoundToTargetAndCannotResurrectRemoval(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
 	require.NoError(t, MigrateDomesticEnterprise(db))
 	reviewer := User{Username: "enterprise-root", AffCode: "entroot", Role: common.RoleRootUser, Status: common.UserStatusEnabled}
 	require.NoError(t, db.Create(&reviewer).Error)

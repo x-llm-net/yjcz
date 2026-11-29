@@ -31,6 +31,7 @@ import { formatLogQuota } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
+import { ProjectAccess } from './project-access'
 
 import './console-pages.css'
 
@@ -39,6 +40,7 @@ type Project = {
   name: string
   description: string
   is_default: boolean
+  project_role?: 'owner' | 'admin' | 'member'
 }
 type Workspace = { account: { id: number }; projects: Project[] }
 type WorkspaceChoice = {
@@ -233,6 +235,59 @@ export function DomesticWorkspacePage({
                 </strong>
               </div>
               {project.description && <p>{project.description}</p>}
+              {project.is_default && selected.kind === 'enterprise' && (
+                <p>
+                  {t('All enterprise members have access to this project.', {
+                    defaultValue: '所有企业成员均可访问此项目。',
+                  })}
+                </p>
+              )}
+              <div className='mt-3 flex flex-wrap gap-2'>
+                <Button
+                  variant='outline'
+                  size='sm'
+                  render={
+                    <a
+                      href={`/portal/account/keys?account_id=${selected.id}&project_id=${project.id}`}
+                    />
+                  }
+                >
+                  {t('API Keys')}
+                </Button>
+                <Button
+                  variant='outline'
+                  size='sm'
+                  render={
+                    <a
+                      href={`/portal/account/usage?account_id=${selected.id}&project_id=${project.id}`}
+                    />
+                  }
+                >
+                  {t('Usage analytics')}
+                </Button>
+                {selected.kind === 'enterprise' &&
+                  project.is_default &&
+                  canCreate && (
+                    <Button
+                      variant='outline'
+                      size='sm'
+                      render={<a href='/portal/account/members' />}
+                    >
+                      {t('Members')}
+                    </Button>
+                  )}
+                {selected.kind === 'enterprise' &&
+                  !project.is_default &&
+                  (selected.role === 'owner' ||
+                    project.project_role === 'admin') && (
+                    <ProjectAccess
+                      userId={userId}
+                      projectId={project.id}
+                      projectName={project.name}
+                      isOwner={selected.role === 'owner'}
+                    />
+                  )}
+              </div>
             </article>
           ))}
         </div>

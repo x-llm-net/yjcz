@@ -1,0 +1,52 @@
+import { useTranslation } from 'react-i18next'
+
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+
+import type { useProjectScope } from './use-project-scope'
+
+export function WorkspaceAccountPicker({
+  scope,
+  onChange,
+}: {
+  scope: ReturnType<typeof useProjectScope>
+  onChange?: () => void
+}) {
+  const { t } = useTranslation()
+  const choices = scope.choices.data
+  if (!choices?.length || (choices.length === 1 && !scope.workspace.isError)) {
+    return null
+  }
+  const chosen =
+    scope.accountId ?? choices.find((item) => item.role === 'owner')?.id
+  return (
+    <label className='grid gap-1 text-sm'>
+      {t('Workspaces')}
+      <NativeSelect
+        value={chosen ?? ''}
+        onChange={(event) => {
+          const next = choices.find(
+            (item) => item.id === Number(event.target.value)
+          )
+          if (!next) return
+          onChange?.()
+          scope.select(next.role === 'owner' ? undefined : next.id)
+        }}
+      >
+        {!choices.some((item) => item.id === chosen) && (
+          <NativeSelectOption value=''>
+            {t('Account not found')}
+          </NativeSelectOption>
+        )}
+        {choices.map((item) => (
+          <NativeSelectOption key={item.id} value={item.id}>
+            {item.company_name ||
+              (item.kind === 'personal'
+                ? t('Individual')
+                : t('Enterprise'))}{' '}
+            · {item.role === 'owner' ? t('Owner') : t('Member')} #{item.id}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </label>
+  )
+}

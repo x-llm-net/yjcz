@@ -4,6 +4,7 @@
   --dc-line: #e0e6ef;
   --dc-accent: #7134f5;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-content: start;
   color: var(--dc-ink);

@@ -483,6 +483,18 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 			return
 		}
 
+		_, err = model.ValidateDomesticKeyAccess(model.DB.WithContext(c.Request.Context()), token)
+		if err != nil {
+			if errors.Is(err, model.ErrTokenInvalid) {
+				common.ApiErrorStatus(c, http.StatusUnauthorized, errors.New(common.TranslateMessage(c, i18n.MsgTokenInvalid)))
+			} else {
+				common.SysError(common.LogText("Project API key validation failed: %v", err))
+				common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New(common.TranslateMessage(c, i18n.MsgDatabaseError)))
+			}
+			c.Abort()
+			return
+		}
+
 		// TokenAuthReadOnly must keep allowing other token states to query read-only
 		// data, such as token usage logs; only explicitly disabled tokens are denied.
 		if token.Status == common.TokenStatusDisabled {
@@ -592,6 +604,30 @@ func TokenAuth() func(c *gin.Context) {
 					common.TranslateMessage(c, i18n.MsgTokenInvalid))
 			}
 			return
+		}
+
+		isProjectKey, err := model.ValidateDomesticKeyAccess(model.DB.WithContext(c.Request.Context()), token)
+		if err != nil {
+			if errors.Is(err, model.ErrTokenInvalid) {
+				abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			} else {
+				common.SysError(common.LogText("Project API key validation failed: %v", err))
+				abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
+			}
+			return
+		}
+		if isProjectKey && len(parts) > 1 {
+			abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthChannelSelectForbidden))
+			return
+		}
+		if isProjectKey {
+			fullPath := c.FullPath()
+			if strings.HasPrefix(fullPath, "/mj/") || strings.HasPrefix(fullPath, "/:mode/mj/") ||
+				strings.Contains(fullPath, "/dashboard/billing/") {
+				abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgTokenInvalid))
+				return
+			}
+			common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
 		}
 
 		allowIps := token.GetIpLimits()

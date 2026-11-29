@@ -391,6 +391,8 @@ func TestTokenAuthRejectsKeysOfDeletedUser(t *testing.T) {
 				useRateLimitMiniRedis(t)
 			}
 			require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+			require.NoError(t, model.MigrateDomesticWorkspace(model.DB))
+			require.NoError(t, model.MigrateDomesticKeys(model.DB))
 			t.Setenv("LOG_SQL_DSN", "")
 			// Shares the main database and initializes its quoted column names,
 			// which the API key lookup needs.

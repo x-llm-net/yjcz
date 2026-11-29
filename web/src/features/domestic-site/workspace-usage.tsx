@@ -48,11 +48,12 @@ import {
 } from '@/lib/server-error-message'
 
 import { Metrics, PageTitle, Panel } from './console-ui'
+import { useProjectScope } from './use-project-scope'
+import { WorkspaceAccountPicker } from './workspace-account-picker'
 
 import './console-pages.css'
 
 type Result<T> = { success: boolean; message?: string; data?: T }
-type Project = { id: number; name: string; is_default: boolean }
 type Item = {
   id: number
   project_id: number
@@ -84,27 +85,12 @@ export function DomesticWorkspaceUsage(props: {
   mode: 'usage' | 'bills'
 }) {
   const { t, i18n } = useTranslation()
-  const [chosen, setChosen] = useState(0)
+  const scope = useProjectScope(props.userId, true)
+  const { project, projects, workspace } = scope
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const workspace = useQuery({
-    queryKey: ['domestic-workspace', props.userId],
-    queryFn: async ({ signal }) => {
-      const { data } = await api.get<Result<{ projects: Project[] }>>(
-        '/api/domestic/workspace',
-        { signal, skipErrorHandler: true }
-      )
-      const reply = requireServerSuccess(data).data
-      if (!Array.isArray(reply?.projects)) {
-        throw new Error('Failed to access account workspace')
-      }
-      return reply
-    },
-  })
-  const projects = workspace.data?.projects ?? []
-  const project = projects.find((item) => item.id === chosen)
   const projectNames = new Map(
     projects.map((item) => [
       item.id,
@@ -121,13 +107,16 @@ export function DomesticWorkspaceUsage(props: {
     queryKey: [
       'domestic-project-usage',
       props.userId,
+      scope.accountId,
+      scope.projectId,
       project?.id,
+      project?.project_role,
       start,
       end,
       page,
       pageSize,
     ],
-    enabled: workspace.isSuccess && !invalidRange,
+    enabled: scope.canRead && !invalidRange,
     queryFn: async ({ signal }) => {
       const { data } = await api.get<Result<Usage>>(
         project
@@ -174,6 +163,7 @@ export function DomesticWorkspaceUsage(props: {
         )}
       />
       <Panel>
+        <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
         {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
         {workspace.isError && (
           <p role='alert'>
@@ -194,15 +184,25 @@ export function DomesticWorkspaceUsage(props: {
               <label className='grid gap-1 text-sm'>
                 {t('Project')}
                 <NativeSelect
-                  value={project?.id ?? 0}
+                  value={project?.id ?? (scope.canRead ? 0 : '')}
                   onChange={(e) => {
                     setPage(1)
-                    setChosen(Number(e.target.value))
+                    scope.select(
+                      scope.accountId,
+                      Number(e.target.value) || undefined
+                    )
                   }}
                 >
-                  <NativeSelectOption value={0}>
-                    {t('All projects')}
-                  </NativeSelectOption>
+                  {!scope.canRead && (
+                    <NativeSelectOption value='' disabled>
+                      {t('No matching projects')}
+                    </NativeSelectOption>
+                  )}
+                  {scope.showAll && (
+                    <NativeSelectOption value={0}>
+                      {t('All projects')}
+                    </NativeSelectOption>
+                  )}
                   {projects.map((p) => (
                     <NativeSelectOption key={p.id} value={p.id}>
                       {p.is_default ? t('Default project') : p.name}
@@ -278,7 +278,7 @@ export function DomesticWorkspaceUsage(props: {
           </>
         )}
       </Panel>
-      {workspace.isSuccess && !invalidRange && (
+      {scope.canRead && !invalidRange && (
         <>
           {usage.isPending && <p role='status'>{t('Loading…')}</p>}
           {usage.isError && (

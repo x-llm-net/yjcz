@@ -1,0 +1,144 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+
+import { DomesticWorkspaceKeys } from '../workspace-keys'
+import { DomesticWorkspaceUsage } from '../workspace-usage'
+
+const transport = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock('@/lib/api', () => ({ api: transport }))
+
+function openScope(
+  section: 'keys' | 'bills',
+  role: 'admin' | 'member',
+  projectId: number
+) {
+  window.history.replaceState(
+    null,
+    '',
+    `/portal/account/${section}?account_id=28&project_id=${projectId}`
+  )
+  transport.get.mockImplementation(async (path: string) => {
+    let data: unknown
+    if (path === '/api/domestic/workspaces/28') {
+      data = {
+        account: { id: 28, kind: 'enterprise' },
+        membership: { role: 'member' },
+        projects: [
+          { id: 9, name: 'Service', is_default: false, project_role: role },
+        ],
+      }
+    } else if (path === '/api/domestic/workspaces') {
+      data = [
+        { id: 28, kind: 'enterprise', role: 'member', company_name: 'Example' },
+        { id: 5, kind: 'personal', role: 'owner' },
+      ]
+    } else if (path === '/api/domestic/projects/9/keys') {
+      data = []
+    } else if (path === '/api/domestic/projects/9/usage') {
+      data = {
+        items: [],
+        page: 1,
+        page_size: 20,
+        total: 0,
+        charged_quota: 0,
+        refunded_quota: 0,
+        net_quota: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+      }
+    } else {
+      throw new Error(`Unexpected path ${path}`)
+    }
+    return { data: { success: true, data } }
+  })
+  transport.post.mockResolvedValue({
+    data: { success: true, data: { key: 'sk-one-time-test' } },
+  })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {section === 'keys' ? (
+        <DomesticWorkspaceKeys userId={6} />
+      ) : (
+        <DomesticWorkspaceUsage userId={6} mode='bills' />
+      )}
+    </QueryClientProvider>
+  )
+}
+afterEach(() => {
+  window.history.replaceState(null, '', '/')
+  vi.clearAllMocks()
+})
+
+test.each(['member', 'admin'] as const)(
+  'enterprise %s keys use the selected project and the authorized kind',
+  async (role) => {
+    openScope('keys', role, 9)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Create API key' })
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText('Name'), {
+      target: { value: 'Integration' },
+    })
+    if (role === 'admin') {
+      expect(dialog.getByRole('combobox')).toHaveValue('personal')
+      fireEvent.change(dialog.getByRole('combobox'), {
+        target: { value: 'project' },
+      })
+    } else {
+      expect(
+        dialog.queryByRole('option', { name: 'Project key' })
+      ).not.toBeInTheDocument()
+      expect(dialog.getByText('Personal key')).toBeVisible()
+    }
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+    await waitFor(() =>
+      expect(transport.post).toHaveBeenCalledWith(
+        '/api/domestic/projects/9/keys',
+        {
+          name: 'Integration',
+          kind: role === 'admin' ? 'project' : 'personal',
+        },
+        expect.anything()
+      )
+    )
+  }
+)
+
+test('an inaccessible project URL never falls back to the personal wallet or a different project', async () => {
+  openScope('bills', 'member', 999)
+  const selector = await screen.findByLabelText('Project')
+  expect(
+    within(selector).queryByRole('option', { name: 'All projects' })
+  ).not.toBeInTheDocument()
+  expect(
+    within(selector).getByRole('option', { name: 'No matching projects' })
+  ).toBeInTheDocument()
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/usage'
+  )
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/projects/9/usage'
+  )
+  fireEvent.change(selector, { target: { value: '9' } })
+  await waitFor(() =>
+    expect(transport.get).toHaveBeenCalledWith(
+      '/api/domestic/projects/9/usage',
+      expect.anything()
+    )
+  )
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/usage'
+  )
+})

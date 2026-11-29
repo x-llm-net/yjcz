@@ -50,12 +50,7 @@ func GetDomesticScopedWorkspace(db *gorm.DB, userID, accountID int) (DomesticWor
 	if err := db.Where("account_id = ? AND user_id = ?", accountID, userID).First(&result.Membership).Error; err != nil {
 		return result, err
 	}
-	projects := db.Where("account_id = ?", accountID)
-	if result.Account.OwnerUserID != userID {
-		// Default project membership follows the account. Additional projects require
-		// explicit grants, which are separate from the account invitation.
-		projects = projects.Where("is_default = ?", true)
-	}
-	err = projects.Order("is_default DESC, id ASC").Find(&result.Projects).Error
+	err = domesticVisibleProjects(db, userID).Select("p.*, "+domesticProjectRoleSQL+" AS project_role").
+		Where("a.id = ?", accountID).Order("p.is_default DESC, p.id ASC").Scan(&result.Projects).Error
 	return result, err
 }

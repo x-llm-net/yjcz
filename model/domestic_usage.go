@@ -16,18 +16,20 @@ type DomesticUsageQuery struct {
 }
 
 type DomesticUsageItem struct {
-	ProjectID    int    `json:"project_id"`
-	ProjectName  string `json:"project_name"`
-	ID           int    `json:"id"`
-	RequestID    string `json:"request_id"`
-	CreatedAt    int64  `json:"created_at"`
-	KeyID        int    `json:"key_id"`
-	KeyName      string `json:"key_name"`
-	ModelName    string `json:"model_name"`
-	EventType    string `json:"event_type"`
-	Quota        int    `json:"quota"`
-	InputTokens  int    `json:"input_tokens"`
-	OutputTokens int    `json:"output_tokens"`
+	ProjectID     int    `json:"project_id"`
+	ProjectName   string `json:"project_name"`
+	ID            int    `json:"id"`
+	RequestID     string `json:"request_id"`
+	CreatedAt     int64  `json:"created_at"`
+	KeyID         int    `json:"key_id"`
+	KeyName       string `json:"key_name"`
+	KeyKind       string `json:"key_kind"`
+	CreatorUserID int    `json:"creator_user_id"`
+	ModelName     string `json:"model_name"`
+	EventType     string `json:"event_type"`
+	Quota         int    `json:"quota"`
+	InputTokens   int    `json:"input_tokens"`
+	OutputTokens  int    `json:"output_tokens"`
 }
 
 type DomesticUsageTotals struct {
@@ -62,17 +64,28 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 	// Resolve ownership and key attribution exclusively on the primary database.
 	// Mappings outlive key revocation and soft deletion. Historical log rows keep
 	// their original token name and remain in their original project.
+	payerID := userID
 	var projects []DomesticProject
-	accounts := mainDB.Model(&DomesticAccount{}).Select("id").Where("owner_user_id = ?", userID)
-	scope := mainDB.Select("id", "name").Where("account_id IN (?)", accounts)
+	linksQuery := mainDB.Model(&DomesticProjectKey{})
 	if projectID > 0 {
-		scope = scope.Where("id = ?", projectID)
-	}
-	if err := scope.Find(&projects).Error; err != nil {
-		return page, err
-	}
-	if projectID > 0 && len(projects) == 0 {
-		return page, gorm.ErrRecordNotFound
+		access, err := GetDomesticProjectAccess(mainDB, userID, projectID)
+		if err != nil {
+			return page, err
+		}
+		payerID = access.PayerUserID
+		var project DomesticProject
+		if err := mainDB.Select("id", "name").First(&project, projectID).Error; err != nil {
+			return page, err
+		}
+		projects = append(projects, project)
+		if access.Role == "member" {
+			linksQuery = linksQuery.Where("creator_user_id = ? AND kind = ?", userID, "personal")
+		}
+	} else {
+		accounts := mainDB.Model(&DomesticAccount{}).Select("id").Where("owner_user_id = ?", userID)
+		if err := mainDB.Select("id", "name").Where("account_id IN (?)", accounts).Find(&projects).Error; err != nil {
+			return page, err
+		}
 	}
 	if len(projects) == 0 {
 		return page, nil
@@ -84,19 +97,19 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		names[project.ID] = project.Name
 	}
 	var links []DomesticProjectKey
-	if err := mainDB.Select("project_id", "token_id").Where("project_id IN ?", ids).Find(&links).Error; err != nil {
+	if err := linksQuery.Select("project_id", "token_id", "creator_user_id", "kind").Where("project_id IN ?", ids).Find(&links).Error; err != nil {
 		return page, err
 	}
 	keyIDs := make([]int, 0, len(links))
-	keyProject := make(map[int]int, len(links))
+	keyLinks := make(map[int]DomesticProjectKey, len(links))
 	for _, link := range links {
 		keyIDs = append(keyIDs, link.TokenID)
-		keyProject[link.TokenID] = link.ProjectID
+		keyLinks[link.TokenID] = link
 	}
 	if len(keyIDs) == 0 {
 		return page, nil
 	}
-	query := logDB.Model(&Log{}).Where("user_id = ? AND token_id IN ? AND type IN ?", userID, keyIDs, []int{LogTypeConsume, LogTypeRefund})
+	query := logDB.Model(&Log{}).Where("user_id = ? AND token_id IN ? AND type IN ?", payerID, keyIDs, []int{LogTypeConsume, LogTypeRefund})
 	if q.StartTimestamp > 0 {
 		query = query.Where("created_at >= ?", q.StartTimestamp)
 	}
@@ -134,7 +147,13 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		if clickhouse {
 			id = offset + i + 1
 		}
-		page.Items = append(page.Items, DomesticUsageItem{ProjectID: keyProject[row.TokenId], ProjectName: names[keyProject[row.TokenId]], ID: id, RequestID: row.RequestId, CreatedAt: row.CreatedAt, KeyID: row.TokenId, KeyName: row.TokenName, ModelName: row.ModelName, EventType: event, Quota: row.Quota, InputTokens: row.PromptTokens, OutputTokens: row.CompletionTokens})
+		link := keyLinks[row.TokenId]
+		page.Items = append(page.Items, DomesticUsageItem{
+			ProjectID: link.ProjectID, ProjectName: names[link.ProjectID], ID: id, RequestID: row.RequestId,
+			CreatedAt: row.CreatedAt, KeyID: row.TokenId, KeyName: row.TokenName, KeyKind: link.Kind,
+			CreatorUserID: link.CreatorUserID, ModelName: row.ModelName, EventType: event, Quota: row.Quota,
+			InputTokens: row.PromptTokens, OutputTokens: row.CompletionTokens,
+		})
 	}
 	return page, nil
 }

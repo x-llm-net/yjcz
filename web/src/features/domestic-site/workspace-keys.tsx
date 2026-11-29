@@ -33,12 +33,16 @@ import {
 } from '@/lib/server-error-message'
 
 import { ConsoleDialog, DataTable, PageTitle, Panel } from './console-ui'
+import { useProjectScope } from './use-project-scope'
+import { WorkspaceAccountPicker } from './workspace-account-picker'
 
 import './console-pages.css'
 
 type Result<T> = { success: boolean; data?: T; message?: string }
-type Project = { id: number; name: string; is_default: boolean }
+type KeyKind = 'personal' | 'project'
 type KeyRow = {
+  kind: KeyKind
+  creator_user_id: number
   id: number
   project_id: number
   name: string
@@ -49,26 +53,10 @@ type KeyRow = {
 
 export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   const { t } = useTranslation()
-  const [chosen, setChosen] = useState<number>()
-  const workspace = useQuery({
-    queryKey: ['domestic-workspace', userId],
-    queryFn: async ({ signal }) => {
-      const { data } = await api.get<Result<{ projects: Project[] }>>(
-        '/api/domestic/workspace',
-        { signal, skipErrorHandler: true }
-      )
-      const body = requireServerSuccess(data).data
-      if (!Array.isArray(body?.projects)) {
-        throw new Error('Failed to access account workspace')
-      }
-      return body
-    },
-  })
-  const projects = workspace.data?.projects ?? []
-  const project =
-    projects.find((item) => item.id === chosen) ??
-    projects.find((item) => item.is_default) ??
-    projects[0]
+  const scope = useProjectScope(userId, false)
+  const { project, projects, workspace } = scope
+  const enterprise = workspace.data?.account?.kind === 'enterprise'
+  const canManage = scope.isOwner || project?.project_role === 'admin'
   return (
     <section className='dc'>
       <PageTitle
@@ -78,6 +66,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
         )}
       />
       <Panel>
+        <WorkspaceAccountPicker scope={scope} />
         {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
         {workspace.isError && (
           <div role='alert'>
@@ -92,15 +81,22 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
           </div>
         )}
         {workspace.isSuccess && !project && <p>{t('No matching projects')}</p>}
-        {workspace.isSuccess && project && (
+        {workspace.isSuccess && projects.length > 0 && (
           <>
             <div className='dc-toolbar'>
               <label htmlFor='domestic-key-project'>{t('Project')}</label>
               <NativeSelect
                 id='domestic-key-project'
-                value={project.id}
-                onChange={(event) => setChosen(Number(event.target.value))}
+                value={project?.id ?? ''}
+                onChange={(event) =>
+                  scope.select(scope.accountId, Number(event.target.value))
+                }
               >
+                {!project && (
+                  <NativeSelectOption value='' disabled>
+                    {t('No matching projects')}
+                  </NativeSelectOption>
+                )}
                 {projects.map((item) => (
                   <NativeSelectOption key={item.id} value={item.id}>
                     {item.is_default ? t('Default project') : item.name}
@@ -108,11 +104,15 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
                 ))}
               </NativeSelect>
             </div>
-            <ProjectKeys
-              key={`${userId}-${project.id}`}
-              projectId={project.id}
-              userId={userId}
-            />
+            {project && (
+              <ProjectKeys
+                key={`${userId}-${project.id}`}
+                projectId={project.id}
+                userId={userId}
+                canManage={canManage}
+                enterprise={enterprise}
+              />
+            )}
           </>
         )}
       </Panel>
@@ -120,10 +120,16 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   )
 }
 
-function ProjectKeys(props: { projectId: number; userId: number }) {
+function ProjectKeys(props: {
+  projectId: number
+  userId: number
+  canManage: boolean
+  enterprise: boolean
+}) {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
+  const [kind, setKind] = useState<KeyKind>('personal')
   const [secret, setSecret] = useState('')
   const [toDisable, setToDisable] = useState<KeyRow>()
   const cache = useQueryClient()
@@ -143,10 +149,10 @@ function ProjectKeys(props: { projectId: number; userId: number }) {
   })
   const create = useMutation({
     retry: false,
-    mutationFn: async (keyName: string) => {
+    mutationFn: async (input: { name: string; kind?: KeyKind }) => {
       const { data } = await api.post<Result<KeyRow & { key: string }>>(
         path,
-        { name: keyName },
+        input,
         { skipErrorHandler: true }
       )
       const row = requireServerSuccess(data).data
@@ -181,7 +187,13 @@ function ProjectKeys(props: { projectId: number; userId: number }) {
   })
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (name.trim() && !create.isPending) create.mutate(name.trim())
+    if (name.trim() && !create.isPending) {
+      create.mutate(
+        props.enterprise
+          ? { name: name.trim(), kind: props.canManage ? kind : 'personal' }
+          : { name: name.trim() }
+      )
+    }
   }
   return (
     <>
@@ -190,6 +202,7 @@ function ProjectKeys(props: { projectId: number; userId: number }) {
           onClick={() => {
             create.reset()
             setName('')
+            setKind('personal')
             setCreating(true)
           }}
         >
@@ -215,6 +228,7 @@ function ProjectKeys(props: { projectId: number; userId: number }) {
           headers={[
             t('Name'),
             t('API Key'),
+            ...(props.enterprise ? [t('Type')] : []),
             t('Status'),
             t('Created at'),
             t('Actions'),
@@ -225,9 +239,19 @@ function ProjectKeys(props: { projectId: number; userId: number }) {
             cells: [
               row.name,
               <code key='key'>{row.masked_key}</code>,
+              ...(props.enterprise
+                ? [
+                    row.kind === 'personal'
+                      ? t('Personal key')
+                      : t('Project key'),
+                  ]
+                : []),
               row.enabled ? t('Enabled') : t('Disabled'),
               new Date(row.created_at * 1000).toLocaleString(),
-              row.enabled ? (
+              row.enabled &&
+              (props.canManage ||
+                (row.kind === 'personal' &&
+                  row.creator_user_id === props.userId)) ? (
                 <Button
                   key='disable'
                   size='sm'
@@ -264,6 +288,30 @@ function ProjectKeys(props: { projectId: number; userId: number }) {
               autoComplete='off'
             />
           </label>
+          {props.enterprise && (
+            <label>
+              {t('Type')}
+              {props.canManage ? (
+                <NativeSelect
+                  value={kind}
+                  onChange={(event) =>
+                    setKind(
+                      event.target.value === 'project' ? 'project' : 'personal'
+                    )
+                  }
+                >
+                  <NativeSelectOption value='personal'>
+                    {t('Personal key')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='project'>
+                    {t('Project key')}
+                  </NativeSelectOption>
+                </NativeSelect>
+              ) : (
+                <span>{t('Personal key')}</span>
+              )}
+            </label>
+          )}
           {create.isError && (
             <p role='alert'>{getServerErrorMessage(create.error)}</p>
           )}

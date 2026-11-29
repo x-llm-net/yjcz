@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -10,17 +11,23 @@ import (
 )
 
 type DomesticProjectKey struct {
-	TokenID   int `gorm:"primaryKey;autoIncrement:false"`
-	ProjectID int `gorm:"not null;index"`
+	// Earlier portal versions only recorded token and project IDs.
+	CreatorUserID int    `gorm:"index"`
+	Kind          string `gorm:"size:12"`
+	RevokedAt     int64
+	TokenID       int `gorm:"primaryKey;autoIncrement:false"`
+	ProjectID     int `gorm:"not null;index"`
 }
 
 type DomesticKeyView struct {
-	ID        int    `json:"id"`
-	ProjectID int    `json:"project_id"`
-	Name      string `json:"name"`
-	MaskedKey string `json:"masked_key"`
-	Enabled   bool   `json:"enabled"`
-	CreatedAt int64  `json:"created_at"`
+	CreatorUserID int    `json:"creator_user_id"`
+	Kind          string `json:"kind"`
+	ID            int    `json:"id"`
+	ProjectID     int    `json:"project_id"`
+	Name          string `json:"name"`
+	MaskedKey     string `json:"masked_key"`
+	Enabled       bool   `json:"enabled"`
+	CreatedAt     int64  `json:"created_at"`
 }
 
 type DomesticKeyIssued struct {
@@ -29,63 +36,74 @@ type DomesticKeyIssued struct {
 }
 
 var (
+	ErrDomesticKeyKind  = errors.New("Unknown project key kind")
 	ErrDomesticKeyName  = errors.New("Key name must contain 1 to 50 bytes")
 	ErrDomesticKeyLimit = errors.New("Maximum number of tokens reached")
 )
 
 func MigrateDomesticKeys(db *gorm.DB) error {
-	return db.AutoMigrate(&DomesticProjectKey{})
-}
-
-func domesticKeyView(projectID int, token Token) DomesticKeyView {
-	return DomesticKeyView{ID: token.Id, ProjectID: projectID, Name: token.Name, MaskedKey: "sk-" + token.GetMaskedKey(), Enabled: token.Status == common.TokenStatusEnabled, CreatedAt: token.CreatedTime}
-}
-
-func domesticOwnedProject(db *gorm.DB, userID, projectID int) error {
-	if userID <= 0 || projectID <= 0 {
-		return gorm.ErrRecordNotFound
+	if err := db.AutoMigrate(&DomesticProjectKey{}, &DomesticProjectGrant{}); err != nil {
+		return err
 	}
-	accounts := db.Model(&DomesticAccount{}).Select("id").Where("owner_user_id = ?", userID)
-	return db.Select("id").Where("id = ? AND account_id IN (?)", projectID, accounts).First(&DomesticProject{}).Error
+	// The previous portal could only issue a project key as the account owner.
+	owner := db.Table("domestic_projects AS p").Select("a.owner_user_id").Joins("JOIN domestic_accounts AS a ON a.id = p.account_id").Where("p.id = domestic_project_keys.project_id")
+	return db.Model(&DomesticProjectKey{}).Where("kind IS NULL OR kind = ''").
+		Updates(map[string]any{"creator_user_id": owner, "kind": "personal"}).Error
+}
+
+func domesticKeyView(mapping DomesticProjectKey, token Token) DomesticKeyView {
+	return DomesticKeyView{ID: token.Id, ProjectID: mapping.ProjectID, Kind: mapping.Kind, CreatorUserID: mapping.CreatorUserID, Name: token.Name, MaskedKey: "sk-" + token.GetMaskedKey(), Enabled: token.Status == common.TokenStatusEnabled && mapping.RevokedAt == 0, CreatedAt: token.CreatedTime}
 }
 
 func ListDomesticKeys(db *gorm.DB, userID, projectID int) ([]DomesticKeyView, error) {
-	if err := domesticOwnedProject(db, userID, projectID); err != nil {
+	access, err := GetDomesticProjectAccess(db, userID, projectID)
+	if err != nil {
 		return nil, err
 	}
-	mapped := db.Model(&DomesticProjectKey{}).Select("token_id").Where("project_id = ?", projectID)
-	var tokens []Token
-	if err := db.Select("id", "name", "key", "status", "created_time").Where("user_id = ? AND id IN (?)", userID, mapped).Order("id DESC").Find(&tokens).Error; err != nil {
+	query := db.Model(&Token{}).Joins("JOIN domestic_project_keys AS k ON k.token_id = tokens.id").Where("tokens.user_id = ? AND k.project_id = ?", access.PayerUserID, projectID)
+	if access.Role == "member" {
+		query = query.Where("k.kind = ? AND k.creator_user_id = ?", "personal", userID)
+	}
+	var rows []struct {
+		Token
+		CreatorUserID int
+		Kind          string
+		RevokedAt     int64
+	}
+	if err := query.Select("tokens.*, k.creator_user_id, k.kind, k.revoked_at").Order("tokens.id DESC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	result := make([]DomesticKeyView, 0, len(tokens))
-	for _, token := range tokens {
-		result = append(result, domesticKeyView(projectID, token))
+	result := make([]DomesticKeyView, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, domesticKeyView(DomesticProjectKey{ProjectID: projectID, Kind: row.Kind, CreatorUserID: row.CreatorUserID, RevokedAt: row.RevokedAt}, row.Token))
 	}
 	return result, nil
 }
 
-func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string) (DomesticKeyIssued, error) {
+func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, kinds ...string) (DomesticKeyIssued, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 50 {
 		return DomesticKeyIssued{}, ErrDomesticKeyName
 	}
+	kind := "personal"
+	if len(kinds) == 1 && kinds[0] != "" {
+		kind = kinds[0]
+	}
+	if len(kinds) > 1 || (kind != "project" && kind != "personal") {
+		return DomesticKeyIssued{}, ErrDomesticKeyKind
+	}
 	var token Token
+	mapping := DomesticProjectKey{ProjectID: projectID, CreatorUserID: userID, Kind: kind}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		// Count every token the owner already has, including ones created outside this portal.
-		// Bootstrap's owner lock serializes project-key issuance across the owner's projects.
-		account, _, err := ensureDomesticOwner(tx, userID)
+		access, err := lockDomesticProjectAccess(tx, userID, projectID)
 		if err != nil {
 			return err
 		}
-		if projectID <= 0 {
-			return gorm.ErrRecordNotFound
-		}
-		if err := tx.Select("id").Where("id = ? AND account_id = ?", projectID, account.ID).First(&DomesticProject{}).Error; err != nil {
-			return err
+		if kind == "project" && access.Role == "member" {
+			return ErrDomesticProjectPermission
 		}
 		var count int64
-		if err := tx.Model(&Token{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+		if err := tx.Model(&Token{}).Where("user_id = ?", access.PayerUserID).Count(&count).Error; err != nil {
 			return err
 		}
 		if count >= int64(operation_setting.GetMaxUserTokens()) {
@@ -96,38 +114,45 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string) (Domestic
 			return err
 		}
 		now := common.GetTimestamp()
-		token = Token{UserId: userID, Name: name, Key: secret, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now, ExpiredTime: -1, UnlimitedQuota: true, AllowUserQuotaQuery: true}
-		// Token.Insert uses DB.Create. Use the same GORM create callbacks inside this
-		// transaction so a mapping failure cannot leave an unowned usable credential.
+		token = Token{UserId: access.PayerUserID, Name: name, Key: secret, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now, ExpiredTime: -1, UnlimitedQuota: true, AllowUserQuotaQuery: access.PayerUserID == userID && kind == "personal"}
 		if err := tx.Create(&token).Error; err != nil {
 			return err
 		}
-		return tx.Create(&DomesticProjectKey{TokenID: token.Id, ProjectID: projectID}).Error
+		mapping.TokenID = token.Id
+		return tx.Create(&mapping).Error
 	})
 	if err != nil {
 		return DomesticKeyIssued{}, err
 	}
-	return DomesticKeyIssued{DomesticKeyView: domesticKeyView(projectID, token), Key: "sk-" + token.GetFullKey()}, nil
+	return DomesticKeyIssued{DomesticKeyView: domesticKeyView(mapping, token), Key: "sk-" + token.GetFullKey()}, nil
 }
 
 func DisableDomesticKey(db *gorm.DB, userID, projectID, tokenID int) (DomesticKeyView, error) {
-	if tokenID <= 0 {
-		return DomesticKeyView{}, gorm.ErrRecordNotFound
-	}
 	var token Token
+	var mapping DomesticProjectKey
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := domesticOwnedProject(tx, userID, projectID); err != nil {
+		access, err := lockDomesticProjectAccess(tx, userID, projectID)
+		if err != nil {
 			return err
 		}
-		mapped := tx.Model(&DomesticProjectKey{}).Select("token_id").Where("project_id = ? AND token_id = ?", projectID, tokenID)
-		if err := lockForUpdate(tx).Where("id IN (?) AND user_id = ?", mapped, userID).First(&token).Error; err != nil {
+		query := tx.Where("token_id = ? AND project_id = ?", tokenID, projectID)
+		if access.Role == "member" {
+			query = query.Where("kind = ? AND creator_user_id = ?", "personal", userID)
+		}
+		if err := query.First(&mapping).Error; err != nil {
 			return err
+		}
+		if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", tokenID, access.PayerUserID).First(&token).Error; err != nil {
+			return err
+		}
+		if mapping.RevokedAt == 0 {
+			mapping.RevokedAt = common.GetTimestamp()
+			if err := tx.Model(&mapping).Update("revoked_at", mapping.RevokedAt).Error; err != nil {
+				return err
+			}
 		}
 		if err := invalidateTokenCacheForMutation(token.Key); err != nil {
 			return err
-		}
-		if token.Status == common.TokenStatusDisabled {
-			return nil
 		}
 		token.Status = common.TokenStatusDisabled
 		return tx.Model(&token).Update("status", token.Status).Error
@@ -135,7 +160,47 @@ func DisableDomesticKey(db *gorm.DB, userID, projectID, tokenID int) (DomesticKe
 	if err != nil {
 		return DomesticKeyView{}, err
 	}
-	return domesticKeyView(projectID, token), nil
+	return domesticKeyView(mapping, token), nil
+}
+
+// ValidateDomesticKeyAccess checks the current authoritative state for project
+// credentials even when upstream authentication resolved the key from Redis.
+func ValidateDomesticKeyAccess(db *gorm.DB, token *Token) (bool, error) {
+	if token == nil || token.Id <= 0 {
+		return false, ErrTokenInvalid
+	}
+	var state struct {
+		TokenID int
+		Allowed bool
+	}
+	// Keep the mappings table as the left side. An incomplete relationship is a
+	// disabled domestic key, while an absent mapping denotes a legacy gateway key.
+	err := db.Table("domestic_project_keys AS k").
+		Joins("LEFT JOIN tokens AS t ON t.id = k.token_id AND t.deleted_at IS NULL").
+		Joins("LEFT JOIN domestic_projects AS p ON p.id = k.project_id").
+		Joins("LEFT JOIN domestic_accounts AS a ON a.id = p.account_id AND a.owner_user_id = t.user_id").
+		Joins("LEFT JOIN users AS payer ON payer.id = a.owner_user_id AND payer.deleted_at IS NULL AND payer.status = ?", common.UserStatusEnabled).
+		Joins("LEFT JOIN users AS actor ON actor.id = k.creator_user_id AND actor.deleted_at IS NULL AND actor.status = ?", common.UserStatusEnabled).
+		Joins("LEFT JOIN domestic_account_members AS m ON m.account_id = a.id AND m.user_id = actor.id").
+		Joins("LEFT JOIN domestic_project_grants AS g ON g.project_id = p.id AND g.user_id = m.user_id").
+		Where("k.token_id = ?", token.Id).
+		Select(`k.token_id, CASE WHEN COALESCE(k.revoked_at, 0) = 0
+			AND t.status = ? AND payer.id = ?
+			AND (k.kind = ? OR (k.kind = ? AND m.user_id IS NOT NULL AND (
+				m.user_id = a.owner_user_id OR (a.kind = ? AND m.role = ? AND
+				(p.is_default = ? OR g.role IN ?))
+			))) THEN 1 ELSE 0 END AS allowed`,
+			common.TokenStatusEnabled, token.UserId, "project", "personal", "enterprise", "member", true, []string{"admin", "member"}).Scan(&state).Error
+	if err != nil {
+		return false, fmt.Errorf("%w: %v", ErrDatabase, err)
+	}
+	if state.TokenID == 0 {
+		return false, nil
+	}
+	if !state.Allowed {
+		return true, ErrTokenInvalid
+	}
+	return true, nil
 }
 
 // DomesticProjectKeyIDs returns the protected subset of an owner's tokens requested for legacy reveal.

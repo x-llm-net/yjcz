@@ -329,6 +329,13 @@ func RemoveDomesticMember(db *gorm.DB, ownerID, targetID int) error {
 		if account.Kind != "enterprise" || targetID == ownerID {
 			return ErrEnterprisePermission
 		}
+		if err := revokeDomesticPersonalKeys(tx, account.ID, 0, targetID); err != nil {
+			return err
+		}
+		projects := tx.Model(&DomesticProject{}).Select("id").Where("account_id = ?", account.ID)
+		if err := tx.Where("project_id IN (?) AND user_id = ?", projects, targetID).Delete(&DomesticProjectGrant{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("account_id = ? AND user_id = ? AND role = ?", account.ID, targetID, "member").Delete(&DomesticAccountMember{}).Error
 	})
 }

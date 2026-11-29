@@ -24,6 +24,7 @@ type DomesticAccountMember struct {
 }
 
 type DomesticProject struct {
+	ProjectRole string `json:"project_role" gorm:"->;-:migration"`
 	ID          int    `json:"id" gorm:"primaryKey"`
 	AccountID   int    `json:"account_id" gorm:"not null;uniqueIndex:uidx_domestic_project_name,priority:1"`
 	Name        string `json:"name" gorm:"size:64;not null;uniqueIndex:uidx_domestic_project_name,priority:2"`
@@ -86,13 +87,13 @@ func GetDomesticWorkspace(db *gorm.DB, userID int) (DomesticWorkspace, error) {
 		}
 		workspace.Account = account
 		workspace.Membership = member
-		return tx.Where("account_id = ?", account.ID).Order("is_default DESC, id ASC").Find(&workspace.Projects).Error
+		return tx.Select("domestic_projects.*, 'owner' AS project_role").Where("account_id = ?", account.ID).Order("is_default DESC, id ASC").Find(&workspace.Projects).Error
 	})
 	return workspace, err
 }
 
 func CreateDomesticProject(db *gorm.DB, userID int, name, description string) (DomesticProject, error) {
-	project := DomesticProject{Name: strings.TrimSpace(name), Description: strings.TrimSpace(description)}
+	project := DomesticProject{ProjectRole: "owner", Name: strings.TrimSpace(name), Description: strings.TrimSpace(description)}
 	if project.Name == "" || utf8.RuneCountInString(project.Name) > 64 {
 		return DomesticProject{}, ErrDomesticProjectName
 	}

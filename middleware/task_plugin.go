@@ -460,7 +460,7 @@ func renderTaskPluginRouteQuery(c *gin.Context, pinned pluginruntime.PinnedRoute
 		}
 		for index, candidate := range candidates {
 			if slices.ContainsFunc(tasks, func(task *model.Task) bool {
-				return task.TaskID == taskIDs[index] && task.ResultRetrievable() && slices.Contains(taskPluginLegacyPlatforms(candidate.Plugin.Meta), task.Platform)
+				return model.DomesticTokenCanAccessTask(c, task) && task.TaskID == taskIDs[index] && task.ResultRetrievable() && slices.Contains(taskPluginLegacyPlatforms(candidate.Plugin.Meta), task.Platform)
 			}) {
 				ownerIndex = index
 				break
@@ -504,7 +504,9 @@ func taskPluginOwnsTasks(c *gin.Context, meta pluginruntime.Meta, taskIDs []stri
 		return false, err
 	}
 	for _, taskID := range taskIDs {
-		if !slices.ContainsFunc(tasks, func(task *model.Task) bool { return task.TaskID == taskID && task.ResultRetrievable() }) {
+		if !slices.ContainsFunc(tasks, func(task *model.Task) bool {
+			return model.DomesticTokenCanAccessTask(c, task) && task.TaskID == taskID && task.ResultRetrievable()
+		}) {
 			return false, nil
 		}
 	}
@@ -1376,7 +1378,7 @@ func applyOriginTaskIntent(c *gin.Context, intent map[string]any, meta pluginrun
 	tasks := make([]*model.Task, 0, len(ids))
 	channelID := 0
 	for _, id := range ids {
-		task, exist, err := model.GetByTaskId(userID, id)
+		task, exist, err := model.GetTaskForRelayToken(c, userID, id)
 		if err != nil {
 			return &originTaskIntentError{Code: "origin_task_not_found", Message: "origin task not found or not owned by you", StatusCode: http.StatusInternalServerError}
 		}
@@ -1469,7 +1471,9 @@ func renderTaskPluginQuery(
 	)
 	tasksByID := make(map[string]*model.Task, len(tasks))
 	for _, task := range tasks {
-		tasksByID[task.TaskID] = task
+		if model.DomesticTokenCanAccessTask(c, task) {
+			tasksByID[task.TaskID] = task
+		}
 	}
 	views := make([]dto.TaskView, 0, len(taskIDs))
 	for _, taskID := range taskIDs {
