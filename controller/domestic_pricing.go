@@ -25,6 +25,7 @@ type domesticCatalogModel struct {
 	ModelName              string                  `json:"model_name"`
 	Family                 string                  `json:"family"`
 	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
+	InputModalities        []string                `json:"input_modalities,omitempty"`
 	PricingAvailable       bool                    `json:"pricing_available"`
 	QuotaType              *int                    `json:"quota_type,omitempty"`
 	ModelRatio             *float64                `json:"model_ratio,omitempty"`
@@ -64,11 +65,19 @@ func domesticPublicModel(price model.Pricing) (domesticCatalogModel, bool) {
 	if item.Family == "" {
 		return item, false
 	}
+	hasTextInput := false
 	for _, ep := range price.SupportedEndpointTypes {
 		switch ep {
-		case constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse, constant.EndpointTypeOpenAIResponseCompact, constant.EndpointTypeImageGeneration, constant.EndpointTypeEmbeddings, constant.EndpointTypeJinaRerank, constant.EndpointTypeOpenAIVideo, constant.EndpointTypeAnthropic, constant.EndpointTypeGemini:
-			item.SupportedEndpointTypes = append(item.SupportedEndpointTypes, ep)
+		case constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse, constant.EndpointTypeOpenAIResponseCompact, constant.EndpointTypeAnthropic, constant.EndpointTypeGemini:
+			hasTextInput = true
+		case constant.EndpointTypeImageGeneration, constant.EndpointTypeEmbeddings, constant.EndpointTypeJinaRerank, constant.EndpointTypeOpenAIVideo:
+		default:
+			continue
 		}
+		item.SupportedEndpointTypes = append(item.SupportedEndpointTypes, ep)
+	}
+	if hasTextInput {
+		item.InputModalities = []string{"text"}
 	}
 	image := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeImageGeneration)
 	video := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)

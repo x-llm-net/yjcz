@@ -43,6 +43,7 @@ type KeyKind = 'personal' | 'project'
 type KeyRow = {
   kind: KeyKind
   creator_user_id: number
+  creator_username?: string
   id: number
   project_id: number
   name: string
@@ -108,6 +109,9 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
               <ProjectKeys
                 key={`${userId}-${project.id}`}
                 projectId={project.id}
+                projectName={
+                  project.is_default ? t('Default project') : project.name
+                }
                 userId={userId}
                 canManage={canManage}
                 enterprise={enterprise}
@@ -122,6 +126,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
 
 function ProjectKeys(props: {
   projectId: number
+  projectName: string
   userId: number
   canManage: boolean
   enterprise: boolean
@@ -237,7 +242,19 @@ function ProjectKeys(props: {
           rows={keys.data.map((row) => ({
             id: String(row.id),
             cells: [
-              row.name,
+              props.enterprise ? (
+                <div key='name'>
+                  {row.name}
+                  <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
+                    {t('Owner')} ·{' '}
+                    {row.kind === 'project'
+                      ? props.projectName
+                      : row.creator_username || '—'}
+                  </small>
+                </div>
+              ) : (
+                row.name
+              ),
               <code key='key'>{row.masked_key}</code>,
               ...(props.enterprise
                 ? [

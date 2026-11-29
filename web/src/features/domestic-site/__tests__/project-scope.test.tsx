@@ -40,7 +40,27 @@ function openScope(
         { id: 5, kind: 'personal', role: 'owner' },
       ]
     } else if (path === '/api/domestic/projects/9/keys') {
-      data = []
+      data = [
+        {
+          id: 1,
+          kind: 'personal',
+          creator_username: 'Alex',
+          creator_user_id: 6,
+          name: 'Integration',
+          masked_key: 'sk-****1111',
+          created_at: 1,
+          enabled: true,
+        },
+        {
+          id: 2,
+          kind: 'project',
+          creator_user_id: 8,
+          name: 'Integration',
+          masked_key: 'sk-****2222',
+          created_at: 1,
+          enabled: true,
+        },
+      ]
     } else if (path === '/api/domestic/projects/9/usage') {
       data = {
         items: [],
@@ -115,6 +135,14 @@ test.each(['member', 'admin'] as const)(
     )
   }
 )
+
+test('identically named enterprise keys show their member or project owner', async () => {
+  openScope('keys', 'admin', 9)
+  const personal = await screen.findByRole('row', { name: /1111/ })
+  const project = screen.getByRole('row', { name: /2222/ })
+  expect(within(personal).getByText(/Alex/)).toBeVisible()
+  expect(within(project).getByText(/Service/)).toBeVisible()
+})
 
 test('an inaccessible project URL never falls back to the personal wallet or a different project', async () => {
   openScope('bills', 'member', 999)

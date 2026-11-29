@@ -20,14 +20,15 @@ type DomesticProjectKey struct {
 }
 
 type DomesticKeyView struct {
-	CreatorUserID int    `json:"creator_user_id"`
-	Kind          string `json:"kind"`
-	ID            int    `json:"id"`
-	ProjectID     int    `json:"project_id"`
-	Name          string `json:"name"`
-	MaskedKey     string `json:"masked_key"`
-	Enabled       bool   `json:"enabled"`
-	CreatedAt     int64  `json:"created_at"`
+	CreatorUserID   int    `json:"creator_user_id"`
+	CreatorUsername string `json:"creator_username,omitempty"`
+	Kind            string `json:"kind"`
+	ID              int    `json:"id"`
+	ProjectID       int    `json:"project_id"`
+	Name            string `json:"name"`
+	MaskedKey       string `json:"masked_key"`
+	Enabled         bool   `json:"enabled"`
+	CreatedAt       int64  `json:"created_at"`
 }
 
 type DomesticKeyIssued struct {
@@ -66,16 +67,24 @@ func ListDomesticKeys(db *gorm.DB, userID, projectID int) ([]DomesticKeyView, er
 	}
 	var rows []struct {
 		Token
-		CreatorUserID int
-		Kind          string
-		RevokedAt     int64
+		CreatorUserID   int
+		CreatorUsername string
+		Kind            string
+		RevokedAt       int64
 	}
-	if err := query.Select("tokens.*, k.creator_user_id, k.kind, k.revoked_at").Order("tokens.id DESC").Find(&rows).Error; err != nil {
+	err = query.
+		Joins("LEFT JOIN domestic_account_members AS m ON m.account_id = ? AND m.user_id = k.creator_user_id AND k.kind = ?", access.AccountID, "personal").
+		Joins("LEFT JOIN users AS creator ON creator.id = m.user_id AND creator.deleted_at IS NULL").
+		Select("tokens.*, k.creator_user_id, k.kind, k.revoked_at, COALESCE(creator.username, '') AS creator_username").
+		Order("tokens.id DESC").Find(&rows).Error
+	if err != nil {
 		return nil, err
 	}
 	result := make([]DomesticKeyView, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, domesticKeyView(DomesticProjectKey{ProjectID: projectID, Kind: row.Kind, CreatorUserID: row.CreatorUserID, RevokedAt: row.RevokedAt}, row.Token))
+		view := domesticKeyView(DomesticProjectKey{ProjectID: projectID, Kind: row.Kind, CreatorUserID: row.CreatorUserID, RevokedAt: row.RevokedAt}, row.Token)
+		view.CreatorUsername = row.CreatorUsername
+		result = append(result, view)
 	}
 	return result, nil
 }

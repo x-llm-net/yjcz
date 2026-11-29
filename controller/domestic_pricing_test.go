@@ -22,19 +22,39 @@ func TestDomesticCatalogResponseExcludesPrivateRouting(t *testing.T) {
 	require.True(t, ok)
 	body, err := common.Marshal(item)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"model_name":"Qwen/Qwen3-Max","family":"qwen","supported_endpoint_types":["openai"],"pricing_available":true,"quota_type":1,"model_price":0}`, string(body))
+	assert.JSONEq(t, `{"model_name":"Qwen/Qwen3-Max","family":"qwen","supported_endpoint_types":["openai"],"input_modalities":["text"],"pricing_available":true,"quota_type":1,"model_price":0}`, string(body))
 
 	price.BillingPluginVariants = []model.PricingPluginVariant{{PluginKey: "private plugin", PluginName: "private channel", BillingExpr: `tier("private price",fixed(10))`}}
 	item, ok = domesticPublicModel(price)
 	require.True(t, ok)
 	body, err = common.Marshal(item)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"model_name":"Qwen/Qwen3-Max","family":"qwen","supported_endpoint_types":["openai"],"pricing_available":false}`, string(body))
+	assert.JSONEq(t, `{"model_name":"Qwen/Qwen3-Max","family":"qwen","supported_endpoint_types":["openai"],"input_modalities":["text"],"pricing_available":false}`, string(body))
 	for _, name := range []string{"openai/gpt-4o", "private-vendor/qwen3-max", "qwen/internal/qwen3-max"} {
 		price.ModelName = name
 		_, ok = domesticPublicModel(price)
 		assert.False(t, ok, name)
 	}
+}
+
+func TestDomesticCatalogInputModalitiesFollowPublicTextProtocols(t *testing.T) {
+	for _, endpoints := range [][]constant.EndpointType{
+		{constant.EndpointTypeOpenAIResponse},
+		{constant.EndpointTypeOpenAIResponseCompact},
+		{constant.EndpointTypeAnthropic},
+		{constant.EndpointTypeGemini, constant.EndpointTypeOpenAI, constant.EndpointTypeImageGeneration},
+	} {
+		item, listed := domesticPublicModel(model.Pricing{ModelName: "qwen3-max", SupportedEndpointTypes: endpoints})
+		require.True(t, listed)
+		assert.Equal(t, []string{"text"}, item.InputModalities, endpoints)
+	}
+	price := model.Pricing{ModelName: "qwen-image", Tags: "text,image", SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeImageGeneration, "private-chat"}}
+	item, listed := domesticPublicModel(price)
+	require.True(t, listed)
+	body, err := common.Marshal(item)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "input_modalities")
+	assert.NotContains(t, string(body), "private-chat")
 }
 
 func TestDomesticCatalogTierAmountsSurviveRedaction(t *testing.T) {

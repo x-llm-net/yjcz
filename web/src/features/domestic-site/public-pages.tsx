@@ -15,6 +15,7 @@ import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { getEndpointTypeLabels } from '@/features/pricing/constants'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
@@ -297,6 +298,45 @@ function ModelPage(props: {
   const { model } = props
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { record } = model
+  const endpointLabels: Record<string, string> = {
+    ...getEndpointTypeLabels(t),
+    'openai-response-compact': 'Responses Compact',
+  }
+  const endpoints = record.supported_endpoint_types
+    ?.map((type) => endpointLabels[type])
+    .filter(Boolean)
+  const facts = [
+    [
+      t('Context window', { defaultValue: '上下文长度' }),
+      record.context_length && record.context_length > 0
+        ? publicContext(record.context_length)
+        : '',
+    ],
+    [
+      t('Max output', { defaultValue: '最大输出' }),
+      record.max_output_tokens && record.max_output_tokens > 0
+        ? publicContext(record.max_output_tokens)
+        : '',
+    ],
+    [
+      t('Input modalities', { defaultValue: '输入模态' }),
+      record.input_modalities
+        ?.map((m) => labels.modalities[m])
+        .filter(Boolean)
+        .join(' / '),
+    ],
+    [t('Supported endpoints'), endpoints?.join(' / ')],
+  ].filter(([, value]) => value)
+  const copyModelId = (
+    <Button
+      variant='ghost'
+      size='icon-xs'
+      aria-label={t('Copy model ID', { defaultValue: '复制模型 ID' })}
+      onClick={() => void copyToClipboard(model.id)}
+    >
+      {copiedText === model.id ? <Check /> : <Copy />}
+    </Button>
+  )
   const variants = record.billing_plugin_variants || []
   const prices =
     record.quota_type === 1
@@ -333,18 +373,17 @@ function ModelPage(props: {
           <div className='dp-detail-name'>
             {getLobeIcon(model.family.icon, 34)}
             <h1>{model.name}</h1>
+            {model.name === model.id && copyModelId}
           </div>
           <div className='dp-identifier'>
-            {labels.authors[model.family.key]} <span>·</span>
-            <code>{model.id}</code>
-            <Button
-              variant='ghost'
-              size='icon-xs'
-              aria-label={t('Copy model ID', { defaultValue: '复制模型 ID' })}
-              onClick={() => void copyToClipboard(model.id)}
-            >
-              {copiedText === model.id ? <Check /> : <Copy />}
-            </Button>
+            {labels.authors[model.family.key]}
+            {model.name !== model.id && (
+              <>
+                <span>·</span>
+                <code>{model.id}</code>
+                {copyModelId}
+              </>
+            )}
           </div>
         </div>
         {publicPlaygroundModes(model).length > 0 && (
@@ -367,29 +406,16 @@ function ModelPage(props: {
       {record.description && (
         <p className='dp-model-description'>{record.description}</p>
       )}
-      <div className='dp-facts'>
-        {[
-          [
-            t('Context window', { defaultValue: '上下文长度' }),
-            publicContext(record.context_length),
-          ],
-          [
-            t('Max output', { defaultValue: '最大输出' }),
-            publicContext(record.max_output_tokens),
-          ],
-          [
-            t('Input modalities', { defaultValue: '输入模态' }),
-            record.input_modalities
-              ?.map((m) => labels.modalities[m])
-              .join(' / ') || '—',
-          ],
-        ].map(([k, v]) => (
-          <div key={k}>
-            <small>{k}</small>
-            <b>{v}</b>
-          </div>
-        ))}
-      </div>
+      {facts.length > 0 && (
+        <div className='dp-facts'>
+          {facts.map(([k, v]) => (
+            <div key={k}>
+              <small>{k}</small>
+              <b>{v}</b>
+            </div>
+          ))}
+        </div>
+      )}
       <nav className='dp-section-nav'>
         <a href='#pricing'>{t('Pricing', { defaultValue: '价格' })}</a>
         <a href='#quickstart'>
