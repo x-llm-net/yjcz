@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relay/channel/openrouter"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -21,18 +22,38 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// publicChatResponseModel returns the model shown to mapped domestic project keys.
+func publicChatResponseModel(c *gin.Context, info *relaycommon.RelayInfo) string {
+	if info.RelayMode != relayconstant.RelayModeChatCompletions || info.RelayFormat != types.RelayFormatOpenAI ||
+		info.ChannelMeta == nil || !info.IsModelMapped || !common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		return ""
+	}
+	return info.OriginModelName
+}
+
 func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, forceFormat bool, thinkToContent bool) error {
 	if data == "" {
 		return nil
 	}
 
+	publicModel := publicChatResponseModel(c, info)
 	if !forceFormat && !thinkToContent {
+		if publicModel != "" && ojson.Get(data, "model").Exists() {
+			var err error
+			data, err = ojson.Set(data, "model", publicModel)
+			if err != nil {
+				return err
+			}
+		}
 		return helper.StringData(c, data)
 	}
 
 	var lastStreamResponse dto.ChatCompletionsStreamResponse
 	if err := common.UnmarshalJsonStr(data, &lastStreamResponse); err != nil {
 		return err
+	}
+	if publicModel != "" {
+		lastStreamResponse.Model = publicModel
 	}
 
 	if !thinkToContent {
@@ -342,8 +363,12 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			if err != nil {
 				return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 			}
-		} else {
-			break
+		}
+		if publicModel := publicChatResponseModel(c, info); publicModel != "" {
+			responseBody, err = ojson.SetBytes(responseBody, "model", publicModel)
+			if err != nil {
+				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+			}
 		}
 	case types.RelayFormatClaude:
 		convertResult, err := service.ConvertResponse(c, info, types.RelayFormatClaude, &simpleResponse)
