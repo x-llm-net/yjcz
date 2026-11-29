@@ -199,6 +199,15 @@ func GetTokenKey(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	projectIDs, err := model.DomesticProjectKeyIDs(model.DB.WithContext(c.Request.Context()), userId, []int{id})
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if len(projectIDs) != 0 {
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("API key not found"))
+		return
+	}
 	params := tokenAuditParams(c)
 	params["id"], params["name"] = token.Id, token.Name
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
@@ -563,8 +572,20 @@ func GetTokenKeysBatch(c *gin.Context) {
 		return
 	}
 	keysMap := make(map[int]string)
+	projectIDs, err := model.DomesticProjectKeyIDs(model.DB.WithContext(c.Request.Context()), userId, tokenBatch.Ids)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	protected := make(map[int]bool, len(projectIDs))
+	for _, id := range projectIDs {
+		protected[id] = true
+	}
 	returnedIDs := make([]int, 0, len(tokens))
 	for _, t := range tokens {
+		if protected[t.Id] {
+			continue
+		}
 		keysMap[t.Id] = t.GetFullKey()
 		returnedIDs = append(returnedIDs, t.Id)
 	}

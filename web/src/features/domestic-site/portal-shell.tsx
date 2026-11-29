@@ -1,0 +1,346 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { Outlet, useRouterState } from '@tanstack/react-router'
+import {
+  Activity,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  CircleUserRound,
+  FileText,
+  FolderOpen,
+  Gift,
+  KeyRound,
+  LayoutGrid,
+  Menu,
+  Search,
+  ShieldCheck,
+  UsersRound,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { useAuthStore } from '@/stores/auth-store'
+
+import { DomesticAuthPage } from './auth-page'
+import { DomesticConsolePages } from './console-pages'
+import { getDomesticPreview } from './demo-access'
+import { DomesticPlaygroundPage } from './playground-page'
+import { DomesticPublicPages } from './public-pages'
+import { DomesticWorkspaceKeys } from './workspace-keys'
+import { DomesticWorkspacePage } from './workspace-page'
+
+import './portal-shell.css'
+
+const consoleSections = [
+  'overview',
+  'identity',
+  'members',
+  'projects',
+  'keys',
+  'usage',
+  'bills',
+  'recharge',
+  'activity',
+] as const
+
+type Section = (typeof consoleSections)[number]
+
+function isConsoleSection(section: string): section is Section {
+  return consoleSections.some((candidate) => candidate === section)
+}
+
+export function DomesticPortalLayout() {
+  const { t } = useTranslation()
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  })
+  const auth = pathname === '/portal/auth'
+  const console = /^\/portal\/account(?:\/|$)/.test(pathname)
+  let layout = 'public'
+  if (auth) layout = 'auth'
+  if (console) layout = 'console'
+  const user = useAuthStore((state) => state.auth.user)
+  const hasPreview =
+    typeof window !== 'undefined' && Boolean(getDomesticPreview())
+  const [searchOpen, setSearchOpen] = useState(false)
+  const nav = [
+    { path: '/portal', label: t('Home') },
+    {
+      path: '/portal/models',
+      label: t('Model catalog', { defaultValue: '模型广场' }),
+    },
+    {
+      path: '/portal/playground',
+      label: t('Model playground', { defaultValue: '模型体验' }),
+    },
+    { path: '/portal/docs', label: t('Docs') },
+  ]
+
+  return (
+    <div className='domestic-portal' data-layout={layout}>
+      <header className='domestic-topbar'>
+        <div className='domestic-topbar-content'>
+          <a className='domestic-brand' href='/portal'>
+            <span className='domestic-mark' aria-hidden='true'>
+              <span />
+            </span>
+            <span>
+              {t('Domestic AI Platform', { defaultValue: '国产模型开放平台' })}
+            </span>
+          </a>
+          <nav className='domestic-top-nav' aria-label={t('Navigation')}>
+            {nav
+              .filter(
+                (item) =>
+                  !auth ||
+                  item.path === '/portal/models' ||
+                  item.path === '/portal/docs'
+              )
+              .map(({ path, label }) => (
+                <a
+                  href={path}
+                  key={path}
+                  aria-current={pathname === path ? 'page' : undefined}
+                >
+                  {label}
+                </a>
+              ))}
+          </nav>
+          <div className='domestic-topbar-actions'>
+            {!auth && !console && (
+              <Button
+                type='button'
+                variant='ghost'
+                className='domestic-search-trigger'
+                aria-expanded={searchOpen}
+                onClick={() => setSearchOpen(!searchOpen)}
+              >
+                {searchOpen ? (
+                  <X aria-hidden='true' />
+                ) : (
+                  <Search aria-hidden='true' />
+                )}
+                <span>{t('Search models', { defaultValue: '搜索模型' })}</span>
+              </Button>
+            )}
+            {!auth && !console && (
+              <Button
+                className='domestic-enter'
+                render={
+                  <a
+                    href={
+                      user || hasPreview ? '/portal/account' : '/portal/auth'
+                    }
+                  />
+                }
+              >
+                {user || hasPreview
+                  ? t('Console')
+                  : t('Get started', { defaultValue: '立即开始' })}
+                <ChevronRight aria-hidden='true' />
+              </Button>
+            )}
+          </div>
+        </div>
+        {searchOpen && (
+          <form className='domestic-top-search' action='/portal/models'>
+            <Input
+              name='q'
+              required
+              aria-label={t('Search models', { defaultValue: '搜索模型' })}
+              placeholder={t('Search by model name', {
+                defaultValue: '输入模型名称',
+              })}
+            />
+            <Button type='submit'>{t('Search')}</Button>
+          </form>
+        )}
+      </header>
+      <Outlet />
+      {!console && (
+        <footer className='domestic-footer'>
+          <span>
+            {t('Domestic AI Platform', { defaultValue: '国产模型开放平台' })}
+          </span>
+          <div>
+            <a href='/user-agreement'>{t('User Agreement')}</a>
+            <a href='/privacy-policy'>{t('Privacy Policy')}</a>
+            <a href='https://github.com/QuantumNous/new-api'>{t('New API')}</a>
+          </div>
+        </footer>
+      )}
+    </div>
+  )
+}
+
+function ConsoleShell({ section }: { section: Section }) {
+  const { t } = useTranslation()
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const hasPreview = Boolean(getDomesticPreview())
+  const user = useAuthStore((state) => state.auth.user)
+  let content = <DomesticConsolePages section={section} />
+  if (user && (section === 'overview' || section === 'projects')) {
+    content = (
+      <DomesticWorkspacePage
+        userId={user.id}
+        projects={section === 'projects'}
+      />
+    )
+  }
+  if (user && section === 'keys') {
+    content = <DomesticWorkspaceKeys userId={user.id} />
+  }
+  if (!hasPreview && !user) {
+    content = (
+      <div className='domestic-account-gate'>
+        <CircleUserRound aria-hidden='true' />
+        <h1>
+          {t('Sign in to view your account', {
+            defaultValue: '登录后查看账户',
+          })}
+        </h1>
+        <Button className='domestic-enter' render={<a href='/portal/auth' />}>
+          {t('Sign In')}
+        </Button>
+      </div>
+    )
+  }
+  const sections = [
+    { id: 'overview', text: t('Overview'), icon: LayoutGrid },
+    {
+      id: 'identity',
+      text: t('Identity verification', { defaultValue: '实名认证' }),
+      icon: ShieldCheck,
+    },
+    {
+      id: 'members',
+      text: t('Members', { defaultValue: '成员' }),
+      icon: UsersRound,
+    },
+    {
+      id: 'projects',
+      text: t('Projects', { defaultValue: '项目管理' }),
+      icon: FolderOpen,
+    },
+    { id: 'keys', text: t('API Keys'), icon: KeyRound },
+    {
+      id: 'usage',
+      text: t('Usage analysis', { defaultValue: '用量分析' }),
+      icon: Activity,
+    },
+    {
+      id: 'bills',
+      text: t('Billing', { defaultValue: '费用账单' }),
+      icon: FileText,
+    },
+    {
+      id: 'recharge',
+      text: t('Account recharge', { defaultValue: '账户充值' }),
+      icon: Wallet,
+    },
+    {
+      id: 'activity',
+      text: t('Campaign management', { defaultValue: '活动管理' }),
+      icon: Gift,
+    },
+  ]
+
+  return (
+    <div className='domestic-console'>
+      <aside className='domestic-sidebar' data-open={sidebarOpen}>
+        <div className='domestic-account-label'>
+          <CircleUserRound aria-hidden='true' />
+          {t('Account management', { defaultValue: '账户管理' })}
+        </div>
+        <nav aria-label={t('Account management', { defaultValue: '账户管理' })}>
+          {sections.map(({ id, text, icon: Icon }) => (
+            <a
+              key={id}
+              aria-current={section === id ? 'page' : undefined}
+              href={
+                id === 'overview' ? '/portal/account' : `/portal/account/${id}`
+              }
+            >
+              <Icon aria-hidden='true' />
+              {text}
+            </a>
+          ))}
+        </nav>
+        <a className='domestic-sidebar-exit' href='/portal/models'>
+          <ChevronLeft aria-hidden='true' />
+          {t('Model catalog', { defaultValue: '模型广场' })}
+        </a>
+      </aside>
+      <main className='domestic-console-main'>
+        <Button
+          variant='outline'
+          className='domestic-mobile-menu'
+          aria-expanded={sidebarOpen}
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+        >
+          <Menu aria-hidden='true' />
+          {t('Account management', { defaultValue: '账户管理' })}
+        </Button>
+        {content}
+      </main>
+    </div>
+  )
+}
+
+export function DomesticPortalPage({ path }: { path: string }) {
+  const { t } = useTranslation()
+  const [first, ...rest] = path.replace(/\/+$/, '').split('/')
+  const argument = rest.join('/')
+  if (first === 'models') {
+    if (argument) {
+      return (
+        <DomesticPublicPages key={argument} view='model' modelId={argument} />
+      )
+    }
+    return <DomesticPublicPages view='catalog' />
+  }
+  if (first === 'docs' && !argument) return <DomesticPublicPages view='docs' />
+  if (first === 'playground') {
+    return (
+      <DomesticPlaygroundPage
+        key={argument}
+        initialModelId={argument || undefined}
+      />
+    )
+  }
+  if (first === 'auth' && !argument) return <DomesticAuthPage />
+  if (first === 'account') {
+    if (!argument) return <ConsoleShell section='overview' />
+    if (isConsoleSection(argument)) return <ConsoleShell section={argument} />
+  }
+  return (
+    <main className='domestic-account-gate'>
+      <BookOpen aria-hidden='true' />
+      <h1>{t('Page not found', { defaultValue: '页面不存在' })}</h1>
+      <Button render={<a href='/portal' />}>
+        {t('Back to home', { defaultValue: '返回首页' })}
+      </Button>
+    </main>
+  )
+}

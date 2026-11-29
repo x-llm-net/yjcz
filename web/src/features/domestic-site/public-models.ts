@@ -1,0 +1,202 @@
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { calculateTokenPrice } from '@/features/pricing/lib/price'
+import type { Modality, PricingModel } from '@/features/pricing/types'
+import { api } from '@/lib/api'
+import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import { requireServerSuccess } from '@/lib/server-error-message'
+
+export const publicFamilies = [
+  {
+    key: 'deepseek',
+    name: 'DeepSeek',
+    icon: 'DeepSeek.Color',
+    match: /^(deepseek-)(chat|reasoner|r1|v[234]|coder)/i,
+  },
+  {
+    key: 'qwen',
+    name: 'Qwen',
+    icon: 'Qwen.Color',
+    match: /^(qwen([2-5]|-|$)|qwq-|qvq-)/i,
+  },
+  {
+    key: 'kimi',
+    name: 'Kimi',
+    icon: 'Kimi.Color',
+    match: /^(kimi-|moonshot-v)/i,
+  },
+  {
+    key: 'glm',
+    name: 'Z.ai',
+    icon: 'Zhipu.Color',
+    match: /^(glm-[45]|cogview-|cogvideo-)/i,
+  },
+  {
+    key: 'minimax',
+    name: 'MiniMax',
+    icon: 'Minimax.Color',
+    match: /^minimax-(m|text|speech|hailuo|music|video|image)/i,
+  },
+  {
+    key: 'doubao',
+    name: 'Doubao',
+    icon: 'Doubao.Color',
+    match: /^(doubao-(seed|pro|lite|vision|embedding)|seedance-|seedream-)/i,
+  },
+] as const
+
+export type PublicFamily = (typeof publicFamilies)[number]
+export type PublicModel = {
+  name: string
+  id: string
+  family: PublicFamily
+  record: PricingModel & { pricing_available?: boolean }
+}
+type CatalogRow = Partial<PricingModel> & {
+  model_name: string
+  family: PublicFamily['key']
+  pricing_available: boolean
+}
+export const modelHref = (id: string) =>
+  `/portal/models/${encodeURIComponent(id)}`
+
+const previewRows = [
+  ['DeepSeek V3.2', 'deepseek-chat', 0, 128000, 8192, 0.16, 0.32, 0.016],
+  ['Qwen3 Max', 'qwen3-max', 1, 262144, 32768, 0.6, 2.4, 0.15],
+  ['Kimi K2.5', 'kimi-k2.5', 2, 262144, 32768, 0.6, 3, 0.1],
+  ['GLM-4.7', 'glm-4.7', 3, 200000, 65536, 0.4, 1.6, 0.1],
+  ['MiniMax M2.5', 'MiniMax-M2.5', 4, 204800, 65536, 0.3, 1.2, 0.03],
+  ['Doubao Seed 1.6', 'doubao-seed-1-6', 5, 256000, 16384, 0.2, 1.2, 0.04],
+] as const
+
+export const publicPreview = previewRows.map<PublicModel>(
+  (
+    [name, id, family, context, output, inputPrice, outputPrice, cachePrice],
+    index
+  ) => ({
+    id,
+    name,
+    family: publicFamilies[family],
+    record: {
+      id: index + 1,
+      model_name: id,
+      quota_type: 0,
+      model_ratio: inputPrice / 2,
+      completion_ratio: outputPrice / inputPrice,
+      cache_ratio: cachePrice / inputPrice,
+      context_length: context,
+      max_output_tokens: output,
+      enable_groups: [],
+      supported_endpoint_types: ['openai'],
+      input_modalities: [1, 2, 5].includes(index)
+        ? ['text', 'image']
+        : ['text'],
+      output_modalities: ['text'],
+    },
+  })
+)
+
+export function usePublicModels() {
+  const pricing = useQuery({
+    queryKey: ['domestic-public-catalog'],
+    queryFn: async () => {
+      const { data } = await api.get<{ success: boolean; data?: CatalogRow[] }>(
+        '/api/domestic/catalog',
+        { skipErrorHandler: true }
+      )
+      return requireServerSuccess(data).data ?? []
+    },
+    staleTime: 60_000,
+  })
+  const live = useMemo(
+    () =>
+      (pricing.data ?? []).flatMap<PublicModel>((row, index) => {
+        const id = row.model_name
+        const leaf = id.split('/').at(-1) || ''
+        const family = publicFamilies.find((entry) => entry.key === row.family)
+        if (!family) return []
+        const endpoints = row.supported_endpoint_types ?? []
+        const output: Modality[] = []
+        if (endpoints.includes('openai')) output.push('text')
+        if (endpoints.includes('image-generation')) output.push('image')
+        if (endpoints.includes('openai-video')) output.push('video')
+        const record = {
+          ...row,
+          id: index + 1,
+          quota_type: row.quota_type ?? -1,
+          model_ratio: row.model_ratio ?? 0,
+          completion_ratio: row.completion_ratio ?? 0,
+          enable_groups: [],
+          output_modalities: output,
+        }
+        return [{ id, name: leaf, family, record }]
+      }),
+    [pricing.data]
+  )
+  const preview = !pricing.isLoading && !pricing.error && live.length === 0
+  return {
+    models: preview ? publicPreview : live,
+    preview,
+    loading: pricing.isLoading,
+    error: pricing.error,
+    retry: pricing.refetch,
+  }
+}
+
+export function usePublicLabels() {
+  const { t } = useTranslation()
+  return {
+    authors: {
+      deepseek: t('DeepSeek', { defaultValue: '深度求索' }),
+      qwen: t('Alibaba Cloud', { defaultValue: '阿里云' }),
+      kimi: t('Moonshot AI', { defaultValue: '月之暗面' }),
+      glm: t('Zhipu AI', { defaultValue: '智谱' }),
+      minimax: 'MiniMax',
+      doubao: t('ByteDance', { defaultValue: '字节跳动' }),
+    },
+    modalities: {
+      text: t('Text', { defaultValue: '文本' }),
+      image: t('Image', { defaultValue: '图像' }),
+      audio: t('Audio', { defaultValue: '音频' }),
+      video: t('Video', { defaultValue: '视频' }),
+      file: t('File', { defaultValue: '文件' }),
+    },
+  }
+}
+
+export function publicPrice(
+  record: PublicModel['record'],
+  type: 'input' | 'output' | 'cache' | 'request'
+) {
+  if (
+    record.pricing_available === false ||
+    record.billing_expr ||
+    record.billing_plugin_variants?.length
+  ) {
+    return '—'
+  }
+  const amount =
+    type === 'request'
+      ? record.model_price
+      : calculateTokenPrice(record, type, 1)
+  if (
+    (type === 'request') !== (record.quota_type === 1) ||
+    amount == null ||
+    !Number.isFinite(amount)
+  ) {
+    return '—'
+  }
+  return formatBillingCurrencyFromUSD(amount, {
+    digitsLarge: 4,
+    digitsSmall: 6,
+    abbreviate: false,
+  })
+}
+
+export function publicContext(tokens: number | undefined) {
+  if (!tokens) return '—'
+  if (tokens >= 1000000) return `${Math.round(tokens / 100000) / 10}M`
+  return tokens >= 1000 ? `${Math.round(tokens / 1000)}K` : String(tokens)
+}

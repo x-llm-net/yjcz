@@ -1,0 +1,204 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FolderOpen, Plus } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
+
+import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
+
+import './console-pages.css'
+
+type Project = {
+  id: number
+  name: string
+  description: string
+  is_default: boolean
+}
+type Workspace = { account: { id: number }; projects: Project[] }
+type Result<T> = { success: boolean; data?: T; message?: string }
+
+export function DomesticWorkspacePage({
+  userId,
+  projects,
+}: {
+  userId: number
+  projects: boolean
+}) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const queryKey = ['domestic-workspace', userId]
+  const workspace = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const response = await api.get<Result<Workspace>>(
+        '/api/domestic/workspace',
+        { skipErrorHandler: true }
+      )
+      const result = requireServerSuccess(response.data)
+      if (!result.data) throw new Error('missing_workspace')
+      return result.data
+    },
+  })
+  const create = useMutation({
+    mutationFn: async () => {
+      const response = await api.post<Result<Project>>(
+        '/api/domestic/projects',
+        {
+          name: name.trim(),
+          description: description.trim(),
+        },
+        { skipErrorHandler: true }
+      )
+      return requireServerSuccess(response.data)
+    },
+    onSuccess: async () => {
+      setOpen(false)
+      setName('')
+      setDescription('')
+      await queryClient.invalidateQueries({ queryKey })
+    },
+  })
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (name.trim() && !create.isPending) create.mutate()
+  }
+
+  return (
+    <section className='dc'>
+      <PageTitle
+        title={
+          projects
+            ? t('Projects')
+            : t('Account overview', { defaultValue: '账户概览' })
+        }
+      >
+        {projects && workspace.data && (
+          <Button
+            className='dc-primary'
+            onClick={() => {
+              create.reset()
+              setOpen(true)
+            }}
+          >
+            <Plus aria-hidden='true' />
+            {t('Create project', { defaultValue: '新建项目' })}
+          </Button>
+        )}
+      </PageTitle>
+      {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+      {workspace.isError && (
+        <Panel>
+          <p role='alert'>
+            {t('Failed to access account workspace', {
+              defaultValue: '无法读取账户和项目',
+            })}
+          </p>
+          <Button variant='outline' onClick={() => void workspace.refetch()}>
+            {t('Retry')}
+          </Button>
+        </Panel>
+      )}
+      {workspace.data && !projects && (
+        <Panel>
+          <dl className='dc-kv'>
+            <dt>{t('Account ID', { defaultValue: '账户 ID' })}</dt>
+            <dd>{workspace.data.account.id}</dd>
+            <dt>{t('Projects')}</dt>
+            <dd>{workspace.data.projects.length}</dd>
+          </dl>
+          <Button
+            variant='outline'
+            render={<a href='/portal/account/projects' />}
+          >
+            {t('Projects')}
+          </Button>
+        </Panel>
+      )}
+      {workspace.data && projects && (
+        <div className='dc-projects'>
+          {workspace.data.projects.map((project) => (
+            <article className='dc-project' key={project.id}>
+              <div>
+                <span className='dc-icon'>
+                  <FolderOpen aria-hidden='true' />
+                </span>
+                <strong>
+                  {project.is_default
+                    ? t('Default project', { defaultValue: '默认项目' })
+                    : project.name}
+                </strong>
+              </div>
+              {project.description && <p>{project.description}</p>}
+            </article>
+          ))}
+        </div>
+      )}
+      <ConsoleDialog
+        open={open}
+        close={() => {
+          if (!create.isPending) setOpen(false)
+        }}
+        title={t('Create project', { defaultValue: '新建项目' })}
+      >
+        <form onSubmit={submit}>
+          <label>
+            {t('Project name', { defaultValue: '项目名称' })}
+            <Input
+              required
+              maxLength={64}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label>
+            {t('Description')}
+            <Textarea
+              maxLength={300}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+          {create.isError && (
+            <p role='alert'>
+              {t(
+                'Could not save the project. Check for a duplicate name and retry.',
+                { defaultValue: '项目保存失败。请检查是否重名后重试。' }
+              )}
+            </p>
+          )}
+          <FormActions
+            close={() => setOpen(false)}
+            save={create.isPending ? t('Saving…') : t('Create')}
+          />
+        </form>
+      </ConsoleDialog>
+    </section>
+  )
+}

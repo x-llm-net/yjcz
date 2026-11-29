@@ -1,0 +1,221 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+.domestic-play {
+  min-height: calc(100svh - 56px);
+  padding: 36px max(20px, calc((100% - 1160px)/2)) 44px;
+  background: #f8f8fc;
+  color: #1d1c29;
+}
+.domestic-play-title,
+.domestic-play-chat-head,
+.domestic-play-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.domestic-play-title {
+  margin-bottom: 20px;
+}
+.domestic-play h1,
+.domestic-play h2,
+.domestic-play p {
+  margin: 0;
+}
+.domestic-play-title h1 {
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+}
+.domestic-play-title a {
+  color: #6439c7;
+  font-size: 13px;
+}
+.domestic-play-panel {
+  display: grid;
+  grid-template-columns: minmax(200px, 244px) minmax(0, 1fr);
+  border: 1px solid #e3e3ec;
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+}
+.domestic-play-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 24px 20px;
+  border-inline-end: 1px solid #e9e8f1;
+  background: #fdfcff;
+  gap: 8px;
+}
+.domestic-play-settings h2 {
+  font-size: 16px;
+  font-weight: 620;
+}
+.domestic-play-settings label {
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.domestic-play-settings p,
+.domestic-play-info {
+  color: #66667b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.domestic-play-info {
+  display: grid;
+  gap: 8px;
+}
+.domestic-play .domestic-play-select {
+  width: 100%;
+}
+.domestic-play-chat {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: clamp(490px, calc(100svh - 183px), 790px);
+  min-width: 0;
+}
+.domestic-play-chat-head {
+  border-bottom: 1px solid #ecebf2;
+  min-height: 60px;
+  padding: 12px 22px;
+}
+.domestic-play-chat-head strong {
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 14px;
+}
+.domestic-play-log {
+  padding: 20px 28px;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 14px;
+}
+.domestic-play-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 13px;
+  flex: 1;
+  padding: 18px;
+}
+.domestic-play-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 19px;
+  background: #f1eef9;
+}
+.domestic-play-empty h2 {
+  font-size: 23px;
+  font-weight: 610;
+}
+.domestic-play-message {
+  align-self: flex-start;
+  max-width: min(88%, 640px);
+}
+.domestic-play-message[data-role='user'] {
+  align-self: flex-end;
+}
+.domestic-play-message strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: #656376;
+}
+.domestic-play-message p {
+  padding: 10px 14px;
+  background: #f6f5f9;
+  border-radius: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.domestic-play-message[data-role='user'] p {
+  background: #f1eafe;
+}
+.domestic-play-composer {
+  margin: 0 22px 20px;
+  padding: 10px;
+  border: 1px solid #dedce8;
+  border-radius: 13px;
+}
+.domestic-play-composer textarea {
+  min-height: 58px;
+  max-height: 150px;
+  border: 0;
+  box-shadow: none;
+  resize: vertical;
+  background: transparent;
+}
+.domestic-play-actions {
+  padding: 5px 4px 0;
+}
+.domestic-play-actions small,
+.domestic-play-notice {
+  font-size: 12px;
+  color: #68667a;
+}
+.domestic-play-notice {
+  padding: 4px 8px;
+}
+.domestic-play-actions button[type='submit'] {
+  background: #25232c;
+  color: #fff;
+}
+@media (max-width: 720px) {
+  .domestic-play {
+    padding: 20px 12px;
+  }
+  .domestic-play-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .domestic-play-settings {
+    border-inline-end: 0;
+    border-bottom: 1px solid #e8e7f0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 12px;
+    padding: 14px;
+  }
+  .domestic-play-settings h2,
+  .domestic-play-settings p,
+  .domestic-play-info {
+    grid-column: 1/-1;
+  }
+  .domestic-play-settings label {
+    margin: 0;
+  }
+  .domestic-play-chat {
+    height: clamp(440px, 65svh, 720px);
+  }
+  .domestic-play-log {
+    padding: 16px;
+  }
+  .domestic-play-composer {
+    margin: 0 12px 12px;
+  }
+}

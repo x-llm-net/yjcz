@@ -1,0 +1,326 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { CopyButton } from '@/components/copy-button'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { api } from '@/lib/api'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+
+import { ConsoleDialog, DataTable, PageTitle, Panel } from './console-ui'
+
+import './console-pages.css'
+
+type Result<T> = { success: boolean; data?: T; message?: string }
+type Project = { id: number; name: string; is_default: boolean }
+type KeyRow = {
+  id: number
+  project_id: number
+  name: string
+  masked_key: string
+  enabled: boolean
+  created_at: number
+}
+
+export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
+  const { t } = useTranslation()
+  const [chosen, setChosen] = useState<number>()
+  const workspace = useQuery({
+    queryKey: ['domestic-workspace', userId],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<Result<{ projects: Project[] }>>(
+        '/api/domestic/workspace',
+        { signal, skipErrorHandler: true }
+      )
+      const body = requireServerSuccess(data).data
+      if (!Array.isArray(body?.projects)) {
+        throw new Error('Failed to access account workspace')
+      }
+      return body
+    },
+  })
+  const projects = workspace.data?.projects ?? []
+  const project =
+    projects.find((item) => item.id === chosen) ??
+    projects.find((item) => item.is_default) ??
+    projects[0]
+  return (
+    <section className='dc'>
+      <PageTitle
+        title={t('API Keys')}
+        description={t(
+          'Create and manage credentials for the current project.'
+        )}
+      />
+      <Panel>
+        {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+        {workspace.isError && (
+          <div role='alert'>
+            {getServerErrorMessage(workspace.error)}{' '}
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => void workspace.refetch()}
+            >
+              {t('Retry')}
+            </Button>
+          </div>
+        )}
+        {workspace.isSuccess && !project && <p>{t('No matching projects')}</p>}
+        {workspace.isSuccess && project && (
+          <>
+            <div className='dc-toolbar'>
+              <label htmlFor='domestic-key-project'>{t('Project')}</label>
+              <NativeSelect
+                id='domestic-key-project'
+                value={project.id}
+                onChange={(event) => setChosen(Number(event.target.value))}
+              >
+                {projects.map((item) => (
+                  <NativeSelectOption key={item.id} value={item.id}>
+                    {item.is_default ? t('Default project') : item.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
+            <ProjectKeys
+              key={`${userId}-${project.id}`}
+              projectId={project.id}
+              userId={userId}
+            />
+          </>
+        )}
+      </Panel>
+    </section>
+  )
+}
+
+function ProjectKeys(props: { projectId: number; userId: number }) {
+  const { t } = useTranslation()
+  const [creating, setCreating] = useState(false)
+  const [name, setName] = useState('')
+  const [secret, setSecret] = useState('')
+  const [toDisable, setToDisable] = useState<KeyRow>()
+  const cache = useQueryClient()
+  const path = `/api/domestic/projects/${props.projectId}/keys`
+  const queryKey = ['domestic-project-keys', props.userId, props.projectId]
+  const keys = useQuery({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<Result<KeyRow[]>>(path, {
+        signal,
+        skipErrorHandler: true,
+      })
+      const rows = requireServerSuccess(data).data
+      if (!Array.isArray(rows)) throw new Error('Failed to load API keys')
+      return rows
+    },
+  })
+  const create = useMutation({
+    retry: false,
+    mutationFn: async (keyName: string) => {
+      const { data } = await api.post<Result<KeyRow & { key: string }>>(
+        path,
+        { name: keyName },
+        { skipErrorHandler: true }
+      )
+      const row = requireServerSuccess(data).data
+      if (!row?.key) throw new Error('Failed to create API key')
+      // Keep the returned secret in this dialog only, outside the mutation and query caches.
+      setSecret(row.key)
+    },
+    onSuccess: () => {
+      setCreating(false)
+      setName('')
+      void cache.invalidateQueries({ queryKey })
+    },
+  })
+  const disable = useMutation({
+    retry: false,
+    mutationFn: async (id: number) => {
+      const { data } = await api.post<Result<unknown>>(
+        `${path}/${id}/disable`,
+        {},
+        { skipErrorHandler: true }
+      )
+      requireServerSuccess(data)
+    },
+    onSuccess: async (_data, id) => {
+      await cache.cancelQueries({ queryKey })
+      cache.setQueryData<KeyRow[]>(queryKey, (rows) =>
+        rows?.map((row) => (row.id === id ? { ...row, enabled: false } : row))
+      )
+      setToDisable(undefined)
+      void cache.invalidateQueries({ queryKey })
+    },
+  })
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (name.trim() && !create.isPending) create.mutate(name.trim())
+  }
+  return (
+    <>
+      <div className='dc-toolbar'>
+        <Button
+          onClick={() => {
+            create.reset()
+            setName('')
+            setCreating(true)
+          }}
+        >
+          <Plus size={15} />
+          {t('Create API key')}
+        </Button>
+      </div>
+      {keys.isPending && <p role='status'>{t('Loading…')}</p>}
+      {keys.isError && (
+        <div role='alert'>
+          {getServerErrorMessage(keys.error)}{' '}
+          <Button
+            size='sm'
+            variant='outline'
+            onClick={() => void keys.refetch()}
+          >
+            {t('Retry')}
+          </Button>
+        </div>
+      )}
+      {keys.isSuccess && (
+        <DataTable
+          headers={[
+            t('Name'),
+            t('API Key'),
+            t('Status'),
+            t('Created at'),
+            t('Actions'),
+          ]}
+          empty={t('No API keys in this project')}
+          rows={keys.data.map((row) => ({
+            id: String(row.id),
+            cells: [
+              row.name,
+              <code key='key'>{row.masked_key}</code>,
+              row.enabled ? t('Enabled') : t('Disabled'),
+              new Date(row.created_at * 1000).toLocaleString(),
+              row.enabled ? (
+                <Button
+                  key='disable'
+                  size='sm'
+                  variant='outline'
+                  onClick={() => {
+                    disable.reset()
+                    setToDisable(row)
+                  }}
+                >
+                  {t('Disable')}
+                </Button>
+              ) : (
+                '—'
+              ),
+            ],
+          }))}
+        />
+      )}
+      <ConsoleDialog
+        open={creating}
+        close={() => {
+          if (!create.isPending) setCreating(false)
+        }}
+        title={t('Create API key')}
+      >
+        <form onSubmit={submit}>
+          <label>
+            {t('Name')}
+            <Input
+              required
+              maxLength={30}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              autoComplete='off'
+            />
+          </label>
+          {create.isError && (
+            <p role='alert'>{getServerErrorMessage(create.error)}</p>
+          )}
+          <div className='flex justify-end gap-2'>
+            <Button
+              type='button'
+              variant='outline'
+              disabled={create.isPending}
+              onClick={() => setCreating(false)}
+            >
+              {t('Cancel')}
+            </Button>
+            <Button type='submit' disabled={!name.trim() || create.isPending}>
+              {t('Create')}
+            </Button>
+          </div>
+        </form>
+      </ConsoleDialog>
+      <ConsoleDialog
+        open={Boolean(secret)}
+        close={() => setSecret('')}
+        title={t('API Key created successfully')}
+        description={t(
+          'The new token will only be shown once. Copy it and store it securely.'
+        )}
+      >
+        {secret && (
+          <div className='flex items-center gap-2'>
+            <Input
+              readOnly
+              value={secret}
+              aria-label={t('API Key')}
+              autoComplete='off'
+            />
+            <CopyButton value={secret} aria-label={t('Copy secret key')} />
+          </div>
+        )}
+        <Button onClick={() => setSecret('')}>{t('Close')}</Button>
+      </ConsoleDialog>
+      <ConfirmDialog
+        open={Boolean(toDisable)}
+        onOpenChange={(open) => {
+          if (!open && !disable.isPending) setToDisable(undefined)
+        }}
+        title={t('Disable this key?')}
+        desc={`${toDisable?.name ?? ''} · ${toDisable?.masked_key ?? ''}`}
+        confirmText={t('Disable')}
+        destructive
+        isLoading={disable.isPending}
+        handleConfirm={() => {
+          if (toDisable && !disable.isPending) disable.mutate(toDisable.id)
+        }}
+      >
+        {disable.isError && (
+          <p role='alert'>{getServerErrorMessage(disable.error)}</p>
+        )}
+      </ConfirmDialog>
+    </>
+  )
+}

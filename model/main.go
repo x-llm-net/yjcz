@@ -383,6 +383,12 @@ func migrateDB() error {
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err
 	}
+	if err := MigrateDomesticWorkspace(DB); err != nil {
+		return fmt.Errorf("migrate domestic workspace: %w", err)
+	}
+	if err := MigrateDomesticKeys(DB); err != nil {
+		return fmt.Errorf("migrate domestic project keys: %w", err)
+	}
 	if err := EnsureLegacyAccessTokenRetireAt(common.GetTimestamp()); err != nil {
 		return fmt.Errorf("initialize legacy access token deadline: %w", err)
 	}

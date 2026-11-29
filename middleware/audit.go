@@ -211,8 +211,10 @@ func TokenOperationAudit() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var action, content string
 		switch c.Request.Method + " " + c.FullPath() {
-		case "POST /api/token/":
+		case "POST /api/token/", "POST /api/domestic/projects/:projectId/keys":
 			action, content = "token.create", "API token creation"
+		case "POST /api/domestic/projects/:projectId/keys/:keyId/disable":
+			action, content = "token.status_update", "API token status update"
 		case "PUT /api/token/":
 			action, content = "token.update", "API token configuration update"
 			if c.Query("status_only") != "" {
@@ -233,6 +235,9 @@ func TokenOperationAudit() gin.HandlerFunc {
 
 		params := model.AuditFields{}
 		if id, err := strconv.Atoi(c.Param("id")); err == nil && id > 0 {
+			params["id"] = id
+		}
+		if id, err := strconv.Atoi(c.Param("keyId")); err == nil && id > 0 {
 			params["id"] = id
 		}
 		common.SetContextKey(c, constant.ContextKeyTokenAuditParams, params)

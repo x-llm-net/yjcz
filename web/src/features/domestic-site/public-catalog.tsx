@@ -1,0 +1,358 @@
+import {
+  ArrowUpRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Grid2X2,
+  List,
+  Search,
+} from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { calculateTokenPrice } from '@/features/pricing/lib/price'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { getLobeIcon } from '@/lib/lobe-icon'
+
+import {
+  modelHref,
+  publicContext,
+  publicFamilies,
+  publicPrice,
+  usePublicLabels,
+  type PublicModel,
+} from './public-models'
+
+export function PublicModelCard(props: { model: PublicModel }) {
+  const { t } = useTranslation()
+  const labels = usePublicLabels()
+  const { model } = props
+  return (
+    <a
+      className={`dp-model-card dp-${model.family.key}`}
+      href={modelHref(model.id)}
+    >
+      <div className='dp-card-name'>
+        <span className='dp-logo'>{getLobeIcon(model.family.icon, 30)}</span>
+        <div>
+          <h3>{model.name}</h3>
+          <small>{labels.authors[model.family.key]}</small>
+        </div>
+        <ArrowUpRight size={16} />
+      </div>
+      <div className='dp-card-data'>
+        <span>{t('Context window', { defaultValue: '上下文长度' })}</span>
+        <strong>{publicContext(model.record.context_length)}</strong>
+      </div>
+      <div className='dp-card-data'>
+        <span>
+          {model.record.quota_type === 1
+            ? t('Price per request', { defaultValue: '每次调用' })
+            : t('Input / 1M tokens', { defaultValue: '输入 / 百万 tokens' })}
+        </span>
+        <strong>
+          {publicPrice(
+            model.record,
+            model.record.quota_type === 1 ? 'request' : 'input'
+          )}
+        </strong>
+      </div>
+    </a>
+  )
+}
+
+export function PublicCatalog(props: {
+  models: PublicModel[]
+  notice: React.ReactNode
+}) {
+  const { t } = useTranslation()
+  const labels = usePublicLabels()
+  const [search, setSearch] = useState(
+    () => new URLSearchParams(location.search).get('q') || ''
+  )
+  const [familyFilter, setFamilyFilter] = useState<string[]>([])
+  const [modalityFilter, setModalityFilter] = useState<string[]>([])
+  const [context, setContext] = useState(0)
+  const [sort, setSort] = useState('recommended')
+  const [grid, setGrid] = useState(false)
+  const shelf = useRef<HTMLDivElement>(null)
+  const { copiedText, copyToClipboard } = useCopyToClipboard()
+  const models = props.models.filter(
+    ({ id, name, family, record }) =>
+      (!familyFilter.length || familyFilter.includes(family.key)) &&
+      (!modalityFilter.length ||
+        record.input_modalities?.some((m) => modalityFilter.includes(m))) &&
+      (!context || (record.context_length ?? 0) >= context) &&
+      [id, name, labels.authors[family.key]]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.trim().toLowerCase())
+  )
+  if (sort === 'name') models.sort((a, b) => a.name.localeCompare(b.name))
+  if (sort === 'context') {
+    models.sort(
+      (a, b) => (b.record.context_length ?? 0) - (a.record.context_length ?? 0)
+    )
+  }
+  if (sort === 'price') {
+    const price = (model: PublicModel) =>
+      publicPrice(model.record, 'input') === '—'
+        ? Infinity
+        : calculateTokenPrice(model.record, 'input', 1)
+    models.sort((a, b) => price(a) - price(b))
+  }
+  const allModalities = Object.keys(
+    labels.modalities
+  ) as (keyof typeof labels.modalities)[]
+  const reset = () => {
+    setSearch('')
+    setFamilyFilter([])
+    setModalityFilter([])
+    setContext(0)
+  }
+  return (
+    <main className='dp-catalog'>
+      <div className='dp-section-heading'>
+        <div>
+          <h1>{t('Model catalog', { defaultValue: '模型广场' })}</h1>
+          <p>
+            {t(
+              'Browse domestic models, compare specifications, and check API prices.',
+              { defaultValue: '发现国产模型，比较模型能力与 API 价格。' }
+            )}
+          </p>
+        </div>
+        <div className='dp-controls'>
+          <Button
+            variant='outline'
+            size='icon'
+            aria-label={t('Previous models', { defaultValue: '上一组模型' })}
+            onClick={() =>
+              shelf.current?.scrollBy({ left: -350, behavior: 'smooth' })
+            }
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            variant='outline'
+            size='icon'
+            aria-label={t('Next models', { defaultValue: '下一组模型' })}
+            onClick={() =>
+              shelf.current?.scrollBy({ left: 350, behavior: 'smooth' })
+            }
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      </div>
+      {props.notice}
+      <div className='dp-shelf' ref={shelf}>
+        {props.models.slice(0, 8).map((m) => (
+          <PublicModelCard key={m.id} model={m} />
+        ))}
+      </div>
+      <div className='dp-catalog-body'>
+        <aside className='dp-panel dp-filters'>
+          <div className='dp-filter-heading'>
+            <h2>{t('Filters', { defaultValue: '筛选' })}</h2>
+            <Button variant='ghost' size='sm' onClick={reset}>
+              {t('Clear', { defaultValue: '清除' })}
+            </Button>
+          </div>
+          <fieldset>
+            <legend>
+              {t('Input modalities', { defaultValue: '输入模态' })}
+            </legend>
+            {allModalities.map((m) => (
+              <label key={m}>
+                <input
+                  type='checkbox'
+                  checked={modalityFilter.includes(m)}
+                  onChange={(e) =>
+                    setModalityFilter(
+                      e.target.checked
+                        ? [...modalityFilter, m]
+                        : modalityFilter.filter((x) => x !== m)
+                    )
+                  }
+                />
+                {labels.modalities[m]}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>{t('Model author', { defaultValue: '模型作者' })}</legend>
+            {publicFamilies
+              .filter((f) => props.models.some((m) => m.family.key === f.key))
+              .map((f) => (
+                <label key={f.key}>
+                  <input
+                    type='checkbox'
+                    checked={familyFilter.includes(f.key)}
+                    onChange={(e) =>
+                      setFamilyFilter(
+                        e.target.checked
+                          ? [...familyFilter, f.key]
+                          : familyFilter.filter((x) => x !== f.key)
+                      )
+                    }
+                  />
+                  {labels.authors[f.key]}
+                </label>
+              ))}
+          </fieldset>
+          <fieldset>
+            <legend>
+              {t('Context window', { defaultValue: '上下文长度' })}
+            </legend>
+            <div className='dp-context-options'>
+              {[16000, 64000, 128000, 256000, 1000000].map((n) => (
+                <button
+                  type='button'
+                  key={n}
+                  aria-pressed={context === n}
+                  onClick={() => setContext(context === n ? 0 : n)}
+                >
+                  ≥{publicContext(n)}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </aside>
+        <section className='dp-panel dp-results'>
+          <h2>
+            {t('Model list', { defaultValue: '模型列表' })}{' '}
+            <small>{models.length}</small>
+          </h2>
+          <div className='dp-toolbar'>
+            <div className='dp-search'>
+              <Search size={16} />
+              <Input
+                value={search}
+                placeholder={t('Search models', { defaultValue: '搜索模型' })}
+                aria-label={t('Search models', { defaultValue: '搜索模型' })}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <NativeSelect
+              aria-label={t('Sort models', { defaultValue: '模型排序' })}
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+            >
+              <NativeSelectOption value='recommended'>
+                {t('Recommended', { defaultValue: '推荐排序' })}
+              </NativeSelectOption>
+              <NativeSelectOption value='name'>
+                {t('Model name', { defaultValue: '模型名称' })}
+              </NativeSelectOption>
+              <NativeSelectOption value='context'>
+                {t('Longest context', { defaultValue: '上下文从长到短' })}
+              </NativeSelectOption>
+              <NativeSelectOption value='price'>
+                {t('Lowest input price', { defaultValue: '输入价格从低到高' })}
+              </NativeSelectOption>
+            </NativeSelect>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-pressed={!grid}
+              aria-label={t('List view', { defaultValue: '列表视图' })}
+              onClick={() => setGrid(false)}
+            >
+              <List />
+            </Button>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-pressed={grid}
+              aria-label={t('Card view', { defaultValue: '卡片视图' })}
+              onClick={() => setGrid(true)}
+            >
+              <Grid2X2 />
+            </Button>
+          </div>
+          {models.length === 0 && (
+            <div className='dp-empty'>
+              {t('No matching models', { defaultValue: '没有匹配的模型' })}
+              <Button variant='outline' onClick={reset}>
+                {t('Clear filters', { defaultValue: '清除筛选' })}
+              </Button>
+            </div>
+          )}
+          {grid ? (
+            <div className='dp-card-grid'>
+              {models.map((m) => (
+                <PublicModelCard key={m.id} model={m} />
+              ))}
+            </div>
+          ) : (
+            models.length > 0 && (
+              <div className='dp-table-scroll'>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t('Model', { defaultValue: '模型' })}</th>
+                      <th>
+                        {t('Context window', { defaultValue: '上下文长度' })}
+                      </th>
+                      <th>{t('Max output', { defaultValue: '最大输出' })}</th>
+                      <th>
+                        {t('Input / 1M tokens', {
+                          defaultValue: '输入 / 百万 tokens',
+                        })}
+                      </th>
+                      <th>
+                        {t('Output / 1M tokens', {
+                          defaultValue: '输出 / 百万 tokens',
+                        })}
+                      </th>
+                      <th>
+                        {t('Cache read / 1M tokens', {
+                          defaultValue: '缓存命中 / 百万 tokens',
+                        })}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {models.map((m) => (
+                      <tr key={m.id}>
+                        <td>
+                          <div className='dp-model-cell'>
+                            {getLobeIcon(m.family.icon, 24)}
+                            <a href={modelHref(m.id)}>
+                              {m.name}
+                              <small>{m.id}</small>
+                            </a>
+                            <Button
+                              variant='ghost'
+                              size='icon-xs'
+                              aria-label={t('Copy model ID', {
+                                defaultValue: '复制模型 ID',
+                              })}
+                              onClick={() => void copyToClipboard(m.id)}
+                            >
+                              {copiedText === m.id ? <Check /> : <Copy />}
+                            </Button>
+                          </div>
+                        </td>
+                        <td>{publicContext(m.record.context_length)}</td>
+                        <td>{publicContext(m.record.max_output_tokens)}</td>
+                        <td>{publicPrice(m.record, 'input')}</td>
+                        <td>{publicPrice(m.record, 'output')}</td>
+                        <td>{publicPrice(m.record, 'cache')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+        </section>
+      </div>
+    </main>
+  )
+}
