@@ -1,0 +1,184 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+
+import { DomesticWorkspaceEnterprise } from '../workspace-enterprise'
+
+const transport = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  delete: vi.fn(),
+}))
+vi.mock('@/lib/api', () => ({ api: transport }))
+const ok = (data: unknown) => ({ data: { success: true, data } })
+test('submitting company information leaves ownership personal until the reviewed result is approved', async () => {
+  let status = 'initial'
+  transport.get.mockImplementation(async () =>
+    ok({
+      account_id: 2,
+      kind: status === 'approved' ? 'enterprise' : 'personal',
+      application:
+        status === 'initial'
+          ? null
+          : {
+              status,
+              company_name: 'Company',
+              credit_code: '91310000TETT000001',
+            },
+    })
+  )
+  transport.post.mockImplementation(async () => {
+    status = 'pending'
+    return ok({})
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='identity' userId={4} />
+    </QueryClientProvider>
+  )
+  const company = await screen.findByRole('textbox', { name: '企业全称' })
+  fireEvent.change(company, { target: { value: 'Company' } })
+  fireEvent.change(screen.getByRole('textbox', { name: '统一社会信用代码' }), {
+    target: { value: '91310000tett000001' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+  expect(await screen.findByText('待审核')).toBeVisible()
+  expect(screen.getByText('Individual')).toBeVisible()
+  expect(transport.post).toHaveBeenCalledWith(
+    '/api/domestic/enterprise/apply',
+    { company_name: 'Company', credit_code: '91310000TETT000001' },
+    expect.anything()
+  )
+  status = 'approved'
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText('已通过')).toBeVisible()
+  expect(screen.getByText('Enterprise')).toBeVisible()
+})
+test('enterprise owners invite an exact username and revoke only after confirming', async () => {
+  let invited = false
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/enterprise') {
+      return ok({ account_id: 3, kind: 'enterprise', application: null })
+    }
+    if (path === '/api/domestic/invitations') return ok([])
+    return ok({
+      members: [
+        { user_id: 4, username: 'owner', role: 'owner', created_at: 1000 },
+      ],
+      invitations: invited
+        ? [
+            {
+              id: 6,
+              user_id: 8,
+              username: 'helper',
+              status: 'pending',
+              created_at: 1000,
+            },
+          ]
+        : [],
+    })
+  })
+  transport.post.mockImplementation(async (path: string) => {
+    invited = path === '/api/domestic/enterprise/invitations'
+    return ok({})
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Invite members' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Username' }), {
+    target: { value: ' helper ' },
+  })
+  fireEvent.click(
+    within(dialog).getByRole('button', { name: 'Confirm invitation' })
+  )
+  expect(await screen.findByRole('cell', { name: 'helper' })).toBeVisible()
+  expect(transport.post).toHaveBeenCalledWith(
+    '/api/domestic/enterprise/invitations',
+    { username: 'helper' },
+    expect.anything()
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+  expect(invited).toBe(true)
+  fireEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'Revoke',
+    })
+  )
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('cell', { name: 'helper' })
+    ).not.toBeInTheDocument()
+  )
+})
+test('a personal account can accept an invitation received from an enterprise', async () => {
+  let accepted = false
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/enterprise') {
+      return ok({ account_id: 7, kind: 'personal', application: null })
+    }
+    if (path === '/api/domestic/invitations') {
+      return ok(
+        accepted
+          ? []
+          : [{ id: 12, company_name: 'Enterprise A', created_at: 10000 }]
+      )
+    }
+    return ok({ members: [], invitations: [] })
+  })
+  transport.post.mockImplementation(async () => {
+    accepted = true
+    return ok({})
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole('button', { name: '收到的邀请' }))
+  fireEvent.click(await screen.findByRole('button', { name: '接受邀请' }))
+  await waitFor(() =>
+    expect(transport.post).toHaveBeenCalledWith(
+      '/api/domestic/invitations/12/respond',
+      { decision: 'accept' },
+      expect.anything()
+    )
+  )
+  expect(await screen.findByText('暂无邀请')).toBeVisible()
+})

@@ -1,0 +1,573 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { api } from '@/lib/api'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+
+import { ConsoleDialog, DataTable, PageTitle, Panel, Tabs } from './console-ui'
+
+import './console-pages.css'
+
+type Enterprise = {
+  account_id: number
+  kind: string
+  application: null | {
+    id: number
+    company_name: string
+    credit_code: string
+    status: 'pending' | 'approved' | 'rejected'
+    published_at: number
+    reject_reason?: string
+    reviewed_at: number
+  }
+}
+type Member = {
+  user_id: number
+  username: string
+  role: string
+  created_at: number
+}
+type Invitation = {
+  id: number
+  account_id: number
+  user_id: number
+  username: string
+  company_name: string
+  status: string
+  created_at: number
+}
+type Team = { members: Member[]; invitations: Invitation[] }
+
+async function readEnterpriseResource<T>(
+  path: string,
+  signal: AbortSignal
+): Promise<T> {
+  const { data } = await api.get<{ success: boolean; data?: T }>(path, {
+    signal,
+    skipErrorHandler: true,
+  })
+  const value = requireServerSuccess(data).data
+  if (value == null) throw new Error('Invalid response')
+  return value
+}
+
+export function DomesticWorkspaceEnterprise(props: {
+  userId: number
+  mode: 'identity' | 'members'
+}) {
+  const { t } = useTranslation()
+  const status = useQuery({
+    queryKey: ['domestic-enterprise', props.userId],
+    queryFn: ({ signal }) =>
+      readEnterpriseResource<Enterprise>('/api/domestic/enterprise', signal),
+  })
+  return (
+    <section className='dc'>
+      <PageTitle
+        title={
+          props.mode === 'identity'
+            ? t('Enterprise verification')
+            : t('Members')
+        }
+      >
+        {(props.mode === 'identity' || status.isError) && (
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => void status.refetch()}
+          >
+            {t('Refresh')}
+          </Button>
+        )}
+      </PageTitle>
+      {status.isPending && <p role='status'>{t('Loading…')}</p>}
+      {status.isError && (
+        <p role='alert'>{getServerErrorMessage(status.error)}</p>
+      )}
+      {status.isSuccess && props.mode === 'identity' && (
+        <Verification
+          key={props.userId}
+          userId={props.userId}
+          info={status.data}
+        />
+      )}
+      {status.isSuccess && props.mode === 'members' && (
+        <EnterpriseMembers
+          key={props.userId}
+          userId={props.userId}
+          info={status.data}
+        />
+      )}
+    </section>
+  )
+}
+
+function Verification(props: { userId: number; info: Enterprise }) {
+  const { t } = useTranslation()
+  const cache = useQueryClient()
+  const [company, setCompany] = useState('')
+  const [credit, setCredit] = useState('')
+  const current = props.info.application
+  const apply = useMutation({
+    retry: false,
+    mutationFn: async () => {
+      const { data } = await api.post(
+        '/api/domestic/enterprise/apply',
+        {
+          company_name: company.trim(),
+          credit_code: credit.trim().toUpperCase(),
+        },
+        { skipErrorHandler: true }
+      )
+      requireServerSuccess(data)
+    },
+    onSuccess: async () => {
+      setCompany('')
+      setCredit('')
+      await cache.invalidateQueries({
+        queryKey: ['domestic-enterprise', props.userId],
+      })
+    },
+  })
+  const statusLabel = {
+    pending: t('Awaiting review', { defaultValue: '待审核' }),
+    approved: t('Approved', { defaultValue: '已通过' }),
+    rejected: t('Rejected', { defaultValue: '已驳回' }),
+  }
+  const canApply =
+    props.info.kind !== 'enterprise' &&
+    (!current || current.status === 'rejected')
+  return (
+    <Panel>
+      <dl className='grid gap-2'>
+        <div>
+          <dt>{t('Account type')}</dt>
+          <dd>
+            {props.info.kind === 'enterprise'
+              ? t('Enterprise')
+              : t('Individual')}
+          </dd>
+        </div>
+        {current && (
+          <>
+            <div>
+              <dt>{t('Company name', { defaultValue: '企业全称' })}</dt>
+              <dd>{current.company_name}</dd>
+            </div>
+            <div>
+              <dt>
+                {t('Unified social credit code', {
+                  defaultValue: '统一社会信用代码',
+                })}
+              </dt>
+              <dd>{current.credit_code}</dd>
+            </div>
+            <div>
+              <dt>{t('Status')}</dt>
+              <dd role='status'>{statusLabel[current.status]}</dd>
+              {current.status === 'rejected' && current.reject_reason && (
+                <>
+                  <dt>{t('Reason')}</dt>
+                  <dd>{current.reject_reason}</dd>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </dl>
+      {canApply && (
+        <form
+          className='mt-5 grid max-w-md gap-4'
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!apply.isPending && company.trim() && credit.trim()) {
+              apply.mutate()
+            }
+          }}
+        >
+          <label>
+            {t('Company name', { defaultValue: '企业全称' })}
+            <Input
+              required
+              autoComplete='organization'
+              maxLength={128}
+              value={company}
+              onChange={(e) => setCompany(e.target.value)}
+            />
+          </label>
+          <label>
+            {t('Unified social credit code', {
+              defaultValue: '统一社会信用代码',
+            })}
+            <Input
+              required
+              minLength={18}
+              maxLength={18}
+              pattern='[0-9A-HJ-NPQRTUWXY]{18}'
+              spellCheck={false}
+              autoComplete='off'
+              value={credit}
+              onChange={(e) => setCredit(e.target.value.toUpperCase())}
+            />
+          </label>
+          {apply.isError && (
+            <p role='alert'>{getServerErrorMessage(apply.error)}</p>
+          )}
+          <Button
+            type='submit'
+            className='dc-primary justify-self-start'
+            disabled={
+              apply.isPending || !company.trim() || credit.length !== 18
+            }
+          >
+            {t('Submit')}
+          </Button>
+        </form>
+      )}
+    </Panel>
+  )
+}
+
+type TeamAction =
+  | { kind: 'invite'; username: string }
+  | { kind: 'remove'; userId: number; name: string }
+  | { kind: 'revoke'; id: number; name: string }
+  | { kind: 'accept' | 'decline'; id: number }
+
+function EnterpriseMembers(props: { userId: number; info: Enterprise }) {
+  const { t } = useTranslation()
+  const cache = useQueryClient()
+  const [tab, setTab] = useState('members')
+  const [open, setOpen] = useState(false)
+  const [username, setUsername] = useState('')
+  const [confirmation, setConfirmation] =
+    useState<Extract<TeamAction, { kind: 'remove' | 'revoke' }>>()
+  const teamKey = ['domestic-enterprise-team', props.userId]
+  const incomingKey = ['domestic-enterprise-incoming', props.userId]
+  const team = useQuery({
+    queryKey: teamKey,
+    queryFn: ({ signal }) =>
+      readEnterpriseResource<Team>('/api/domestic/enterprise/members', signal),
+  })
+  const incoming = useQuery({
+    queryKey: incomingKey,
+    queryFn: ({ signal }) =>
+      readEnterpriseResource<Invitation[]>('/api/domestic/invitations', signal),
+  })
+  const action = useMutation({
+    retry: false,
+    mutationFn: async (operation: TeamAction) => {
+      const config = { skipErrorHandler: true }
+      switch (operation.kind) {
+        case 'invite':
+          return requireServerSuccess(
+            (
+              await api.post(
+                '/api/domestic/enterprise/invitations',
+                { username: operation.username },
+                config
+              )
+            ).data
+          )
+        case 'remove':
+          return requireServerSuccess(
+            (
+              await api.delete(
+                `/api/domestic/enterprise/members/${operation.userId}`,
+                config
+              )
+            ).data
+          )
+        case 'revoke':
+          return requireServerSuccess(
+            (
+              await api.post(
+                `/api/domestic/enterprise/invitations/${operation.id}/revoke`,
+                {},
+                config
+              )
+            ).data
+          )
+        case 'accept':
+        case 'decline':
+          return requireServerSuccess(
+            (
+              await api.post(
+                `/api/domestic/invitations/${operation.id}/respond`,
+                { decision: operation.kind },
+                config
+              )
+            ).data
+          )
+      }
+    },
+    onSuccess: async (_result, operation) => {
+      setOpen(false)
+      setUsername('')
+      setConfirmation(undefined)
+      if (operation.kind === 'invite') setTab('pending')
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: teamKey }),
+        cache.invalidateQueries({ queryKey: incomingKey }),
+        cache.invalidateQueries({
+          queryKey: ['domestic-workspace', props.userId],
+        }),
+        cache.invalidateQueries({
+          queryKey: ['domestic-workspaces', props.userId],
+        }),
+      ])
+    },
+  })
+  const members = team.data?.members ?? []
+  const pending = (team.data?.invitations ?? []).filter(
+    (row) => row.status === 'pending'
+  )
+  const received = incoming.data ?? []
+  const showingIncoming = tab === 'received'
+  const current = showingIncoming ? incoming : team
+  const company = t('Company name', { defaultValue: '企业全称' })
+  const canInvite = props.info.kind === 'enterprise'
+  return (
+    <Panel>
+      <div className='dc-toolbar'>
+        <Tabs
+          active={tab}
+          onChange={setTab}
+          items={[
+            {
+              id: 'members',
+              label: t('All members ({{total}})', { total: members.length }),
+            },
+            {
+              id: 'pending',
+              label: t('Pending invitations ({{total}})', {
+                total: pending.length,
+              }),
+            },
+            {
+              id: 'received',
+              label: t('Received invitations', { defaultValue: '收到的邀请' }),
+            },
+          ]}
+        />
+        {canInvite && (
+          <Button
+            className='dc-primary'
+            onClick={() => {
+              action.reset()
+              setOpen(true)
+            }}
+          >
+            {t('Invite members')}
+          </Button>
+        )}
+        <Button
+          size='sm'
+          variant='ghost'
+          onClick={() => void current.refetch()}
+        >
+          {t('Refresh')}
+        </Button>
+      </div>
+      {!canInvite && (
+        <p>{t('Verify an enterprise account to invite members.')}</p>
+      )}
+      {current.isPending && <p role='status'>{t('Loading…')}</p>}
+      {current.isError && (
+        <p role='alert'>{getServerErrorMessage(current.error)}</p>
+      )}
+      {action.isError && !open && !confirmation && (
+        <p role='alert'>{getServerErrorMessage(action.error)}</p>
+      )}
+      {team.isSuccess && tab === 'members' && (
+        <DataTable
+          headers={[t('Username'), t('Role'), t('Joined at'), t('Actions')]}
+          empty={t('No matching members')}
+          rows={members.map((m) => ({
+            id: String(m.user_id),
+            cells: [
+              m.username,
+              m.role === 'owner' ? t('Owner') : t('Member'),
+              new Date(m.created_at * 1000).toLocaleDateString(),
+              canInvite && m.user_id !== props.userId && m.role !== 'owner' ? (
+                <Button
+                  key='remove'
+                  variant='outline'
+                  size='sm'
+                  onClick={() => {
+                    action.reset()
+                    setConfirmation({
+                      kind: 'remove',
+                      userId: m.user_id,
+                      name: m.username,
+                    })
+                  }}
+                >
+                  {t('Remove')}
+                </Button>
+              ) : (
+                '—'
+              ),
+            ],
+          }))}
+        />
+      )}
+      {team.isSuccess && tab === 'pending' && (
+        <DataTable
+          headers={[t('Username'), t('Created at'), t('Actions')]}
+          empty={t('No invitations', { defaultValue: '暂无邀请' })}
+          rows={pending.map((v) => ({
+            id: String(v.id),
+            cells: [
+              v.username,
+              new Date(v.created_at * 1000).toLocaleDateString(),
+              <Button
+                key='revoke'
+                size='sm'
+                variant='outline'
+                disabled={action.isPending}
+                onClick={() => {
+                  action.reset()
+                  setConfirmation({
+                    kind: 'revoke',
+                    id: v.id,
+                    name: v.username,
+                  })
+                }}
+              >
+                {t('Revoke')}
+              </Button>,
+            ],
+          }))}
+        />
+      )}
+      {incoming.isSuccess && showingIncoming && (
+        <DataTable
+          headers={[company, t('Created at'), t('Actions')]}
+          empty={t('No invitations', { defaultValue: '暂无邀请' })}
+          rows={received.map((v) => ({
+            id: String(v.id),
+            cells: [
+              v.company_name,
+              new Date(v.created_at * 1000).toLocaleDateString(),
+              <div key='actions' className='flex gap-2'>
+                <Button
+                  size='sm'
+                  disabled={action.isPending}
+                  onClick={() => action.mutate({ kind: 'accept', id: v.id })}
+                >
+                  {t('Accept invitation', { defaultValue: '接受邀请' })}
+                </Button>
+                <Button
+                  size='sm'
+                  variant='outline'
+                  disabled={action.isPending}
+                  onClick={() => action.mutate({ kind: 'decline', id: v.id })}
+                >
+                  {t('Decline invitation', { defaultValue: '拒绝邀请' })}
+                </Button>
+              </div>,
+            ],
+          }))}
+        />
+      )}
+      <ConsoleDialog
+        open={open}
+        close={() => {
+          if (!action.isPending) setOpen(false)
+        }}
+        title={t('Invite members')}
+        description={t('Enter the exact username of a registered account.', {
+          defaultValue: '请输入已注册账户的完整用户名。',
+        })}
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!action.isPending && username.trim()) {
+              action.mutate({ kind: 'invite', username: username.trim() })
+            }
+          }}
+        >
+          <label>
+            {t('Username')}
+            <Input
+              required
+              value={username}
+              autoComplete='off'
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </label>
+          {action.isError && (
+            <p role='alert'>{getServerErrorMessage(action.error)}</p>
+          )}
+          <div className='flex justify-end gap-2'>
+            <Button
+              variant='outline'
+              type='button'
+              disabled={action.isPending}
+              onClick={() => setOpen(false)}
+            >
+              {t('Cancel')}
+            </Button>
+            <Button
+              type='submit'
+              disabled={action.isPending || !username.trim()}
+            >
+              {t('Confirm invitation')}
+            </Button>
+          </div>
+        </form>
+      </ConsoleDialog>
+      <ConfirmDialog
+        open={Boolean(confirmation)}
+        onOpenChange={(v) => {
+          if (!v && !action.isPending) setConfirmation(undefined)
+        }}
+        isLoading={action.isPending}
+        destructive
+        title={
+          confirmation?.kind === 'revoke'
+            ? t('Revoke invitation?', { defaultValue: '撤销邀请？' })
+            : t('Remove member?', { defaultValue: '移除成员？' })
+        }
+        desc={confirmation?.name ?? ''}
+        confirmText={
+          confirmation?.kind === 'revoke' ? t('Revoke') : t('Remove')
+        }
+        handleConfirm={() => {
+          if (confirmation && !action.isPending) action.mutate(confirmation)
+        }}
+      >
+        {action.isError && (
+          <p role='alert'>{getServerErrorMessage(action.error)}</p>
+        )}
+      </ConfirmDialog>
+    </Panel>
+  )
+}

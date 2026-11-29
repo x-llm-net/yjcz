@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -53,10 +54,15 @@ import {
   getAffiliateCode,
   saveAffiliateCode,
 } from '@/features/auth/lib/storage'
+import type { ApiResponse } from '@/features/auth/types'
 import { useStatus } from '@/hooks/use-status'
+import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
-import { createServerError } from '@/lib/server-error-message'
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 export function SignUpForm({
@@ -66,12 +72,33 @@ export function SignUpForm({
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
+  const [campaignCode, setCampaignCode] = useState('')
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
+  const validCampaignCode = /^[A-Z0-9]{4}$/.test(campaignCode)
+  const campaign = useQuery({
+    queryKey: ['domestic-campaign-preview', campaignCode],
+    enabled: validCampaignCode,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const response = await api.post<
+        ApiResponse<{ title: string; amount_fen: number }>
+      >(
+        '/api/domestic/campaigns/preview',
+        { code: campaignCode },
+        { signal, skipErrorHandler: true }
+      )
+      const preview = requireServerSuccess(response.data).data
+      if (!preview) throw new Error('missing_campaign_preview')
+      return preview
+    },
+  })
 
   const { status } = useStatus()
   const {
@@ -176,6 +203,7 @@ export function SignUpForm({
         email: data.email || undefined,
         verification_code: verificationCode || undefined,
         aff_code: getAffiliateCode(),
+        campaign_code: campaignCode || undefined,
         turnstile: turnstileToken,
       })
 
@@ -373,6 +401,59 @@ export function SignUpForm({
             </div>
           </>
         )}
+
+        <div className='grid gap-2'>
+          <Label htmlFor='sign-up-campaign'>
+            {t('Campaign invitation code')} ({t('Optional')})
+          </Label>
+          <div className='flex items-center gap-2'>
+            <Input
+              id='sign-up-campaign'
+              value={campaignCode}
+              maxLength={4}
+              pattern='[A-Z0-9]{4}'
+              autoComplete='off'
+              autoCapitalize='characters'
+              spellCheck={false}
+              disabled={isLoading}
+              aria-describedby='sign-up-campaign-preview'
+              placeholder={t('Four letters or digits')}
+              onChange={(event) =>
+                setCampaignCode(event.target.value.toUpperCase())
+              }
+            />
+            {campaignCode && (
+              <Button
+                type='button'
+                variant='outline'
+                disabled={isLoading}
+                onClick={() => setCampaignCode('')}
+              >
+                {t('Clear')}
+              </Button>
+            )}
+          </div>
+          <div
+            id='sign-up-campaign-preview'
+            aria-live='polite'
+            className='text-muted-foreground text-sm'
+          >
+            {campaignCode &&
+              !validCampaignCode &&
+              t('Enter four letters or digits.')}
+            {validCampaignCode && campaign.isLoading && t('Loading…')}
+            {validCampaignCode &&
+              campaign.isError &&
+              t('Edit or clear the campaign code to continue.')}
+            {validCampaignCode &&
+              campaign.isSuccess &&
+              t('{{name}} · ¥{{credit}} registration credit', {
+                name: campaign.data.title,
+                credit: (campaign.data.amount_fen / 100).toFixed(2),
+                defaultValue: '{{name}} · 注册赠送 ¥{{credit}}',
+              })}
+          </div>
+        </div>
 
         {/* Turnstile */}
         {isTurnstileEnabled && (

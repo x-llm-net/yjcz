@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Outlet, useRouterState } from '@tanstack/react-router'
+import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import {
   Activity,
   BookOpen,
@@ -40,6 +40,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { DomesticAuthPage } from './auth-page'
@@ -47,6 +48,9 @@ import { DomesticConsolePages } from './console-pages'
 import { getDomesticPreview } from './demo-access'
 import { DomesticPlaygroundPage } from './playground-page'
 import { DomesticPublicPages } from './public-pages'
+import { DomesticCampaigns } from './workspace-campaigns'
+import { DomesticWorkspaceEnterprise } from './workspace-enterprise'
+import { DomesticEnterpriseReview } from './workspace-enterprise-review'
 import { DomesticWorkspaceKeys } from './workspace-keys'
 import { DomesticWorkspacePage } from './workspace-page'
 import { DomesticWorkspaceUsage } from './workspace-usage'
@@ -63,6 +67,7 @@ const consoleSections = [
   'bills',
   'recharge',
   'activity',
+  'reviews',
 ] as const
 
 type Section = (typeof consoleSections)[number]
@@ -200,7 +205,12 @@ function ConsoleShell({ section }: { section: Section }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const hasPreview = Boolean(getDomesticPreview())
   const user = useAuthStore((state) => state.auth.user)
-  let content = <DomesticConsolePages section={section} />
+  let content =
+    section === 'reviews' ? (
+      <DomesticEnterpriseReview />
+    ) : (
+      <DomesticConsolePages section={section} />
+    )
   if (user && (section === 'overview' || section === 'projects')) {
     content = (
       <DomesticWorkspacePage
@@ -209,11 +219,17 @@ function ConsoleShell({ section }: { section: Section }) {
       />
     )
   }
+  if (user && section === 'activity') {
+    content = <DomesticCampaigns />
+  }
   if (user && section === 'keys') {
     content = <DomesticWorkspaceKeys userId={user.id} />
   }
   if (user && (section === 'usage' || section === 'bills')) {
     content = <DomesticWorkspaceUsage userId={user.id} mode={section} />
+  }
+  if (user && (section === 'identity' || section === 'members')) {
+    content = <DomesticWorkspaceEnterprise userId={user.id} mode={section} />
   }
   if (!hasPreview && !user) {
     content = (
@@ -263,11 +279,26 @@ function ConsoleShell({ section }: { section: Section }) {
       text: t('Account recharge', { defaultValue: '账户充值' }),
       icon: Wallet,
     },
-    {
-      id: 'activity',
-      text: t('Campaign management', { defaultValue: '活动管理' }),
-      icon: Gift,
-    },
+    ...((hasPreview && !user) || user?.role === ROLE.SUPER_ADMIN
+      ? [
+          {
+            id: 'activity',
+            text: t('Campaign management', { defaultValue: '活动管理' }),
+            icon: Gift,
+          },
+        ]
+      : []),
+    ...(user?.role === ROLE.SUPER_ADMIN
+      ? [
+          {
+            id: 'reviews',
+            text: t('Enterprise verification reviews', {
+              defaultValue: '企业认证审核',
+            }),
+            icon: ShieldCheck,
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -279,16 +310,18 @@ function ConsoleShell({ section }: { section: Section }) {
         </div>
         <nav aria-label={t('Account management', { defaultValue: '账户管理' })}>
           {sections.map(({ id, text, icon: Icon }) => (
-            <a
+            <Link
               key={id}
-              aria-current={section === id ? 'page' : undefined}
-              href={
-                id === 'overview' ? '/portal/account' : `/portal/account/${id}`
-              }
+              to='/portal/$'
+              params={{
+                _splat: id === 'overview' ? 'account' : `account/${id}`,
+              }}
+              activeOptions={{ exact: true }}
+              onClick={() => setSidebarOpen(false)}
             >
               <Icon aria-hidden='true' />
               {text}
-            </a>
+            </Link>
           ))}
         </nav>
         <a className='domestic-sidebar-exit' href='/portal/models'>

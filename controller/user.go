@@ -223,12 +223,16 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Password registration has been disabled by administrator, please use third-party account verification")
 		return
 	}
-	var user model.User
-	err := common.DecodeJson(c.Request.Body, &user)
+	var payload struct {
+		model.User
+		CampaignCode string `json:"campaign_code"`
+	}
+	err := common.DecodeJson(c.Request.Body, &payload)
 	if err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	user := payload.User
 	user.Username = strings.TrimSpace(user.Username)
 	user.Email = model.NormalizeEmail(user.Email)
 	if user.Username == "" {
@@ -283,7 +287,15 @@ func Register(c *gin.Context) {
 	if common.EmailVerificationEnabled {
 		cleanUser.Email = user.Email
 	}
-	if err := cleanUser.Insert(inviterId); err != nil {
+	if err := registerWithDomesticCampaign(c, &cleanUser, inviterId, payload.CampaignCode); err != nil {
+		if message := domesticCampaignCodeError(err); message != nil {
+			common.ApiError(c, message)
+			return
+		}
+		if errors.Is(err, model.ErrDomesticCampaignAmount) {
+			common.ApiError(c, common.NewMessage("The campaign code is invalid or unavailable."))
+			return
+		}
 		if errors.Is(err, model.ErrEmailAlreadyTaken) {
 			common.ApiErrorT(c, "Email address is already in use")
 			return

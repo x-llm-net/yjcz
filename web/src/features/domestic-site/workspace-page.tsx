@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { getUserProfile } from '@/features/profile/api'
 import { api } from '@/lib/api'
@@ -40,7 +41,23 @@ type Project = {
   is_default: boolean
 }
 type Workspace = { account: { id: number }; projects: Project[] }
+type WorkspaceChoice = {
+  id: number
+  kind: 'personal' | 'enterprise'
+  role: 'owner' | 'member'
+  company_name: string
+}
 type Result<T> = { success: boolean; data?: T; message?: string }
+
+async function readWorkspace<T>(path: string, signal: AbortSignal) {
+  const response = await api.get<Result<T>>(path, {
+    signal,
+    skipErrorHandler: true,
+  })
+  const result = requireServerSuccess(response.data)
+  if (!result.data) throw new Error('missing_workspace')
+  return result.data
+}
 
 export function DomesticWorkspacePage({
   userId,
@@ -54,19 +71,35 @@ export function DomesticWorkspacePage({
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const queryKey = ['domestic-workspace', userId]
-  const workspace = useQuery({
-    queryKey,
-    queryFn: async () => {
-      const response = await api.get<Result<Workspace>>(
-        '/api/domestic/workspace',
-        { skipErrorHandler: true }
-      )
-      const result = requireServerSuccess(response.data)
-      if (!result.data) throw new Error('missing_workspace')
-      return result.data
-    },
+  const [chosenID, setChosenID] = useState<number>()
+  const choices = useQuery({
+    queryKey: ['domestic-workspaces', userId],
+    enabled: projects,
+    queryFn: ({ signal }) =>
+      readWorkspace<WorkspaceChoice[]>('/api/domestic/workspaces', signal),
   })
+  const selected =
+    projects && choices.isSuccess
+      ? (choices.data.find((choice) => choice.id === chosenID) ??
+        choices.data.find((choice) => choice.role === 'owner'))
+      : undefined
+  const sharedID = selected?.role === 'member' ? selected.id : undefined
+  const ownKey = ['domestic-workspace', userId]
+  const canReadWorkspace = !projects || !!selected
+  const workspace = useQuery({
+    queryKey: sharedID
+      ? ['domestic-scoped-workspace', userId, sharedID]
+      : ownKey,
+    enabled: canReadWorkspace,
+    queryFn: ({ signal }) =>
+      readWorkspace<Workspace>(
+        sharedID
+          ? `/api/domestic/workspaces/${sharedID}`
+          : '/api/domestic/workspace',
+        signal
+      ),
+  })
+  const canCreate = selected?.role === 'owner' && workspace.isSuccess
   const profile = useQuery({
     queryKey: ['domestic-account-balance', userId],
     queryFn: async () => requireServerSuccess(await getUserProfile()).data,
@@ -88,13 +121,13 @@ export function DomesticWorkspacePage({
       setOpen(false)
       setName('')
       setDescription('')
-      await queryClient.invalidateQueries({ queryKey })
+      await queryClient.invalidateQueries({ queryKey: ownKey })
     },
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (name.trim() && !create.isPending) create.mutate()
+    if (canCreate && name.trim() && !create.isPending) create.mutate()
   }
 
   return (
@@ -106,7 +139,7 @@ export function DomesticWorkspacePage({
             : t('Account overview', { defaultValue: '账户概览' })
         }
       >
-        {projects && workspace.data && (
+        {canCreate && (
           <Button
             className='dc-primary'
             onClick={() => {
@@ -119,20 +152,55 @@ export function DomesticWorkspacePage({
           </Button>
         )}
       </PageTitle>
-      {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
-      {workspace.isError && (
+      {projects && choices.isSuccess && choices.data.length > 1 && (
+        <label className='grid gap-1 text-sm'>
+          {t('Workspaces')}
+          <NativeSelect
+            value={selected?.id ?? ''}
+            onChange={(event) => {
+              setOpen(false)
+              setChosenID(Number(event.target.value))
+            }}
+          >
+            {choices.data.map((choice) => (
+              <NativeSelectOption key={choice.id} value={choice.id}>
+                {choice.company_name ||
+                  (choice.kind === 'personal'
+                    ? t('Individual')
+                    : t('Enterprise'))}
+                {' · '}
+                {choice.role === 'owner' ? t('Owner') : t('Member')}
+                {' #'}
+                {choice.id}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
+      )}
+      {((projects && choices.isPending) ||
+        (canReadWorkspace && workspace.isPending)) && (
+        <p role='status'>{t('Loading…')}</p>
+      )}
+      {((projects && (choices.isError || (choices.isSuccess && !selected))) ||
+        (canReadWorkspace && workspace.isError)) && (
         <Panel>
           <p role='alert'>
             {t('Failed to access account workspace', {
               defaultValue: '无法读取账户和项目',
             })}
           </p>
-          <Button variant='outline' onClick={() => void workspace.refetch()}>
+          <Button
+            variant='outline'
+            onClick={() => {
+              if (canReadWorkspace) void workspace.refetch()
+              else void choices.refetch()
+            }}
+          >
             {t('Retry')}
           </Button>
         </Panel>
       )}
-      {workspace.data && !projects && (
+      {workspace.isSuccess && !projects && (
         <Panel>
           <dl className='dc-kv'>
             <dt>{t('Account ID', { defaultValue: '账户 ID' })}</dt>
@@ -150,7 +218,7 @@ export function DomesticWorkspacePage({
           </Button>
         </Panel>
       )}
-      {workspace.data && projects && (
+      {selected && workspace.isSuccess && (
         <div className='dc-projects'>
           {workspace.data.projects.map((project) => (
             <article className='dc-project' key={project.id}>
@@ -170,7 +238,7 @@ export function DomesticWorkspacePage({
         </div>
       )}
       <ConsoleDialog
-        open={open}
+        open={open && canCreate}
         close={() => {
           if (!create.isPending) setOpen(false)
         }}

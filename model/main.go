@@ -389,6 +389,12 @@ func migrateDB() error {
 	if err := MigrateDomesticKeys(DB); err != nil {
 		return fmt.Errorf("migrate domestic project keys: %w", err)
 	}
+	if err := MigrateDomesticCampaign(DB); err != nil {
+		return fmt.Errorf("migrate domestic signup campaigns: %w", err)
+	}
+	if err := MigrateDomesticEnterprise(DB); err != nil {
+		return fmt.Errorf("migrate domestic enterprise accounts: %w", err)
+	}
 	if err := EnsureLegacyAccessTokenRetireAt(common.GetTimestamp()); err != nil {
 		return fmt.Errorf("initialize legacy access token deadline: %w", err)
 	}

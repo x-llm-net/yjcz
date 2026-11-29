@@ -1,0 +1,114 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+
+import { formatLogQuota } from '@/lib/format'
+
+import { DomesticWorkspacePage } from '../workspace-page'
+
+const transport = vi.hoisted(() => ({ get: vi.fn(), getProfile: vi.fn() }))
+vi.mock('@/lib/api', () => ({ api: transport }))
+vi.mock('@/features/profile/api', () => ({
+  getUserProfile: transport.getProfile,
+}))
+
+test('projects and account balance follow their authorized accounts when switching workspaces', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const ok = (data: unknown) => ({ data: { success: true, data } })
+  const choices = [
+    {
+      id: 2,
+      role: 'member',
+      kind: 'enterprise',
+      company_name: 'Shared company',
+    },
+    { id: 8, role: 'owner', kind: 'personal', company_name: '' },
+  ]
+  const own = {
+    account: { id: 8 },
+    projects: [{ id: 11, name: 'My own project' }],
+  }
+  const shared = {
+    account: { id: 2 },
+    projects: [{ id: 13, is_default: true, description: 'Company default' }],
+  }
+  let releaseShared!: (response: ReturnType<typeof ok>) => void
+  const sharedPending = new Promise<ReturnType<typeof ok>>((resolve) => {
+    releaseShared = resolve
+  })
+  let revoked = false
+  transport.get.mockImplementation((path: string) => {
+    if (path === '/api/domestic/workspaces') return ok(choices)
+    if (path === '/api/domestic/workspace') return ok(own)
+    if (path === '/api/domestic/workspaces/2') {
+      if (revoked) throw new Error('Account not found')
+      return sharedPending
+    }
+    throw new Error(path)
+  })
+  transport.getProfile.mockResolvedValue({
+    success: true,
+    data: { quota: 2500000 },
+  })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspacePage projects userId={23} />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText('My own project')).toBeVisible()
+  expect(screen.getByRole('button', { name: '新建项目' })).toBeVisible()
+  const selector = screen.getByRole('combobox', { name: 'Workspaces' })
+  expect(selector).toHaveValue('8')
+  fireEvent.change(selector, { target: { value: '2' } })
+  expect(screen.queryByText('My own project')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: '新建项目' })
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeVisible()
+  releaseShared(ok(shared))
+  expect(await screen.findByText('Company default')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: '新建项目' })
+  ).not.toBeInTheDocument()
+  expect(transport.getProfile).not.toHaveBeenCalled()
+
+  revoked = true
+  await act(async () => {
+    await client.invalidateQueries({
+      queryKey: ['domestic-scoped-workspace', 23, 2],
+    })
+  })
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByText('Company default')).not.toBeInTheDocument()
+
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspacePage projects={false} userId={23} />
+    </QueryClientProvider>
+  )
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  expect(await screen.findByText('8')).toBeVisible()
+  await waitFor(() =>
+    expect(screen.getByText(formatLogQuota(2500000))).toBeVisible()
+  )
+})
