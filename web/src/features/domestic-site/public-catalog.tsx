@@ -34,6 +34,7 @@ export function PublicModelCard(props: { model: PublicModel }) {
   const { t } = useTranslation()
   const labels = usePublicLabels()
   const { model } = props
+  const outputs = model.record.output_modalities
   return (
     <a
       className={`dp-model-card dp-${model.family.key}`}
@@ -47,10 +48,20 @@ export function PublicModelCard(props: { model: PublicModel }) {
         </div>
         <ArrowUpRight size={16} />
       </div>
-      <div className='dp-card-data'>
-        <span>{t('Context window', { defaultValue: '上下文长度' })}</span>
-        <strong>{publicContext(model.record.context_length)}</strong>
-      </div>
+      {!!outputs?.length && (
+        <div className='dp-card-data'>
+          <span>{t('Output modality')}</span>
+          <strong>
+            {outputs.map((value) => labels.modalities[value]).join(' / ')}
+          </strong>
+        </div>
+      )}
+      {!!model.record.context_length && (
+        <div className='dp-card-data'>
+          <span>{t('Context window', { defaultValue: '上下文长度' })}</span>
+          <strong>{publicContext(model.record.context_length)}</strong>
+        </div>
+      )}
       {hasPublicMediaPricing(model.record) ? (
         <div className='dp-card-data'>
           <span>{t('Media pricing')}</span>
@@ -88,6 +99,7 @@ export function PublicCatalog(props: {
   )
   const [familyFilter, setFamilyFilter] = useState<string[]>([])
   const [modalityFilter, setModalityFilter] = useState<string[]>([])
+  const [outputFilter, setOutputFilter] = useState('')
   const [context, setContext] = useState(0)
   const [sort, setSort] = useState('recommended')
   const [grid, setGrid] = useState(false)
@@ -99,6 +111,8 @@ export function PublicCatalog(props: {
       (!familyFilter.length || familyFilter.includes(family.key)) &&
       (!modalityFilter.length ||
         record.input_modalities?.some((m) => modalityFilter.includes(m))) &&
+      (!outputFilter ||
+        record.output_modalities?.some((m) => m === outputFilter)) &&
       (!context || (record.context_length ?? 0) >= context) &&
       [id, name, labels.authors[family.key]]
         .join(' ')
@@ -121,10 +135,16 @@ export function PublicCatalog(props: {
   const allModalities = Object.keys(
     labels.modalities
   ) as (keyof typeof labels.modalities)[]
+  const outputOptions = allModalities.filter((value) =>
+    props.models.some((model) =>
+      model.record.output_modalities?.includes(value)
+    )
+  )
   const reset = () => {
     setSearch('')
     setFamilyFilter([])
     setModalityFilter([])
+    setOutputFilter('')
     setContext(0)
   }
   return (
@@ -212,6 +232,23 @@ export function PublicCatalog(props: {
               </label>
             ))}
           </fieldset>
+          {outputOptions.length > 0 && (
+            <fieldset>
+              <legend>{t('Output modality')}</legend>
+              <NativeSelect
+                aria-label={t('Output modality')}
+                value={outputFilter}
+                onChange={(event) => setOutputFilter(event.target.value)}
+              >
+                <NativeSelectOption value=''>{t('All')}</NativeSelectOption>
+                {outputOptions.map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {labels.modalities[value]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </fieldset>
+          )}
           <fieldset>
             <legend>{t('Model author', { defaultValue: '模型作者' })}</legend>
             {publicFamilies
@@ -324,6 +361,7 @@ export function PublicCatalog(props: {
                   <thead>
                     <tr>
                       <th>{t('Model', { defaultValue: '模型' })}</th>
+                      <th>{t('Output modality')}</th>
                       <th>
                         {t('Context window', { defaultValue: '上下文长度' })}
                       </th>
@@ -366,6 +404,11 @@ export function PublicCatalog(props: {
                               {copiedText === m.id ? <Check /> : <Copy />}
                             </Button>
                           </div>
+                        </td>
+                        <td>
+                          {m.record.output_modalities
+                            ?.map((value) => labels.modalities[value])
+                            .join(' / ') || '—'}
                         </td>
                         <td>{publicContext(m.record.context_length)}</td>
                         <td>{publicContext(m.record.max_output_tokens)}</td>

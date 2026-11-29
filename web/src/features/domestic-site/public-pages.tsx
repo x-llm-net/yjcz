@@ -10,6 +10,7 @@ import {
   FolderKey,
   Layers3,
   SlidersHorizontal,
+  SquareTerminal,
 } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -325,6 +326,13 @@ function ModelPage(props: {
         .filter(Boolean)
         .join(' / '),
     ],
+    [
+      t('Output modality'),
+      record.output_modalities
+        ?.map((m) => labels.modalities[m])
+        .filter(Boolean)
+        .join(' / '),
+    ],
     [t('Supported endpoints'), endpoints?.join(' / ')],
   ].filter(([, value]) => value)
   const copyModelId = (
@@ -386,22 +394,25 @@ function ModelPage(props: {
             )}
           </div>
         </div>
-        {publicPlaygroundModes(model).length > 0 && (
-          <Button
-            className='dp-black-button'
-            render={
-              <a
-                href={`/portal/playground/${encodeURIComponent(props.model.id)}`}
-              />
-            }
-          >
-            {t('Try model', { defaultValue: '立即体验' })}
+        <div className='dp-model-actions'>
+          {publicPlaygroundModes(model).length > 0 && (
+            <Button
+              className='dp-black-button'
+              render={
+                <a
+                  href={`/portal/playground/${encodeURIComponent(model.id)}`}
+                />
+              }
+            >
+              <SquareTerminal aria-hidden='true' />
+              {t('Try model', { defaultValue: '立即体验' })}
+            </Button>
+          )}
+          <Button variant='outline' render={<a href='#quickstart' />}>
+            <Code2 aria-hidden='true' />
+            {t('Call the API', { defaultValue: '调用 API' })}
           </Button>
-        )}
-        <Button variant='outline' render={<a href='#quickstart' />}>
-          <Code2 />
-          {t('Call the API', { defaultValue: '调用 API' })}
-        </Button>
+        </div>
       </header>
       {record.description && (
         <p className='dp-model-description'>{record.description}</p>

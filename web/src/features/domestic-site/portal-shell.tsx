@@ -345,6 +345,19 @@ function ConsoleShell({ section }: { section: Section }) {
               params={{
                 _splat: id === 'overview' ? 'account' : `account/${id}`,
               }}
+              search={(current: Record<string, unknown>) => {
+                if (!user) return {}
+                if (id === 'keys' || id === 'usage') {
+                  return {
+                    account_id: current.account_id,
+                    project_id: current.project_id,
+                  }
+                }
+                if (id === 'members' || id === 'bills') {
+                  return { account_id: current.account_id }
+                }
+                return {}
+              }}
               activeOptions={{ exact: true }}
               onClick={() => setSidebarOpen(false)}
             >
