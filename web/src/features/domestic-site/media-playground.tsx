@@ -159,6 +159,8 @@ export function MediaPlayground(props: {
       Number(seconds) <= 15 &&
       allowedSizes.includes(size))
   const allowed = !!apiKey && props.liveReady
+  const priceUnavailable = props.model.record.pricing_available === false
+  const canGenerate = allowed && valid && !priceUnavailable && !!prompt.trim()
   useEffect(
     () => () => {
       post.current?.abort()
@@ -241,7 +243,7 @@ export function MediaPlayground(props: {
   }
   async function generate(event: FormEvent) {
     event.preventDefault()
-    if (!prompt.trim() || !allowed || !valid || post.current || busy) return
+    if (!canGenerate || post.current || busy) return
     const controller = new AbortController()
     post.current = controller
     setError(undefined)
@@ -472,10 +474,10 @@ export function MediaPlayground(props: {
           </div>
         )}
         <div className='domestic-play-actions'>
-          <Button
-            type='submit'
-            disabled={!allowed || busy || !valid || !prompt.trim()}
-          >
+          {priceUnavailable && (
+            <small role='status'>{t('Pricing unavailable')}</small>
+          )}
+          <Button type='submit' disabled={!canGenerate || busy}>
             {busy ? t('Processing') : t('Generate')}
           </Button>
         </div>

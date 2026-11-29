@@ -252,3 +252,40 @@ test('a fresh video page looks up a copied task with the project key without gen
     ['GET', '/v1/videos/task_original%2BCase/content', 'Bearer project-key'],
   ])
 })
+
+test('media with no public rate blocks new generation and still checks an existing video', async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ status: 'failed' }))
+  vi.stubGlobal('fetch', fetcher)
+  render(
+    <MediaPlayground
+      kind='video'
+      model={{
+        ...publicPreview[0],
+        id: 'MiniMax-H3',
+        record: { ...publicPreview[0].record, pricing_available: false },
+      }}
+      apiKey='project-key'
+      liveReady
+    />
+  )
+  fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), {
+    target: { value: 'Lake' },
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('Pricing unavailable')
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled()
+  const form = screen.getByRole('textbox', { name: 'Prompt' }).closest('form')
+  expect(form).not.toBeNull()
+  if (form) fireEvent.submit(form)
+  expect(fetcher).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Look up a video task' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Task ID' }), {
+    target: { value: 'task_previous' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  expect(await screen.findByText('task_previous')).toBeVisible()
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+    '/v1/videos/task_previous',
+    expect.objectContaining({ method: 'GET' })
+  )
+})
