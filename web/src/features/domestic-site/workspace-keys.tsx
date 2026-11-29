@@ -32,7 +32,13 @@ import {
   requireServerSuccess,
 } from '@/lib/server-error-message'
 
-import { ConsoleDialog, DataTable, PageTitle, Panel } from './console-ui'
+import {
+  ConsoleDialog,
+  DataTable,
+  PageTitle,
+  Panel,
+  SearchBox,
+} from './console-ui'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
 
@@ -58,15 +64,24 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   const { t } = useTranslation()
   const scope = useProjectScope(userId, false)
   const { project, projects, workspace } = scope
-  const enterprise = workspace.data?.account?.kind === 'enterprise'
-  const canManage = scope.isOwner || project?.project_role === 'admin'
+  const account = workspace.data?.account
+  const canBrowseAll =
+    scope.isOwner || workspace.data?.membership?.role === 'admin'
+  const allProjects =
+    canBrowseAll &&
+    scope.projectId === undefined &&
+    scope.searchParams.get('key_scope') === 'account'
+  const canManage =
+    allProjects || scope.isOwner || project?.project_role === 'admin'
   return (
     <section className='dc'>
       <PageTitle
         title={t('API Keys')}
-        description={t(
-          'Create and manage credentials for the current project.'
-        )}
+        description={
+          allProjects
+            ? undefined
+            : t('Create and manage credentials for the current project.')
+        }
       />
       <Panel>
         <WorkspaceAccountPicker scope={scope} />
@@ -83,52 +98,71 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
             </Button>
           </div>
         )}
-        {workspace.isSuccess && !project && <p>{t('No matching projects')}</p>}
-        {workspace.isSuccess && projects.length > 0 && (
-          <>
-            <div className='dc-toolbar'>
-              <label htmlFor='domestic-key-project'>{t('Project')}</label>
-              <NativeSelect
-                id='domestic-key-project'
-                value={project?.id ?? ''}
-                onChange={(event) =>
-                  scope.select(scope.accountId, Number(event.target.value))
-                }
-              >
-                {!project && (
-                  <NativeSelectOption value='' disabled>
-                    {t('No matching projects')}
-                  </NativeSelectOption>
-                )}
-                {projects.map((item) => (
-                  <NativeSelectOption key={item.id} value={item.id}>
-                    {item.is_default ? t('Default project') : item.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </div>
-            {project && (
-              <ProjectKeys
-                key={`${userId}-${project.id}`}
-                projectId={project.id}
-                projectName={
-                  project.is_default ? t('Default project') : project.name
-                }
-                userId={userId}
-                canManage={canManage}
-                enterprise={enterprise}
-              />
-            )}
-          </>
+        {workspace.isSuccess && !project && !allProjects && (
+          <p>{t('No matching projects')}</p>
         )}
+        {workspace.isSuccess &&
+          account &&
+          (projects.length > 0 || canBrowseAll) && (
+            <>
+              <div className='dc-toolbar'>
+                <label htmlFor='domestic-key-project'>{t('Project')}</label>
+                <NativeSelect
+                  id='domestic-key-project'
+                  value={allProjects ? 'all' : (project?.id ?? '')}
+                  onChange={(event) => {
+                    if (event.target.value === 'all') {
+                      scope.replaceSearchParams({
+                        project_id: '',
+                        key_scope: 'account',
+                      })
+                      return
+                    }
+                    scope.select(scope.accountId, Number(event.target.value))
+                    if (scope.searchParams.has('key_scope')) {
+                      scope.replaceSearchParams({ key_scope: '' })
+                    }
+                  }}
+                >
+                  {!project && !allProjects && (
+                    <NativeSelectOption value='' disabled>
+                      {t('No matching projects')}
+                    </NativeSelectOption>
+                  )}
+                  {canBrowseAll && (
+                    <NativeSelectOption value='all'>
+                      {t('All projects')}
+                    </NativeSelectOption>
+                  )}
+                  {projects.map((item) => (
+                    <NativeSelectOption key={item.id} value={item.id}>
+                      {item.is_default ? t('Default project') : item.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+              {(allProjects || project) && (
+                <ProjectKeys
+                  key={`${userId}-${account.id}-${allProjects ? 'all' : project?.id}`}
+                  accountId={account.id}
+                  projectId={allProjects ? undefined : project?.id}
+                  projects={projects}
+                  userId={userId}
+                  canManage={canManage}
+                  enterprise={account.kind === 'enterprise'}
+                />
+              )}
+            </>
+          )}
       </Panel>
     </section>
   )
 }
 
 function ProjectKeys(props: {
-  projectId: number
-  projectName: string
+  accountId: number
+  projectId?: number
+  projects: { id: number; name: string; is_default: boolean }[]
   userId: number
   canManage: boolean
   enterprise: boolean
@@ -141,9 +175,20 @@ function ProjectKeys(props: {
   const [kind, setKind] = useState<KeyKind>('personal')
   const [secret, setSecret] = useState('')
   const [toDisable, setToDisable] = useState<KeyRow>()
+  const [ownerSearch, setOwnerSearch] = useState('')
   const cache = useQueryClient()
-  const path = `/api/domestic/projects/${props.projectId}/keys`
-  const queryKey = ['domestic-project-keys', props.userId, props.projectId]
+  const allProjects = props.projectId === undefined
+  const accountQueryKey = [
+    'domestic-account-keys',
+    props.userId,
+    props.accountId,
+  ]
+  const path = allProjects
+    ? `/api/domestic/workspaces/${props.accountId}/keys`
+    : `/api/domestic/projects/${props.projectId}/keys`
+  const queryKey = allProjects
+    ? accountQueryKey
+    : ['domestic-project-keys', props.userId, props.projectId]
   const keys = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
@@ -177,30 +222,38 @@ function ProjectKeys(props: {
       setCreating(false)
       setName('')
       void cache.invalidateQueries({ queryKey })
+      void cache.invalidateQueries({ queryKey: accountQueryKey })
     },
   })
   const disable = useMutation({
     retry: false,
-    mutationFn: async (id: number) => {
+    mutationFn: async (row: KeyRow) => {
+      const projectId = props.projectId ?? row.project_id
       const { data } = await api.post<Result<unknown>>(
-        `${path}/${id}/disable`,
+        `/api/domestic/projects/${projectId}/keys/${row.id}/disable`,
         {},
         { skipErrorHandler: true }
       )
       requireServerSuccess(data)
     },
-    onSuccess: async (_data, id) => {
+    onSuccess: async (_data, row) => {
       await cache.cancelQueries({ queryKey })
       cache.setQueryData<KeyRow[]>(queryKey, (rows) =>
-        rows?.map((row) => (row.id === id ? { ...row, enabled: false } : row))
+        rows?.map((item) =>
+          item.id === row.id ? { ...item, enabled: false } : item
+        )
       )
       setToDisable(undefined)
       void cache.invalidateQueries({ queryKey })
+      const otherKey = allProjects
+        ? ['domestic-project-keys', props.userId, row.project_id]
+        : accountQueryKey
+      void cache.invalidateQueries({ queryKey: otherKey })
     },
   })
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!name.trim() || create.isPending) return
+    if (allProjects || !name.trim() || create.isPending) return
     const expiredTime = expiry
       ? Math.floor(Date.parse(expiry) / 1000)
       : undefined
@@ -218,22 +271,51 @@ function ProjectKeys(props: {
       ...(expiredTime !== undefined && { expired_time: expiredTime }),
     })
   }
+  const projectNames = new Map(
+    props.projects.map((project) => [
+      project.id,
+      project.is_default ? t('Default project') : project.name,
+    ])
+  )
+  const ownerQuery = ownerSearch.trim().toLocaleLowerCase()
+  const rows = keys.data?.filter((row) => {
+    if (!allProjects || !ownerQuery) return true
+    const owner =
+      row.kind === 'project'
+        ? projectNames.get(row.project_id)
+        : row.creator_username
+    return owner?.toLocaleLowerCase().includes(ownerQuery)
+  })
+  let empty = t('No API keys in this project')
+  if (allProjects) {
+    empty = ownerQuery
+      ? t('No matching results')
+      : t('No API keys in this account')
+  }
   return (
     <>
       <div className='dc-toolbar'>
-        <Button
-          onClick={() => {
-            create.reset()
-            setName('')
-            setExpiry('')
-            setInvalidExpiry(false)
-            setKind('personal')
-            setCreating(true)
-          }}
-        >
-          <Plus size={15} />
-          {t('Create API key')}
-        </Button>
+        {allProjects ? (
+          <SearchBox
+            value={ownerSearch}
+            onChange={setOwnerSearch}
+            placeholder={t('Search by owner')}
+          />
+        ) : (
+          <Button
+            onClick={() => {
+              create.reset()
+              setName('')
+              setExpiry('')
+              setInvalidExpiry(false)
+              setKind('personal')
+              setCreating(true)
+            }}
+          >
+            <Plus size={15} />
+            {t('Create API key')}
+          </Button>
+        )}
       </div>
       {keys.isPending && <p role='status'>{t('Loading…')}</p>}
       {keys.isError && (
@@ -248,38 +330,41 @@ function ProjectKeys(props: {
           </Button>
         </div>
       )}
-      {keys.isSuccess && (
+      {keys.isSuccess && rows && (
         <DataTable
           headers={[
             t('Name'),
             t('API Key'),
+            ...(allProjects ? [t('Project')] : []),
             ...(props.enterprise ? [t('Type')] : []),
             t('Status'),
             t('Created at'),
             t('Expires at'),
             t('Actions'),
           ]}
-          empty={t('No API keys in this project')}
-          rows={keys.data.map((row) => {
+          empty={empty}
+          rows={rows.map((row) => {
             let status = row.enabled ? t('Enabled') : t('Disabled')
             if (row.expired) status = t('Expired')
+            const projectName =
+              projectNames.get(props.projectId ?? row.project_id) ?? '—'
+            const owner =
+              row.kind === 'project' ? projectName : row.creator_username || '—'
             return {
               id: String(row.id),
               cells: [
-                props.enterprise ? (
+                props.enterprise || allProjects ? (
                   <div key='name'>
                     {row.name}
                     <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
-                      {t('Owner')} ·{' '}
-                      {row.kind === 'project'
-                        ? props.projectName
-                        : row.creator_username || '—'}
+                      {t('Owner')} · {owner}
                     </small>
                   </div>
                 ) : (
                   row.name
                 ),
                 <code key='key'>{row.masked_key}</code>,
+                ...(allProjects ? [projectName] : []),
                 ...(props.enterprise
                   ? [
                       row.kind === 'personal'
@@ -424,7 +509,7 @@ function ProjectKeys(props: {
         destructive
         isLoading={disable.isPending}
         handleConfirm={() => {
-          if (toDisable && !disable.isPending) disable.mutate(toDisable.id)
+          if (toDisable && !disable.isPending) disable.mutate(toDisable)
         }}
       >
         {disable.isError && (

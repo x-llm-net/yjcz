@@ -104,6 +104,60 @@ func TestDomesticKeyExpiryAppliesToListingAndAuthorization(t *testing.T) {
 	assert.True(t, domestic)
 }
 
+func TestDomesticAccountKeysRequireAccountManagementAndKeepProjectScope(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	owner, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	other, err := GetDomesticWorkspace(db, 2)
+	require.NoError(t, err)
+	project, err := CreateDomesticProject(db, 1, "Production", "")
+	require.NoError(t, err)
+	first, err := IssueDomesticKey(db, 1, owner.Projects[0].ID, "Default integration")
+	require.NoError(t, err)
+	second, err := IssueDomesticKey(db, 1, project.ID, "Production job", DomesticKeyOptions{Kind: "project"})
+	require.NoError(t, err)
+	foreign, err := IssueDomesticKey(db, 2, other.Projects[0].ID, "Private integration")
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&Token{UserId: 1, Name: "Unmapped key", Key: "outside-projects"}).Error)
+
+	accountID := owner.Account.ID
+	rows, err := ListDomesticAccountKeys(db, 1, accountID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, second.ID, rows[0].ID)
+	assert.Equal(t, project.ID, rows[0].ProjectID)
+	assert.Equal(t, first.ID, rows[1].ID)
+	assert.Equal(t, owner.Projects[0].ID, rows[1].ProjectID)
+	assert.Equal(t, "workspace-one", rows[1].CreatorUsername)
+	rendered, err := common.Marshal(rows)
+	require.NoError(t, err)
+	assert.NotContains(t, string(rendered), first.Key)
+	assert.NotContains(t, string(rendered), second.Key)
+
+	_, err = ListDomesticAccountKeys(db, 2, accountID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	require.NoError(t, db.Model(&owner.Account).Update("kind", "enterprise").Error)
+	member := DomesticAccountMember{AccountID: accountID, UserID: 2, Role: "admin"}
+	require.NoError(t, db.Create(&member).Error)
+	adminRows, err := ListDomesticAccountKeys(db, 2, accountID)
+	require.NoError(t, err)
+	assert.Equal(t, rows, adminRows)
+	ownRows, err := ListDomesticAccountKeys(db, 2, other.Account.ID)
+	require.NoError(t, err)
+	require.Len(t, ownRows, 1)
+	assert.Equal(t, foreign.ID, ownRows[0].ID)
+
+	require.NoError(t, db.Model(&member).Update("role", "member").Error)
+	require.NoError(t, db.Create(&DomesticProjectGrant{ProjectID: project.ID, UserID: 2, Role: "admin"}).Error)
+	_, err = ListDomesticAccountKeys(db, 2, accountID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	projectRows, err := ListDomesticKeys(db, 2, project.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []DomesticKeyView{rows[0]}, projectRows)
+}
+
 func TestDomesticKeyIssuanceCountsAllTokensAndRollsBack(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, db.AutoMigrate(&Token{}))

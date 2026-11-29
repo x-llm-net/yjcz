@@ -1,0 +1,146 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+
+import { DomesticWorkspaceKeys } from '../workspace-keys'
+
+const transport = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock('@/lib/api', () => ({ api: transport }))
+
+const workspaceID = 28
+const projectKeys = [
+  {
+    id: 1,
+    kind: 'personal',
+    creator_user_id: 6,
+    creator_username: 'Alex',
+    name: 'Development key',
+    masked_key: 'sk-****1111',
+    project_id: 9,
+    enabled: true,
+    created_at: 1,
+  },
+  {
+    id: 2,
+    kind: 'project',
+    creator_user_id: 8,
+    name: 'Service integration',
+    masked_key: 'sk-****2222',
+    project_id: 12,
+    enabled: true,
+    created_at: 2,
+  },
+]
+
+function openKeys(role: 'admin' | 'member', search: string) {
+  window.history.replaceState(
+    null,
+    '',
+    `/portal/account/keys?account_id=${workspaceID}&${search}`
+  )
+  let serviceKeyEnabled = true
+  transport.get.mockImplementation(async (path: string) => {
+    let data: unknown
+    if (path === '/api/domestic/workspaces/28') {
+      data = {
+        account: { id: workspaceID, kind: 'enterprise' },
+        membership: { role },
+        projects: [
+          {
+            id: 9,
+            name: 'Development',
+            is_default: true,
+            project_role: 'admin',
+          },
+          {
+            id: 12,
+            name: 'Production',
+            is_default: false,
+            project_role: 'admin',
+          },
+        ],
+      }
+    } else if (path === '/api/domestic/workspaces') {
+      data = [
+        { id: workspaceID, kind: 'enterprise', role, company_name: 'Example' },
+      ]
+    } else if (path === '/api/domestic/workspaces/28/keys') {
+      data = [projectKeys[0], { ...projectKeys[1], enabled: serviceKeyEnabled }]
+    } else if (path === '/api/domestic/projects/9/keys') {
+      data = [projectKeys[0]]
+    } else {
+      throw new Error(`Unexpected API path ${path}`)
+    }
+    return { data: { success: true, data } }
+  })
+  transport.post.mockImplementation(async (path: string) => {
+    expect(path).toBe('/api/domestic/projects/12/keys/2/disable')
+    serviceKeyEnabled = false
+    return { data: { success: true } }
+  })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <DomesticWorkspaceKeys userId={6} />
+    </QueryClientProvider>
+  )
+}
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/')
+  vi.resetAllMocks()
+})
+
+test('account administrators can find and disable a key in its own project from All projects', async () => {
+  openKeys('admin', 'project_id=9')
+  await screen.findByText('Development key', { exact: true })
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
+  const project = screen.getByLabelText('Project')
+  expect(project).toHaveValue('9')
+
+  fireEvent.change(project, { target: { value: 'all' } })
+  expect(
+    await screen.findByText('Service integration', { exact: true })
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Create API key' })
+  ).not.toBeInTheDocument()
+  const search = screen.getByRole('textbox', { name: 'Search by owner' })
+  fireEvent.change(search, { target: { value: 'alex' } })
+  expect(
+    screen.queryByText('Service integration', { exact: true })
+  ).not.toBeInTheDocument()
+  expect(screen.getByText('Development key', { exact: true })).toBeVisible()
+  fireEvent.change(search, { target: { value: 'production' } })
+  const service = screen.getByRole('row', { name: /Service integration/ })
+  expect(within(service).getByText('Production', { exact: true })).toBeVisible()
+  expect(
+    screen.queryByText('Development key', { exact: true })
+  ).not.toBeInTheDocument()
+
+  fireEvent.click(within(service).getByRole('button', { name: 'Disable' }))
+  const dialog = await screen.findByRole('alertdialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Disable' }))
+  expect(await within(service).findByText('Disabled')).toBeVisible()
+
+  fireEvent.change(project, { target: { value: '9' } })
+  expect(
+    await screen.findByRole('button', { name: 'Create API key' })
+  ).toBeVisible()
+})
+
+test('project administrators without account admin permission cannot request All projects', async () => {
+  openKeys('member', 'key_scope=account')
+  expect(
+    await screen.findByText('Development key', { exact: true })
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('option', { name: 'All projects' })
+  ).not.toBeInTheDocument()
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/workspaces/28/keys'
+  )
+})

@@ -80,24 +80,46 @@ func ListDomesticKeys(db *gorm.DB, userID, projectID int) ([]DomesticKeyView, er
 	if access.Role == "member" {
 		query = query.Where("k.kind = ? AND k.creator_user_id = ?", "personal", userID)
 	}
+	return listDomesticKeyViews(query, access.AccountID)
+}
+
+func ListDomesticAccountKeys(db *gorm.DB, userID, accountID int) ([]DomesticKeyView, error) {
+	workspace, err := GetDomesticScopedWorkspace(db, userID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if workspace.Account.OwnerUserID != userID && workspace.Membership.Role != "admin" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	// Authorize the rows in the listing query as well, in case the account role
+	// changed after resolving the workspace.
+	projects := domesticVisibleProjects(db, userID).
+		Select("p.id").Where("a.id = ? AND (a.owner_user_id = m.user_id OR m.role = ?)", accountID, "admin")
+	query := db.Model(&Token{}).Joins("JOIN domestic_project_keys AS k ON k.token_id = tokens.id").
+		Where("tokens.user_id = ? AND k.project_id IN (?)", workspace.Account.OwnerUserID, projects)
+	return listDomesticKeyViews(query, accountID)
+}
+
+func listDomesticKeyViews(query *gorm.DB, accountID int) ([]DomesticKeyView, error) {
 	var rows []struct {
 		Token
+		ProjectID       int
 		CreatorUserID   int
 		CreatorUsername string
 		Kind            string
 		RevokedAt       int64
 	}
-	err = query.
-		Joins("LEFT JOIN domestic_account_members AS m ON m.account_id = ? AND m.user_id = k.creator_user_id AND k.kind = ?", access.AccountID, "personal").
+	err := query.
+		Joins("LEFT JOIN domestic_account_members AS m ON m.account_id = ? AND m.user_id = k.creator_user_id AND k.kind = ?", accountID, "personal").
 		Joins("LEFT JOIN users AS creator ON creator.id = m.user_id AND creator.deleted_at IS NULL").
-		Select("tokens.*, k.creator_user_id, k.kind, k.revoked_at, COALESCE(creator.username, '') AS creator_username").
+		Select("tokens.*, k.project_id, k.creator_user_id, k.kind, k.revoked_at, COALESCE(creator.username, '') AS creator_username").
 		Order("tokens.id DESC").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	result := make([]DomesticKeyView, 0, len(rows))
 	for _, row := range rows {
-		view := domesticKeyView(DomesticProjectKey{ProjectID: projectID, Kind: row.Kind, CreatorUserID: row.CreatorUserID, RevokedAt: row.RevokedAt}, row.Token)
+		view := domesticKeyView(DomesticProjectKey{ProjectID: row.ProjectID, Kind: row.Kind, CreatorUserID: row.CreatorUserID, RevokedAt: row.RevokedAt}, row.Token)
 		view.CreatorUsername = row.CreatorUsername
 		result = append(result, view)
 	}

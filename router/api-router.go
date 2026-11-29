@@ -41,6 +41,7 @@ func SetApiRouter(router *gin.Engine) {
 		workspaceRoute.POST("/workspaces/:accountId/projects", anonymousRequestBodyLimit, controller.CreateDomesticScopedProject)
 		workspaceRoute.GET("/workspaces/:accountId/usage", controller.GetDomesticScopedUsage)
 		workspaceRoute.GET("/workspaces/:accountId/usage/export", controller.ExportDomesticScopedUsage)
+		workspaceRoute.GET("/workspaces/:accountId/keys", controller.ListDomesticAccountKeys)
 		accountTeam := workspaceRoute.Group("/workspaces/:accountId/enterprise")
 		accountTeam.GET("/members", controller.ListDomesticAccountMembers)
 		accountTeam.POST("/invitations", middleware.UserCriticalRateLimit("account-security"), anonymousRequestBodyLimit, controller.InviteDomesticAccountMember)

@@ -63,6 +63,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/domestic/workspaces/:accountId/projects":                                    accessTokenSessionRule,
 	"GET /api/domestic/workspaces/:accountId/usage":                                        accessTokenSessionRule,
 	"GET /api/domestic/workspaces/:accountId/usage/export":                                 accessTokenSessionRule,
+	"GET /api/domestic/workspaces/:accountId/keys":                                         accessTokenSessionRule,
 	"GET /api/domestic/workspaces/:accountId/enterprise/members":                           accessTokenSessionRule,
 	"POST /api/domestic/workspaces/:accountId/enterprise/invitations":                      accessTokenSessionRule,
 	"POST /api/domestic/workspaces/:accountId/enterprise/invitations/:invitationId/revoke": accessTokenSessionRule,

@@ -54,6 +54,23 @@ func ListDomesticKeys(c *gin.Context) {
 	common.ApiSuccess(c, keys)
 }
 
+func ListDomesticAccountKeys(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	keys, err := model.ListDomesticAccountKeys(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Account not found"))
+		return
+	}
+	if err != nil {
+		domesticKeyError(c, err)
+		return
+	}
+	common.ApiSuccess(c, keys)
+}
+
 func CreateDomesticKey(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	projectID, ok := domesticKeyParam(c, "projectId")
