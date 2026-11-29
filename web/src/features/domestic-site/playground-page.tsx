@@ -31,6 +31,7 @@ import { PlaygroundRequestDetails } from './playground-request-details'
 import {
   publicPlaygroundModes,
   publicPreview,
+  publicTextEndpoint,
   usePublicModels,
   type PublicModel,
 } from './public-models'
@@ -57,10 +58,11 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
   >('text')
   const sample = catalog.preview || catalog.loading || Boolean(catalog.error)
   const models = (sample ? publicPreview : catalog.models).filter(
-    (entry) => publicPlaygroundModes(entry).length > 0
+    (entry) =>
+      publicPlaygroundModes(entry.record.supported_endpoint_types).length > 0
   )
   const model = chosen ? models.find((entry) => entry.id === chosen) : models[0]
-  const kinds = model ? publicPlaygroundModes(model) : []
+  const kinds = publicPlaygroundModes(model?.record.supported_endpoint_types)
   const kind = kinds.includes(preferredKind) ? preferredKind : kinds[0]
   const media = kind === 'image' || kind === 'video'
   const liveReady = !sample && Boolean(model)
@@ -241,6 +243,26 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
   )
 }
 
+function responsesText(output: unknown) {
+  if (!Array.isArray(output)) return ''
+  const text: string[] = []
+  for (const item of output) {
+    if (
+      item?.type !== 'message' ||
+      item.role !== 'assistant' ||
+      !Array.isArray(item.content)
+    ) {
+      continue
+    }
+    for (const part of item.content) {
+      if (part?.type === 'output_text' && typeof part.text === 'string') {
+        text.push(part.text)
+      }
+    }
+  }
+  return text.join('')
+}
+
 function ChatSession(props: {
   model?: PublicModel
   mode: Mode
@@ -252,6 +274,9 @@ function ChatSession(props: {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const endpoint = publicTextEndpoint(
+    props.model?.record.supported_endpoint_types
+  )
   const request = useRef<AbortController | null>(null)
   const log = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
@@ -262,7 +287,7 @@ function ChatSession(props: {
 
   async function send(event: FormEvent) {
     event.preventDefault()
-    if (request.current || !draft.trim() || !props.model) return
+    if (request.current || !draft.trim() || !props.model || !endpoint) return
     if (props.mode === 'live' && (!props.apiKey.trim() || !props.liveReady)) {
       return
     }
@@ -295,7 +320,8 @@ function ChatSession(props: {
     setMessages(outbound)
     setBusy(true)
     try {
-      const response = await fetch('/v1/chat/completions', {
+      const history = outbound.map(({ role, content }) => ({ role, content }))
+      const response = await fetch(endpoint, {
         method: 'POST',
         credentials: 'omit',
         redirect: 'error',
@@ -307,7 +333,9 @@ function ChatSession(props: {
         },
         body: JSON.stringify({
           model: props.model.id,
-          messages: outbound.map(({ role, content }) => ({ role, content })),
+          ...(endpoint === '/v1/responses'
+            ? { input: history }
+            : { messages: history }),
           stream: false,
         }),
       })
@@ -324,7 +352,10 @@ function ChatSession(props: {
         )
       }
       const data = await response.json()
-      const content = data?.choices?.[0]?.message?.content
+      const content =
+        endpoint === '/v1/responses'
+          ? responsesText(data?.output)
+          : data?.choices?.[0]?.message?.content
       if (typeof content !== 'string' || !content.trim()) {
         throw new Error(
           t('The API returned no text reply.', {
@@ -480,7 +511,7 @@ function ChatSession(props: {
           <small>
             {props.mode === 'demo'
               ? t('Local demo', { defaultValue: '本地演示' })
-              : '/v1/chat/completions'}
+              : endpoint}
           </small>
           {busy ? (
             <Button type='button' onClick={stop} variant='outline'>
@@ -492,6 +523,7 @@ function ChatSession(props: {
               type='submit'
               disabled={
                 !props.model ||
+                !endpoint ||
                 !draft.trim() ||
                 (props.mode === 'live' &&
                   (!props.apiKey.trim() || !props.liveReady))

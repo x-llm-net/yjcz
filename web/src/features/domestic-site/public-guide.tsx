@@ -7,7 +7,11 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useStatus } from '@/hooks/use-status'
 
-import type { PublicModel } from './public-models'
+import {
+  publicPlaygroundModes,
+  publicTextEndpoint,
+  type PublicModel,
+} from './public-models'
 
 export function PublicGuide(props: {
   models: PublicModel[]
@@ -19,17 +23,8 @@ export function PublicGuide(props: {
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const [language, setLanguage] = useState('cURL')
   const [selected, setSelected] = useState('')
-  const supportedExamples = new Set([
-    'openai',
-    'openai-chat',
-    'openai-response',
-    'image-generation',
-    'openai-video',
-  ])
-  const guideModels = props.models.filter((m) =>
-    m.record.supported_endpoint_types?.some((type) =>
-      supportedExamples.has(type)
-    )
+  const guideModels = props.models.filter(
+    (m) => publicPlaygroundModes(m.record.supported_endpoint_types).length > 0
   )
   const model =
     props.model ||
@@ -41,6 +36,7 @@ export function PublicGuide(props: {
     ) ||
     guideModels[0]
   const types = model?.record.supported_endpoint_types || []
+  const textEndpoint = publicTextEndpoint(types)
   const configured =
     typeof status?.server_address === 'string'
       ? status.server_address.trim().replace(/\/+$/, '')
@@ -65,18 +61,12 @@ export function PublicGuide(props: {
     endpoint = '/v1/images/generations'
     payload = { model: model.id, prompt: 'A river flowing through a forest' }
     if (model.id === 'doubao-seedream-5-0-pro-260628') payload.size = '2K'
-  } else if (
-    model &&
-    (types.includes('openai') || types.includes('openai-chat'))
-  ) {
-    endpoint = '/v1/chat/completions'
-    payload = {
-      model: model.id,
-      messages: [{ role: 'user', content: 'Hello' }],
-    }
-  } else if (model && types.includes('openai-response')) {
-    endpoint = '/v1/responses'
-    payload = { model: model.id, input: 'Hello' }
+  } else if (model && textEndpoint) {
+    endpoint = textEndpoint
+    payload =
+      textEndpoint === '/v1/responses'
+        ? { model: model.id, input: 'Hello' }
+        : { model: model.id, messages: [{ role: 'user', content: 'Hello' }] }
   }
   const url = new URL(`${address}${endpoint}`).href
   const post = Boolean(payload)

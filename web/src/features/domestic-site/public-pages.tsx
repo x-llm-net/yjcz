@@ -410,7 +410,8 @@ function ModelPage(props: {
           </div>
         </div>
         <div className='dp-model-actions'>
-          {publicPlaygroundModes(model).length > 0 && (
+          {publicPlaygroundModes(record.supported_endpoint_types).length >
+            0 && (
             <a
               className={buttonVariants({ className: 'dp-black-button' })}
               href={`/portal/playground/${encodeURIComponent(model.id)}`}

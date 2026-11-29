@@ -16,6 +16,12 @@ test('output filtering distinguishes chat, image and video models that all accep
         supported_endpoint_types: ['openai'],
       },
       {
+        model_name: 'qwen-responses',
+        family: 'qwen',
+        input_modalities: ['text'],
+        supported_endpoint_types: ['openai-response'],
+      },
+      {
         model_name: 'seedream',
         family: 'doubao',
         input_modalities: ['text'],
@@ -45,6 +51,14 @@ test('output filtering distinguishes chat, image and video models that all accep
     )
   ).toBeVisible()
   const filter = screen.getByRole('combobox', { name: 'Output modality' })
+  fireEvent.change(filter, { target: { value: 'text' } })
+  expect(table.getAllByRole('row')).toHaveLength(3)
+  expect(
+    within(table.getByRole('row', { name: /qwen-responses/ })).getByRole(
+      'cell',
+      { name: '文本' }
+    )
+  ).toBeVisible()
   fireEvent.change(filter, { target: { value: 'image' } })
   expect(table.getAllByRole('row')).toHaveLength(2)
   expect(
@@ -66,5 +80,29 @@ test('output filtering distinguishes chat, image and video models that all accep
   fireEvent.click(screen.getByRole('button', { name: '清除' }))
   expect(filter).toHaveValue('')
   fireEvent.click(screen.getByRole('button', { name: '列表视图' }))
-  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(4)
+  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(5)
+})
+
+test('a Responses-only model detail links directly to its playground', () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: 'qwen-responses',
+        family: 'qwen',
+        input_modalities: ['text'],
+        supported_endpoint_types: ['openai-response'],
+      },
+    ]
+  )
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='qwen-responses' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByRole('link', { name: '立即体验' })).toHaveAttribute(
+    'href',
+    '/portal/playground/qwen-responses'
+  )
 })

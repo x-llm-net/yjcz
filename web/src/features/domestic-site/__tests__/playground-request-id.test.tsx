@@ -26,7 +26,7 @@ import { normalizeRequestId } from '../request-id'
 
 afterEach(() => vi.unstubAllGlobals())
 
-function openLivePlayground() {
+function openLivePlayground(endpoints: string[]) {
   const client = new QueryClient()
   client.setQueryData(
     ['domestic-public-catalog'],
@@ -34,7 +34,7 @@ function openLivePlayground() {
       {
         model_name: 'deepseek-chat',
         family: 'deepseek',
-        supported_endpoint_types: ['openai'],
+        supported_endpoint_types: endpoints,
       },
     ]
   )
@@ -58,7 +58,7 @@ function send(prompt: string) {
   fireEvent.click(screen.getByRole('button', { name: '发送' }))
 }
 
-test('a live answer exposes and copies only its gateway request ID', async () => {
+test('a dual-protocol model uses Chat Completions and copies only the gateway request ID', async () => {
   const user = userEvent.setup()
   const requestId = 'req+A/B?item=2&Part=XYZ'
   const fetcher = vi
@@ -79,7 +79,7 @@ test('a live answer exposes and copies only its gateway request ID', async () =>
       })
     )
   vi.stubGlobal('fetch', fetcher)
-  openLivePlayground()
+  openLivePlayground(['openai', 'openai-response'])
 
   send('private prompt')
   const link = await screen.findByRole('link', { name: 'View usage' })
@@ -96,6 +96,10 @@ test('a live answer exposes and copies only its gateway request ID', async () =>
   send('next question')
   expect(await screen.findByText('Second answer')).toBeVisible()
   expect(screen.getAllByRole('link', { name: 'View usage' })).toEqual([link])
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    '/v1/chat/completions',
+    '/v1/chat/completions',
+  ])
   expect(JSON.parse(fetcher.mock.calls[1][1].body).messages).toEqual([
     { role: 'user', content: 'private prompt' },
     { role: 'assistant', content: 'First answer' },
@@ -103,26 +107,105 @@ test('a live answer exposes and copies only its gateway request ID', async () =>
   ])
 })
 
-test('a response with no displayable answer does not offer the header ID for usage', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValue(
-        Response.json(
-          { choices: [{ message: { content: ' ' } }] },
-          { headers: { 'X-Oneapi-Request-Id': 'empty-answer' } }
-        )
+test('a Responses-only model keeps text history and links to the gateway usage record', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json(
+        {
+          id: 'upstream-response',
+          output: [
+            {
+              type: 'reasoning',
+              summary: [{ type: 'summary_text', text: 'Private reasoning' }],
+            },
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                { type: 'output_text', text: 'First ' },
+                { type: 'refusal', refusal: 'Not displayable as text' },
+                { type: 'output_text', text: 'answer' },
+              ],
+            },
+          ],
+        },
+        { headers: { 'X-Oneapi-Request-Id': 'responses/id+1' } }
       )
-  )
-  openLivePlayground()
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Second answer' }],
+          },
+        ],
+      })
+    )
+  vi.stubGlobal('fetch', fetcher)
+  openLivePlayground(['openai-response'])
 
-  send('Question')
-  expect(await screen.findByText('API 未返回可显示的文本回复。')).toBeVisible()
-  expect(
-    screen.queryByRole('link', { name: 'View usage' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByText('/v1/responses')).toBeVisible()
+  send('First question')
+  const firstAnswer = await screen.findByText('First answer')
+  const usage = screen.getByRole('link', { name: 'View usage' })
+  expect(firstAnswer.closest('article')).toContainElement(usage)
+  expect(usage).toHaveAttribute(
+    'href',
+    '/portal/account/usage?request_id=responses%2Fid%2B1'
+  )
+  expect(screen.queryByText('Private reasoning')).not.toBeInTheDocument()
+  expect(screen.queryByText('Not displayable as text')).not.toBeInTheDocument()
+  expect(fetcher.mock.calls[0][0]).toBe('/v1/responses')
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+    model: 'deepseek-chat',
+    input: [{ role: 'user', content: 'First question' }],
+    stream: false,
+  })
+
+  send('Next question')
+  expect(await screen.findByText('Second answer')).toBeVisible()
+  expect(fetcher.mock.calls[1][0]).toBe('/v1/responses')
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).input).toEqual([
+    { role: 'user', content: 'First question' },
+    { role: 'assistant', content: 'First answer' },
+    { role: 'user', content: 'Next question' },
+  ])
 })
+
+test.each([
+  {
+    protocol: 'openai',
+    data: { choices: [{ message: { content: ' ' } }] },
+  },
+  {
+    protocol: 'openai-response',
+    data: { output: [{ type: 'function_call', name: 'lookup' }] },
+  },
+])(
+  'a $protocol reply without displayable text does not offer the request ID for usage',
+  async ({ protocol, data }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json(data, {
+          headers: { 'X-Oneapi-Request-Id': 'empty-answer' },
+        })
+      )
+    )
+    openLivePlayground([protocol])
+
+    send('Question')
+    expect(
+      await screen.findByText('API 未返回可显示的文本回复。')
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'View usage' })
+    ).not.toBeInTheDocument()
+  }
+)
 
 test.each([
   [' \t', undefined],

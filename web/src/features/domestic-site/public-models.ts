@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { calculateTokenPrice } from '@/features/pricing/lib/price'
-import type { Modality, PricingModel } from '@/features/pricing/types'
+import type { PricingModel } from '@/features/pricing/types'
 import { api } from '@/lib/api'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -81,12 +81,26 @@ type CatalogRow = Partial<PricingModel> &
 export const modelHref = (id: string) =>
   `/portal/models/${encodeURIComponent(id)}`
 
-export function publicPlaygroundModes(model: PublicModel) {
-  const endpoints = model.record.supported_endpoint_types ?? []
+export function publicTextEndpoint(endpoints?: readonly string[] | null) {
+  if (!endpoints) return
+  if (endpoints.includes('openai') || endpoints.includes('openai-chat')) {
+    return '/v1/chat/completions'
+  }
+  // Media models can also advertise Responses as a bridge for generation.
+  if (
+    endpoints.includes('openai-response') &&
+    !endpoints.includes('image-generation') &&
+    !endpoints.includes('openai-video')
+  ) {
+    return '/v1/responses'
+  }
+}
+
+export function publicPlaygroundModes(endpoints?: readonly string[] | null) {
   const modes: ('text' | 'image' | 'video')[] = []
-  if (endpoints.includes('openai')) modes.push('text')
-  if (endpoints.includes('image-generation')) modes.push('image')
-  if (endpoints.includes('openai-video')) modes.push('video')
+  if (publicTextEndpoint(endpoints)) modes.push('text')
+  if (endpoints?.includes('image-generation')) modes.push('image')
+  if (endpoints?.includes('openai-video')) modes.push('video')
   return modes
 }
 
@@ -145,11 +159,6 @@ export function usePublicModels() {
         const leaf = id.split('/').at(-1) || ''
         const family = publicFamilies.find((entry) => entry.key === row.family)
         if (!family) return []
-        const endpoints = row.supported_endpoint_types ?? []
-        const output: Modality[] = []
-        if (endpoints.includes('openai')) output.push('text')
-        if (endpoints.includes('image-generation')) output.push('image')
-        if (endpoints.includes('openai-video')) output.push('video')
         const record = {
           ...row,
           id: index + 1,
@@ -157,7 +166,9 @@ export function usePublicModels() {
           model_ratio: row.model_ratio ?? 0,
           completion_ratio: row.completion_ratio ?? 0,
           enable_groups: [],
-          output_modalities: output,
+          output_modalities: publicPlaygroundModes(
+            row.supported_endpoint_types
+          ),
         }
         return [{ id, name: leaf, family, record }]
       }),
