@@ -30,7 +30,7 @@ function scopeId(value: string | null) {
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : 0
 }
 
-export function useProjectScope(userId: number, allOwnProjects: boolean) {
+export function useProjectScopeLocation() {
   const router = useRouter({ warn: false })
   const [history] = useState(
     () =>
@@ -42,8 +42,34 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
     () => history.location.search
   )
   const params = new URLSearchParams(search)
-  const accountId = scopeId(params.get('account_id'))
-  const projectId = scopeId(params.get('project_id'))
+  function select(account: number | undefined, id?: number) {
+    const url = new URL(history.location.href, window.location.origin)
+    if (account) url.searchParams.set('account_id', String(account))
+    else url.searchParams.delete('account_id')
+    if (id) url.searchParams.set('project_id', String(id))
+    else url.searchParams.delete('project_id')
+    history.push(url.pathname + url.search + url.hash)
+  }
+  function replaceSearchParams(values: Record<string, string>) {
+    const url = new URL(history.location.href, window.location.origin)
+    for (const [name, value] of Object.entries(values)) {
+      if (value) url.searchParams.set(name, value)
+      else url.searchParams.delete(name)
+    }
+    history.replace(url.pathname + url.search + url.hash)
+  }
+  return {
+    accountId: scopeId(params.get('account_id')),
+    projectId: scopeId(params.get('project_id')),
+    searchParams: params,
+    select,
+    replaceSearchParams,
+  }
+}
+
+export function useProjectScope(userId: number, allOwnProjects: boolean) {
+  const location = useProjectScopeLocation()
+  const { accountId, projectId } = location
   const workspace = useQuery({
     queryKey:
       accountId === undefined
@@ -97,36 +123,16 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
   if (!showAll && projectId === undefined) {
     project = projects.find((item) => item.is_default) ?? projects[0]
   }
-  function select(account: number | undefined, id?: number) {
-    const url = new URL(history.location.href, window.location.origin)
-    if (account) url.searchParams.set('account_id', String(account))
-    else url.searchParams.delete('account_id')
-    if (id) url.searchParams.set('project_id', String(id))
-    else url.searchParams.delete('project_id')
-    history.push(url.pathname + url.search + url.hash)
-  }
-  function replaceSearchParams(values: Record<string, string>) {
-    const url = new URL(history.location.href, window.location.origin)
-    for (const [name, value] of Object.entries(values)) {
-      if (value) url.searchParams.set(name, value)
-      else url.searchParams.delete(name)
-    }
-    history.replace(url.pathname + url.search + url.hash)
-  }
   return {
+    ...location,
     workspace,
     choices,
-    accountId,
     projects,
     project,
-    projectId,
     isOwner,
     showAll,
     canRead:
       workspace.isSuccess &&
       (!!project || (showAll && projectId === undefined)),
-    select,
-    searchParams: params,
-    replaceSearchParams,
   }
 }

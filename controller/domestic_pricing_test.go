@@ -72,13 +72,13 @@ func TestDomesticCatalogTierAmountsSurviveRedaction(t *testing.T) {
 		assert.Equal(t, expected, got)
 	}
 	for _, private := range []string{`header("X-Private-Route") == "secret" ? tier("a",p) : tier("b",p*3)`, `param("provider.privateName") == "private-route" ? tier("a",p) : tier("b",p*3)`, `invalid_name * 3`} {
-		assert.Empty(t, publicModelPriceExpression(private), private)
+		assert.Empty(t, billingexpr.PublicModelPriceExpression(private), private)
 	}
 }
 
 func TestDomesticCatalogPreservesPublicImageSizePrice(t *testing.T) {
 	expr := `(param("size") == "1024x1024" ? tier("private-square", fixed(0.20)) : tier("private-other", fixed(0.40))) * image_count`
-	public := publicModelPriceExpression(expr)
+	public := billingexpr.PublicModelPriceExpression(expr)
 	require.NotEmpty(t, public)
 	assert.NotContains(t, public, "private")
 	count := 2

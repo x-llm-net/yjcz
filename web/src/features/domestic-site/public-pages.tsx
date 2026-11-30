@@ -315,6 +315,8 @@ function ModelPage(props: {
   const { model } = props
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { record } = model
+  const priceAvailable = record.pricing_available !== false
+  const mediaPricing = priceAvailable && hasPublicMediaPricing(record)
   const endpointLabels: Record<string, string> = {
     ...getEndpointTypeLabels(t),
     'openai-response-compact': 'Responses Compact',
@@ -403,25 +405,27 @@ function ModelPage(props: {
             )}
           </div>
         </div>
-        <div className='dp-model-actions'>
-          {publicPlaygroundModes(record.supported_endpoint_types).length >
-            0 && (
+        {priceAvailable && (
+          <div className='dp-model-actions'>
+            {publicPlaygroundModes(record.supported_endpoint_types).length >
+              0 && (
+              <a
+                className={buttonVariants({ className: 'dp-black-button' })}
+                href={`/portal/playground/${encodeURIComponent(model.id)}`}
+              >
+                <SquareTerminal aria-hidden='true' />
+                {t('Try model', { defaultValue: '立即体验' })}
+              </a>
+            )}
             <a
-              className={buttonVariants({ className: 'dp-black-button' })}
-              href={`/portal/playground/${encodeURIComponent(model.id)}`}
+              className={buttonVariants({ variant: 'outline' })}
+              href='#quickstart'
             >
-              <SquareTerminal aria-hidden='true' />
-              {t('Try model', { defaultValue: '立即体验' })}
+              <Code2 aria-hidden='true' />
+              {t('Call the API', { defaultValue: '调用 API' })}
             </a>
-          )}
-          <a
-            className={buttonVariants({ variant: 'outline' })}
-            href='#quickstart'
-          >
-            <Code2 aria-hidden='true' />
-            {t('Call the API', { defaultValue: '调用 API' })}
-          </a>
-        </div>
+          </div>
+        )}
       </header>
       {record.public_description && (
         <p className='dp-model-description'>{record.public_description}</p>
@@ -438,15 +442,19 @@ function ModelPage(props: {
       )}
       <nav className='dp-section-nav'>
         <a href='#pricing'>{t('Pricing', { defaultValue: '价格' })}</a>
-        <a href='#quickstart'>
-          {t('Quick start', { defaultValue: '快速开始' })}
-        </a>
+        {priceAvailable && (
+          <a href='#quickstart'>
+            {t('Quick start', { defaultValue: '快速开始' })}
+          </a>
+        )}
       </nav>
       <section id='pricing' className='dp-panel dp-price-panel'>
         <h2>{t('Model pricing', { defaultValue: '模型价格' })}</h2>
         {props.notice}
-        {hasPublicMediaPricing(record) && <PublicMediaPrices record={record} />}
-        {!hasPublicMediaPricing(record) &&
+        {!priceAvailable && <p>{t('Pricing unavailable')}</p>}
+        {mediaPricing && <PublicMediaPrices record={record} />}
+        {priceAvailable &&
+          !mediaPricing &&
           (record.billing_expr || variants.length > 0 ? (
             <Suspense fallback={<p>…</p>}>
               {record.billing_expr && (
@@ -475,7 +483,7 @@ function ModelPage(props: {
               ))}
             </div>
           ))}
-        {userId && !props.preview && (
+        {priceAvailable && userId && !props.preview && (
           <AccountModelDiscount
             key={userId}
             userId={userId}
@@ -483,11 +491,13 @@ function ModelPage(props: {
           />
         )}
       </section>
-      <PublicGuide
-        models={props.models}
-        model={model}
-        preview={props.preview}
-      />
+      {priceAvailable && (
+        <PublicGuide
+          models={props.models}
+          model={model}
+          preview={props.preview}
+        />
+      )}
     </main>
   )
 }

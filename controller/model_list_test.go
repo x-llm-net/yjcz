@@ -717,6 +717,7 @@ func TestDomesticProjectKeyModelDiscovery(t *testing.T) {
 	model.InvalidatePricingCache()
 	t.Cleanup(model.InvalidatePricingCache)
 	const visible = "deepseek-chat"
+	withTieredBillingConfig(t, map[string]string{visible: "tiered_expr"}, map[string]string{visible: "p + c"})
 	const denied = "qwen3-max"
 	const disabled = "glm-4-private"
 	for index, route := range []struct{ group, names string }{

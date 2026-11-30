@@ -684,6 +684,16 @@ func TestDomesticResponsesWebSocketShowsPublicModel(t *testing.T) {
 	require.NoError(t, model.DB.Model(fixture.channel).Updates(map[string]any{"models": publicModel, "model_mapping": mapping}).Error)
 	require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", fixture.channel.Id).Update("model", publicModel).Error)
 	require.NoError(t, model.DB.AutoMigrate(&model.Model{}, &model.Vendor{}))
+	withTieredBillingConfig(t, map[string]string{publicModel: "tiered_expr"}, map[string]string{
+		publicModel: `header("X-Internal-Route") == "private" ? fixed(0.001) : fixed(0.002)`,
+	})
+	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf(`{"type":"response.create","model":%q,"input":"hello"}`, publicModel))))
+	rejected := readResponsesWSTestEvent(t, fixture.client)
+	require.Equal(t, "error", rejected["type"], rejected)
+	require.EqualValues(t, http.StatusServiceUnavailable, rejected["status"], rejected)
+	require.Zero(t, fixture.connections.Load())
+	assertResponsesWSAccounting(t, fixture, nil)
+
 	withTieredBillingConfig(t, map[string]string{publicModel: "tiered_expr"}, map[string]string{publicModel: `tier("request", fixed(0.002))`})
 	model.InvalidatePricingCache()
 	t.Cleanup(model.InvalidatePricingCache)

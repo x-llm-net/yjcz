@@ -60,6 +60,7 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
   const sample = catalog.preview || catalog.loading || Boolean(catalog.error)
   const models = (sample ? publicPreview : catalog.models).filter(
     (entry) =>
+      entry.record.pricing_available !== false &&
       publicPlaygroundModes(entry.record.supported_endpoint_types).length > 0
   )
   const model = chosen ? models.find((entry) => entry.id === chosen) : models[0]
@@ -218,7 +219,13 @@ export function DomesticPlaygroundPage(props: { initialModelId?: string }) {
           )}
           {chosen && !model && !catalog.loading && (
             <p role='status'>
-              {t('This model is currently unavailable in the playground.')}
+              {catalog.models.some(
+                (entry) =>
+                  entry.id === chosen &&
+                  entry.record.pricing_available === false
+              )
+                ? t('Pricing unavailable')
+                : t('This model is currently unavailable in the playground.')}
             </p>
           )}
         </aside>

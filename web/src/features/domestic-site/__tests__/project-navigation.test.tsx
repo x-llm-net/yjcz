@@ -65,6 +65,10 @@ test('project navigation keeps the selected enterprise project and scopes accoun
     'href',
     '/portal/account/members?account_id=28'
   )
+  expect(screen.getByRole('link', { name: '项目管理' })).toHaveAttribute(
+    'href',
+    '/portal/account/projects?account_id=28&project_id=9'
+  )
   expect(screen.getByRole('link', { name: '账户充值' })).toHaveAttribute(
     'href',
     '/portal/account/recharge'

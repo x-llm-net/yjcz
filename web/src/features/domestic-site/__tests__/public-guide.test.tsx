@@ -104,6 +104,25 @@ test('the quickstart shows temporary image URL guidance only for the Seedream im
   expect(screen.queryByText(/24 hours/)).not.toBeInTheDocument()
 })
 
+test('the global quickstart selects quoted models and hides examples when all prices are unavailable', () => {
+  const unpriced = guideModel('qwen-unpriced', ['openai-response'])
+  unpriced.record.pricing_available = false
+  const video = guideModel('MiniMax-H3', ['openai-video'])
+  video.record.pricing_available = true
+  const { rerender } = render(
+    <PublicGuide models={[unpriced, video]} preview={false} />
+  )
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(video.id)
+  expect(screen.queryByRole('option', { name: unpriced.id })).toBeNull()
+  expect(screen.getByText('POST /v1/videos')).toBeVisible()
+  expect(screen.getByText('GET /v1/videos/{id}')).toBeVisible()
+
+  rerender(<PublicGuide models={[unpriced]} preview={false} />)
+  expect(screen.getByText('Pricing unavailable')).toBeVisible()
+  expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
+  expect(document.querySelector('#quickstart pre')).toBeNull()
+})
+
 test('a Responses-only model offers a first request in each language, in the guide and on its detail page', () => {
   const model = guideModel('qwen-responses', ['openai-response'])
   const { rerender } = render(<PublicGuide models={[model]} preview={false} />)

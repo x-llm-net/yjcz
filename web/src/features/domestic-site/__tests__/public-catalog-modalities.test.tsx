@@ -129,6 +129,43 @@ test('a Responses-only model detail links directly to its playground', () => {
   )
 })
 
+test('an unpriced model stays in the catalog and details without live entry points', () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: 'qwen-unpriced',
+        family: 'qwen',
+        supported_endpoint_types: ['openai-response'],
+        pricing_available: false,
+      },
+    ]
+  )
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='catalog' />
+    </QueryClientProvider>
+  )
+  const row = within(screen.getByRole('row', { name: /qwen-unpriced/ }))
+  expect(row.getByRole('link', { name: 'qwen-unpriced' })).toHaveAttribute(
+    'href',
+    '/portal/models/qwen-unpriced'
+  )
+  expect(row.getByText('Pricing unavailable')).toBeVisible()
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='qwen-unpriced' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByRole('heading', { name: 'qwen-unpriced' })).toBeVisible()
+  expect(screen.getByText('Pricing unavailable')).toBeVisible()
+  expect(document.querySelector('a[href^="/portal/playground/"]')).toBeNull()
+  expect(document.querySelector('a[href="#quickstart"]')).toBeNull()
+  expect(document.querySelector('#quickstart')).toBeNull()
+})
+
 test('native text and retrieval models can be filtered by what they return', () => {
   const client = new QueryClient()
   client.setQueryData(

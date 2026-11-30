@@ -204,6 +204,63 @@ test('projects and account balance follow their authorized accounts when switchi
   )
 })
 
+test('opening a scoped project list shows the authorized enterprise after a refresh', async () => {
+  const original = window.location.href
+  window.history.replaceState(
+    null,
+    '',
+    '/portal/account/projects?account_id=28&project_id=9'
+  )
+  const ok = (data: unknown) => ({ data: { success: true, data } })
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspaces') {
+      return ok([
+        { id: 8, kind: 'personal', role: 'owner' },
+        {
+          id: 28,
+          kind: 'enterprise',
+          role: 'member',
+          company_name: 'Shared Co',
+        },
+      ])
+    }
+    if (path === '/api/domestic/workspaces/28') {
+      return ok({
+        account: { id: 28 },
+        membership: { role: 'member' },
+        projects: [{ id: 9, name: 'Shared project', project_role: 'member' }],
+      })
+    }
+    if (path === '/api/domestic/workspace') {
+      return ok({
+        account: { id: 8 },
+        projects: [{ id: 2, name: 'Personal project' }],
+      })
+    }
+    throw new Error(path)
+  })
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DomesticWorkspacePage projects userId={23} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText('Shared project')).toBeVisible()
+    expect(screen.getByRole('combobox', { name: 'Workspaces' })).toHaveValue(
+      '28'
+    )
+    expect(screen.getByRole('button', { name: 'API Keys' })).toHaveAttribute(
+      'href',
+      '/portal/account/keys?account_id=28&project_id=9'
+    )
+    expect(
+      screen.queryByRole('button', { name: '新建项目' })
+    ).not.toBeInTheDocument()
+  } finally {
+    window.history.replaceState(null, '', original)
+  }
+})
+
 test('an enterprise owner can open project roles for the default project', async () => {
   const ok = (data: unknown) => ({ data: { success: true, data } })
   transport.get.mockImplementation(async (path: string) => {

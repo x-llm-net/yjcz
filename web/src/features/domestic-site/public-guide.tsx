@@ -101,8 +101,12 @@ export function PublicGuide(props: {
     // A model guide can mount after the browser handles the fragment.
     if (isReturning) quickstartRef.current?.scrollIntoView()
   }, [isReturning])
-  const guideModels = props.models.filter((m) => guideEndpoints(m).length > 0)
-  const model =
+  const guideModels = props.models.filter(
+    (model) =>
+      model.record.pricing_available !== false &&
+      guideEndpoints(model).length > 0
+  )
+  const requestedModel =
     props.model ||
     guideModels.find((m) => m.id === selected) ||
     guideModels.find((m) =>
@@ -111,6 +115,14 @@ export function PublicGuide(props: {
       )
     ) ||
     guideModels[0]
+  const model =
+    requestedModel?.record.pricing_available === false
+      ? undefined
+      : requestedModel
+  const pricingUnavailable =
+    !model &&
+    (props.model?.record.pricing_available === false ||
+      props.models.some((entry) => entry.record.pricing_available === false))
   const seedream = model?.id === 'doubao-seedream-5-0-pro-260628'
   const protocols = guideEndpoints(model)
   const endpoint =
@@ -412,36 +424,40 @@ export function PublicGuide(props: {
             )}
           </p>
         )}
-        <div className='dp-code'>
-          <div className='dp-code-title'>
-            <code>
-              {post ? 'POST' : 'GET'} {endpoint}
-            </code>
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              aria-label={t('Copy code', { defaultValue: '复制代码' })}
-              onClick={() => void copyToClipboard(code)}
-            >
-              {copiedText === code ? <Check /> : <Copy />}
-            </Button>
-          </div>
-          <div className='dp-code-tabs'>
-            {exampleLanguages.map((l) => (
-              <button
-                type='button'
-                aria-pressed={language === l}
-                key={l}
-                onClick={() => setLanguage(l)}
+        {pricingUnavailable ? (
+          <p>{t('Pricing unavailable')}</p>
+        ) : (
+          <div className='dp-code'>
+            <div className='dp-code-title'>
+              <code>
+                {post ? 'POST' : 'GET'} {endpoint}
+              </code>
+              <Button
+                variant='ghost'
+                size='icon-sm'
+                aria-label={t('Copy code', { defaultValue: '复制代码' })}
+                onClick={() => void copyToClipboard(code)}
               >
-                {l}
-              </button>
-            ))}
+                {copiedText === code ? <Check /> : <Copy />}
+              </Button>
+            </div>
+            <div className='dp-code-tabs'>
+              {exampleLanguages.map((l) => (
+                <button
+                  type='button'
+                  aria-pressed={language === l}
+                  key={l}
+                  onClick={() => setLanguage(l)}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <pre>
+              <code>{code}</code>
+            </pre>
           </div>
-          <pre>
-            <code>{code}</code>
-          </pre>
-        </div>
+        )}
         {seedream && endpoint === '/v1/images/generations' && (
           <p>
             {t(

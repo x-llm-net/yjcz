@@ -365,7 +365,7 @@ function ConsoleShell({ section }: { section: Section }) {
                     key_scope: 'account',
                   }
                 }
-                if (id === 'keys' || id === 'usage') {
+                if (id === 'keys' || id === 'usage' || id === 'projects') {
                   return {
                     account_id: current.account_id,
                     project_id: current.project_id,

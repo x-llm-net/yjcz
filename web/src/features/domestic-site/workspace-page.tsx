@@ -45,7 +45,10 @@ import {
 } from './console-ui'
 import { ProjectAccess } from './project-access'
 import { ProjectEditDialog } from './project-edit-dialog'
-import type { WorkspaceChoice } from './use-project-scope'
+import {
+  useProjectScopeLocation,
+  type WorkspaceChoice,
+} from './use-project-scope'
 
 import './console-pages.css'
 
@@ -164,20 +167,33 @@ function AccountDisplayName({ profile }: { profile: UserProfile }) {
   )
 }
 
-export function DomesticWorkspacePage({
-  userId,
-  projects,
-}: {
+type WorkspacePageProps = {
   userId: number
   projects: boolean
-}) {
+}
+
+export function DomesticWorkspacePage(props: WorkspacePageProps) {
+  const scope = useProjectScopeLocation()
+  return (
+    <WorkspacePage
+      key={props.projects ? scope.accountId : undefined}
+      {...props}
+      scope={scope}
+    />
+  )
+}
+
+function WorkspacePage({
+  userId,
+  projects,
+  scope,
+}: WorkspacePageProps & { scope: ReturnType<typeof useProjectScopeLocation> }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [search, setSearch] = useState('')
-  const [chosenID, setChosenID] = useState<number>()
   const [editingProjectId, setEditingProjectId] = useState<number>()
   const choices = useQuery({
     queryKey: ['domestic-workspaces', userId],
@@ -187,8 +203,11 @@ export function DomesticWorkspacePage({
   })
   const selected =
     projects && choices.isSuccess
-      ? (choices.data.find((choice) => choice.id === chosenID) ??
-        choices.data.find((choice) => choice.role === 'owner'))
+      ? choices.data.find((choice) =>
+          scope.accountId === undefined
+            ? choice.role === 'owner'
+            : choice.id === scope.accountId
+        )
       : undefined
   const sharedID =
     selected && selected.role !== 'owner' ? selected.id : undefined
@@ -319,36 +338,43 @@ export function DomesticWorkspacePage({
           </Button>
         )}
       </PageTitle>
-      {projects && choices.isSuccess && choices.data.length > 1 && (
-        <label className='grid gap-1 text-sm'>
-          {t('Workspaces')}
-          <NativeSelect
-            value={selected?.id ?? ''}
-            disabled={create.isPending}
-            onChange={(event) => {
-              setOpen(false)
-              setEditingProjectId(undefined)
-              setName('')
-              setDescription('')
-              setSearch('')
-              setChosenID(Number(event.target.value))
-            }}
-          >
-            {choices.data.map((choice) => (
-              <NativeSelectOption key={choice.id} value={choice.id}>
-                {choice.company_name ||
-                  (choice.kind === 'personal'
-                    ? t('Individual')
-                    : t('Enterprise'))}
-                {' · '}
-                {roleNames[choice.role]}
-                {' #'}
-                {choice.id}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </label>
-      )}
+      {projects &&
+        choices.isSuccess &&
+        (choices.data.length > 1 || (!selected && choices.data.length > 0)) && (
+          <label className='grid gap-1 text-sm'>
+            {t('Workspaces')}
+            <NativeSelect
+              value={selected?.id ?? ''}
+              disabled={create.isPending}
+              onChange={(event) => {
+                const next = choices.data.find(
+                  (choice) => choice.id === Number(event.target.value)
+                )
+                if (next) {
+                  scope.select(next.role === 'owner' ? undefined : next.id)
+                }
+              }}
+            >
+              {!selected && (
+                <NativeSelectOption value='' disabled>
+                  {t('Account not found')}
+                </NativeSelectOption>
+              )}
+              {choices.data.map((choice) => (
+                <NativeSelectOption key={choice.id} value={choice.id}>
+                  {choice.company_name ||
+                    (choice.kind === 'personal'
+                      ? t('Individual')
+                      : t('Enterprise'))}
+                  {' · '}
+                  {roleNames[choice.role]}
+                  {' #'}
+                  {choice.id}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+        )}
       {((projects && choices.isPending) ||
         (canReadWorkspace && workspace.isPending)) && (
         <p role='status'>{t('Loading…')}</p>

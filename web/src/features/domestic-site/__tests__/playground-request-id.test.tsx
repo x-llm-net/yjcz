@@ -58,6 +58,49 @@ function send(prompt: string) {
   fireEvent.click(screen.getByRole('button', { name: '发送' }))
 }
 
+test('a direct playground URL cannot submit a request for an unpriced model', () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  const client = new QueryClient()
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: 'deepseek-chat',
+        family: 'deepseek',
+        supported_endpoint_types: ['openai'],
+        pricing_available: false,
+      },
+      {
+        model_name: 'qwen-chat',
+        family: 'qwen',
+        supported_endpoint_types: ['openai'],
+        pricing_available: true,
+      },
+    ]
+  )
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticPlaygroundPage initialModelId='deepseek-chat' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText('Pricing unavailable')).toBeVisible()
+  const model = screen.getByRole('combobox', { name: '模型' })
+  expect(
+    within(model).queryByRole('option', { name: 'deepseek-chat' })
+  ).toBeNull()
+  expect(within(model).getByRole('option', { name: 'qwen-chat' })).toBeVisible()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Connection mode' }), {
+    target: { value: 'live' },
+  })
+  fireEvent.change(screen.getByLabelText('API 密钥'), {
+    target: { value: 'sk-fixture' },
+  })
+  send('Prompt')
+  expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
 test('a dual-protocol model uses Chat Completions and copies only the gateway request ID', async () => {
   const user = userEvent.setup()
   const requestId = 'req+A/B?item=2&Part=XYZ'

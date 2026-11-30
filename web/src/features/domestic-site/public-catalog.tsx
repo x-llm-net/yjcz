@@ -50,6 +50,7 @@ export function PublicModelCard(props: { model: PublicModel }) {
           [t('Cache read / 1M tokens'), publicPrice(model.record, 'cache')],
         ]
   const availablePrices = prices.filter(([, price]) => price !== '—')
+  const pricingUnavailable = model.record.pricing_available === false
   return (
     <a
       className={`dp-model-card dp-${model.family.key}`}
@@ -80,23 +81,28 @@ export function PublicModelCard(props: { model: PublicModel }) {
           <strong>{context}</strong>
         </div>
       )}
-      {hasPublicMediaPricing(model.record) ? (
-        <div className='dp-card-data'>
-          <span>{t('Media pricing')}</span>
-          <strong>
-            <PublicMediaPrices record={model.record} compact />
-          </strong>
-        </div>
-      ) : (
-        (availablePrices.length > 0 ? availablePrices : prices.slice(0, 1)).map(
-          ([label, price]) => (
+      {pricingUnavailable && (
+        <p className='dp-card-data'>{t('Pricing unavailable')}</p>
+      )}
+      {!pricingUnavailable &&
+        (hasPublicMediaPricing(model.record) ? (
+          <div className='dp-card-data'>
+            <span>{t('Media pricing')}</span>
+            <strong>
+              <PublicMediaPrices record={model.record} compact />
+            </strong>
+          </div>
+        ) : (
+          (availablePrices.length > 0
+            ? availablePrices
+            : prices.slice(0, 1)
+          ).map(([label, price]) => (
             <div className='dp-card-data' key={label}>
               <span>{label}</span>
               <strong>{price}</strong>
             </div>
-          )
-        )
-      )}
+          ))
+        ))}
     </a>
   )
 }
@@ -440,19 +446,23 @@ export function PublicCatalog(props: {
                             locale
                           ) ?? '—'}
                         </td>
-                        {hasPublicMediaPricing(m.record) ? (
-                          <td colSpan={3}>
-                            <a href={modelHref(m.id)}>
-                              <PublicMediaPrices record={m.record} compact />
-                            </a>
-                          </td>
-                        ) : (
-                          <>
-                            <td>{publicPrice(m.record, 'input')}</td>
-                            <td>{publicPrice(m.record, 'output')}</td>
-                            <td>{publicPrice(m.record, 'cache')}</td>
-                          </>
+                        {m.record.pricing_available === false && (
+                          <td colSpan={3}>{t('Pricing unavailable')}</td>
                         )}
+                        {m.record.pricing_available !== false &&
+                          (hasPublicMediaPricing(m.record) ? (
+                            <td colSpan={3}>
+                              <a href={modelHref(m.id)}>
+                                <PublicMediaPrices record={m.record} compact />
+                              </a>
+                            </td>
+                          ) : (
+                            <>
+                              <td>{publicPrice(m.record, 'input')}</td>
+                              <td>{publicPrice(m.record, 'output')}</td>
+                              <td>{publicPrice(m.record, 'cache')}</td>
+                            </>
+                          ))}
                       </tr>
                     ))}
                   </tbody>

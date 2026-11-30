@@ -28,6 +28,7 @@ func TestDomesticCatalogMatchesCustomerProjectGroups(t *testing.T) {
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
 
 	const shared, exclusive = "deepseek-chat", "qwen-vip-only"
+	withTieredBillingConfig(t, map[string]string{shared: "tiered_expr", exclusive: "tiered_expr"}, map[string]string{shared: "p + c", exclusive: "p + c"})
 	for _, fixture := range []struct {
 		group, name, path string
 	}{
@@ -93,6 +94,7 @@ func TestDomesticModelDiscoveryScopesProtocolsToUsableChannels(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	t.Cleanup(model.InvalidatePricingCache)
 	const name = "deepseek-chat"
+	withTieredBillingConfig(t, map[string]string{name: "tiered_expr"}, map[string]string{name: "p + c"})
 	for _, channel := range []struct {
 		group string
 		path  string
@@ -138,6 +140,7 @@ func TestDomesticDiscoveryUsesTheLocalRoutingSnapshot(t *testing.T) {
 	})
 	model.InitChannelCache()
 	const name = "deepseek-chat"
+	withTieredBillingConfig(t, map[string]string{name: "tiered_expr"}, map[string]string{name: "p + c"})
 	channel := model.Channel{Type: constant.ChannelTypeAdvancedCustom, Group: "default", Models: name, Status: common.ChannelStatusEnabled}
 	channel.SetOtherSettings(dto.ChannelOtherSettings{AdvancedCustom: &dto.AdvancedCustomConfig{
 		Routes: []dto.AdvancedCustomRoute{{IncomingPath: "/v1/chat/completions", UpstreamPath: "/v1/chat/completions"}},
@@ -298,6 +301,7 @@ func TestDomesticMediaDiscoveryKeepsNewAPIRelayAndBoundTaskProtocols(t *testing.
 	db := setupModelListControllerTestDB(t)
 	t.Cleanup(model.InvalidatePricingCache)
 	const name = "MiniMax-H3"
+	withTieredBillingConfig(t, map[string]string{name: "tiered_expr"}, map[string]string{name: "p + c"})
 	channel := model.Channel{Type: constant.ChannelTypeNewAPI, Group: "default", Models: name, Status: common.ChannelStatusEnabled}
 	channel.SetSetting(dto.ChannelSettings{TaskExtendPluginKeys: []string{"hailuo"}})
 	require.NoError(t, db.Create(&channel).Error)

@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
@@ -19,6 +20,17 @@ import (
 // provide the current request body through BodyStorage or BillingRequestInput;
 // channel retries retain the resulting billing session and pricing snapshot.
 func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	if common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		switch info.RelayFormat {
+		case types.RelayFormatOpenAI, types.RelayFormatClaude, types.RelayFormatGemini,
+			types.RelayFormatOpenAIResponses, types.RelayFormatOpenAIResponsesCompaction,
+			types.RelayFormatOpenAIRealtime, types.RelayFormatOpenAIAlphaSearch,
+			types.RelayFormatDeepSeekTools, types.RelayFormatEmbedding, types.RelayFormatRerank:
+			if !helper.DomesticTextPriceAvailable(info.OriginModelName) {
+				return types.NewErrorWithStatusCode(errors.New("Model pricing is temporarily unavailable"), types.ErrorCodeModelPriceError, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+			}
+		}
+	}
 	meta := &types.TokenCountMeta{TokenType: types.TokenTypeTokenizer}
 	if info.Request != nil && constant.CountToken {
 		meta = info.Request.GetTokenCountMeta()

@@ -283,6 +283,22 @@ func listableAPIKeyModels(c *gin.Context, requested string) ([]dto.OpenAIModels,
 				!slices.ContainsFunc(price.BillingPluginVariants, func(variant model.PricingPluginVariant) bool {
 					return variant.BillingExpr == ""
 				})
+			if !helper.DomesticTextPriceAvailable(price.ModelName) {
+				media := slices.Contains(public.SupportedEndpointTypes, constant.EndpointTypeImageGeneration) ||
+					slices.Contains(public.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+				public.SupportedEndpointTypes = slices.DeleteFunc(public.SupportedEndpointTypes, func(endpoint constant.EndpointType) bool {
+					switch endpoint {
+					case constant.EndpointTypeOpenAI, constant.EndpointTypeAnthropic, constant.EndpointTypeGemini,
+						constant.EndpointTypeOpenAIResponseCompact, constant.EndpointTypeEmbeddings, constant.EndpointTypeJinaRerank:
+						return true
+					case constant.EndpointTypeOpenAIResponse:
+						// Media task plugins can also create their tasks through Responses.
+						return !media
+					default:
+						return false
+					}
+				})
+			}
 			if ok && len(public.SupportedEndpointTypes) > 0 &&
 				(apiKeyListsModel(price.ModelName, nil, acceptUnsetRatioModel) || taskBillingConfigured) {
 				items = append(items, dto.OpenAIModels{
