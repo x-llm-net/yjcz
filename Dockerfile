@@ -28,7 +28,19 @@ RUN go mod download
 
 COPY . .
 COPY --from=builder /build/web/dist ./web/dist
-RUN go build -pgo="$(go list -m -f '{{.Dir}}' github.com/MoeForge/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api
+ARG DOMESTIC_REVISION
+ARG DOMESTIC_BASE_VERSION
+RUN version="$(cat VERSION)" && revision="$DOMESTIC_REVISION" \
+    && if [ "$revision" = local ]; then revision=""; fi \
+    && if [ -n "$revision" ]; then \
+        printf '%s\n' "$revision" | grep -Eq '^[0-9a-f]{40}$' || { \
+            echo 'DOMESTIC_VERSION must be a full Git commit ID or local' >&2; \
+            exit 1; \
+        }; \
+        version="${DOMESTIC_BASE_VERSION:-$version}"; \
+    fi \
+    && go build -pgo="$(go list -m -f '{{.Dir}}' github.com/MoeForge/moejs)/default.pgo" \
+        -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$version' -X 'github.com/QuantumNous/new-api/controller.domesticBuildRevision=$revision'" -o new-api
 
 FROM debian:bookworm-slim@sha256:f06537653ac770703bc45b4b113475bd402f451e85223f0f2837acbf89ab020a
 

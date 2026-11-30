@@ -23,6 +23,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// domesticBuildRevision is supplied when building a domestic release image.
+var domesticBuildRevision string
+
 func TestStatus(c *gin.Context) {
 	err := model.PingDB()
 	if err != nil {
@@ -128,6 +131,10 @@ func GetStatus(c *gin.Context) {
 		"log_max_range_days":          operation_setting.GetLogSetting().MaxRangeDays,
 		"quota_remind_enabled":        common.QuotaRemindEnabled,
 		"quota_remind_threshold":      common.QuotaRemindThreshold,
+	}
+
+	if domesticBuildRevision != "" {
+		data["domestic_revision"] = domesticBuildRevision
 	}
 
 	// 根据启用状态注入可选内容

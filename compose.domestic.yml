@@ -1,6 +1,7 @@
 # Use a credentials file outside the checkout and a database dedicated to this site.
-# docker compose --env-file /path/to/domestic.env -f compose.domestic.yml up -d --build
-# Set DOMESTIC_VERSION to the source revision to keep separate images for rollback.
+# For a release, run sh bin/build-domestic-image.sh /path/to/domestic.env.
+# Set DOMESTIC_VERSION in the deployment environment to the printed commit ID.
+# docker compose --env-file /path/to/domestic.env -f compose.domestic.yml up -d --no-build
 # The health check expects the model catalog to be available to anonymous visitors.
 name: domestic-model-site
 
@@ -9,6 +10,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        DOMESTIC_REVISION: "${DOMESTIC_VERSION:-}"
+        DOMESTIC_BASE_VERSION: "${DOMESTIC_BASE_VERSION:-v1.0.0-rc.52}"
+      labels:
+        org.opencontainers.image.revision: "${DOMESTIC_VERSION:-}"
     image: domestic-model-site:${DOMESTIC_VERSION:-local}
     pull_policy: never
     restart: unless-stopped
