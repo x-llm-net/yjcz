@@ -54,7 +54,7 @@ test('Seedream requests inlined images and prefers the image bytes to a CDN URL'
   )
   expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute(
     'href',
-    '/portal/account/usage?request_id=image-request%2B1'
+    '/portal/account/usage?request_id=image-request%2B1&locate_receipt=1'
   )
   const [url, opts] = fetcher.mock.calls[0]
   expect(url).toBe('/v1/images/generations')
@@ -149,7 +149,7 @@ test('resuming an interrupted H3 task downloads the original video without submi
   expect(screen.getByText('task_original+Case')).toBeVisible()
   expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute(
     'href',
-    '/portal/account/usage?task_id=task_original%2BCase'
+    '/portal/account/usage?task_id=task_original%2BCase&locate_receipt=1'
   )
   rerender(
     <MediaPlayground
@@ -238,7 +238,7 @@ test('a fresh video page looks up a copied task with the project key without gen
   )
   expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute(
     'href',
-    '/portal/account/usage?task_id=task_original%2BCase'
+    '/portal/account/usage?task_id=task_original%2BCase&locate_receipt=1'
   )
   expect(
     fetcher.mock.calls.map(([url, { method, headers }]) => [

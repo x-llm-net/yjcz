@@ -794,6 +794,153 @@ test('request ID links follow browser history and authorized workspaces', async 
   ).toHaveValue('')
 })
 
+test.each([
+  {
+    query: 'request_id=Req%2BCase%2F1',
+    param: 'request_id',
+    id: 'Req+Case/1',
+    result: 'found',
+  },
+  {
+    query: 'task_id=task_video%2B1',
+    param: 'task_id',
+    id: 'task_video+1',
+    result: 'found',
+  },
+  {
+    query: 'request_id=pending',
+    param: 'request_id',
+    id: 'pending',
+    result: 'missing',
+  },
+  {
+    query: 'task_id=task_404',
+    param: 'task_id',
+    id: 'task_404',
+    result: 'error',
+  },
+  {
+    query: 'request_id=reserved&account_id=28&project_id=9',
+    param: 'request_id',
+    id: 'reserved',
+    result: 'explicit',
+  },
+])(
+  'opens the $result playground receipt in the correct ledger for $query',
+  async ({ query, param, id, result }) => {
+    const unscoped = '/api/domestic/usage'
+    const enterprise = '/api/domestic/projects/9/usage'
+    let resolveLocation!: () => void
+    const locationReady = new Promise<void>((resolve) => {
+      resolveLocation = resolve
+    })
+    get.mockClear()
+    get.mockImplementation(async (path: string) => {
+      const personal = { id: 1, kind: 'personal', role: 'owner' }
+      const team = { id: 28, kind: 'enterprise', role: 'member' }
+      let data: unknown
+      switch (path) {
+        case '/api/domestic/usage/locate':
+          await locationReady
+          if (result === 'error') throw new Error('Endpoint unavailable')
+          data = result === 'found' ? { account_id: 28, project_id: 9 } : null
+          break
+        case '/api/domestic/workspace':
+          data = { account: personal, projects: [] }
+          break
+        case '/api/domestic/workspaces':
+          data = [personal, team]
+          break
+        case '/api/domestic/workspaces/28':
+          data = {
+            account: team,
+            membership: { role: 'member' },
+            projects: [{ id: 9, name: 'Research', project_role: 'member' }],
+          }
+          break
+        case unscoped:
+        case enterprise:
+          data = {
+            items: [],
+            charged_quota: 0,
+            refunded_quota: 0,
+            net_quota: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            total: 0,
+            page: 1,
+            page_size: 20,
+          }
+          break
+        default:
+          throw new Error(path)
+      }
+      return { data: { success: true, data } }
+    })
+    const path = '/portal/account/usage'
+    const history = createMemoryHistory({
+      initialEntries: [
+        `${path}?${query}&locate_receipt=1&source=playground#receipt`,
+      ],
+    })
+    const root = createRootRoute()
+    const route = createRoute({
+      getParentRoute: () => root,
+      path,
+      component: () => <DomesticWorkspaceUsage userId={4} mode='usage' />,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([route]),
+      history,
+    })
+    await router.load()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    if (result !== 'explicit') {
+      await waitFor(() =>
+        expect(get).toHaveBeenCalledWith('/api/domestic/usage/locate', {
+          params: { [param]: id },
+          signal: expect.any(AbortSignal),
+          skipErrorHandler: true,
+          timeout: expect.any(Number),
+        })
+      )
+      expect(
+        get.mock.calls.filter(([url]) => [unscoped, enterprise].includes(url))
+      ).toHaveLength(0)
+      expect(screen.queryByLabelText('Workspaces')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Project')).not.toBeInTheDocument()
+    }
+    await act(async () => resolveLocation())
+    const found = result === 'found' || result === 'explicit'
+    await screen.findByRole('table')
+    const calls = get.mock.calls.filter(([url]) =>
+      [unscoped, enterprise].includes(url)
+    )
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject([
+      found ? enterprise : unscoped,
+      { params: { [param]: id, skip_filter_options: true } },
+    ])
+    expect(
+      get.mock.calls.filter(([url]) => url.endsWith('/locate'))
+    ).toHaveLength(result === 'explicit' ? 0 : 1)
+    const url = new URLSearchParams(history.location.search)
+    expect(url.get('source')).toBe('playground')
+    expect(history.location.hash).toBe('#receipt')
+    expect(url.get(param)).toBe(id)
+    if (result !== 'explicit') expect(url.has('locate_receipt')).toBe(false)
+    expect(url.get('account_id')).toBe(found ? '28' : null)
+    expect(url.get('project_id')).toBe(found ? '9' : null)
+  }
+)
+
 test.each(['usage', 'bills'] as const)(
   'recorded exceptions are requested and displayed only by the exact lookup on %s',
   async (mode) => {

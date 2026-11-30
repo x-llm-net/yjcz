@@ -25,7 +25,10 @@ export function PlaygroundUsageLink(props: {
   id: string
 }) {
   const { t } = useTranslation()
-  const query = new URLSearchParams({ [props.param]: props.id })
+  const query = new URLSearchParams({
+    [props.param]: props.id,
+    locate_receipt: '1',
+  })
 
   return (
     <a

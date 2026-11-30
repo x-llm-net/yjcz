@@ -88,7 +88,7 @@ test('a dual-protocol model uses Chat Completions and copies only the gateway re
   expect(screen.getByText(requestId)).toBeVisible()
   expect(link).toHaveAttribute(
     'href',
-    '/portal/account/usage?request_id=req%2BA%2FB%3Fitem%3D2%26Part%3DXYZ'
+    '/portal/account/usage?request_id=req%2BA%2FB%3Fitem%3D2%26Part%3DXYZ&locate_receipt=1'
   )
   await user.click(screen.getByRole('button', { name: 'Copy to clipboard' }))
   expect(await navigator.clipboard.readText()).toBe(requestId)
@@ -154,7 +154,7 @@ test('a Responses-only model keeps text history and links to the gateway usage r
   expect(firstAnswer.closest('article')).toContainElement(usage)
   expect(usage).toHaveAttribute(
     'href',
-    '/portal/account/usage?request_id=responses%2Fid%2B1'
+    '/portal/account/usage?request_id=responses%2Fid%2B1&locate_receipt=1'
   )
   expect(screen.queryByText('Private reasoning')).not.toBeInTheDocument()
   expect(screen.queryByText('Not displayable as text')).not.toBeInTheDocument()

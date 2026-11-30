@@ -26,7 +26,7 @@ import {
   ChevronRight,
   Download,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -170,6 +170,75 @@ export function DomesticWorkspaceUsage(props: {
   const taskIds = scope.searchParams.getAll('task_id')
   const linkedTaskId =
     (taskIds.length === 1 && normalizeTaskId(taskIds[0])) || ''
+  const locateReceipt =
+    usageMode &&
+    scope.searchParams.getAll('locate_receipt').length === 1 &&
+    scope.searchParams.get('locate_receipt') === '1' &&
+    scope.accountId === undefined &&
+    scope.projectId === undefined &&
+    requestIds.length + taskIds.length === 1 &&
+    Boolean(linkedRequestId || linkedTaskId)
+  const location = useQuery({
+    queryKey: [
+      'domestic-receipt-location',
+      props.userId,
+      linkedRequestId,
+      linkedTaskId,
+    ],
+    enabled: locateReceipt,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      try {
+        const { data } = await api.get<
+          Result<{ account_id: number; project_id: number } | null>
+        >('/api/domestic/usage/locate', {
+          signal,
+          skipErrorHandler: true,
+          timeout: 10_000,
+          params: linkedRequestId
+            ? { request_id: linkedRequestId }
+            : { task_id: linkedTaskId },
+        })
+        const match = requireServerSuccess(data).data
+        if (
+          !match ||
+          !Number.isSafeInteger(match.account_id) ||
+          match.account_id <= 0 ||
+          !Number.isSafeInteger(match.project_id) ||
+          match.project_id <= 0
+        ) {
+          return null
+        }
+        return match
+      } catch (error) {
+        if (signal.aborted) throw error
+        // Older gateways and receipts that have not been posted still open the
+        // authenticated usage page with the original request or task filter.
+        return null
+      }
+    },
+  })
+  const replaceSearchParams = scope.replaceSearchParams
+  useEffect(() => {
+    if (!locateReceipt || !location.isSuccess || location.isFetching) return
+    const match = location.data
+    replaceSearchParams({
+      locate_receipt: '',
+      ...(match && {
+        account_id: String(match.account_id),
+        project_id: String(match.project_id),
+      }),
+    })
+  }, [
+    locateReceipt,
+    location.data,
+    location.isFetching,
+    location.isSuccess,
+    replaceSearchParams,
+  ])
+  const canRead = scope.canRead && !locateReceipt
   const linkedFilters = JSON.stringify([linkedRequestId, linkedTaskId])
   const focusedReceipt = Boolean(linkedRequestId || linkedTaskId)
   const [filterOptionsExpanded, setFilterOptionsExpanded] = useState(false)
@@ -295,7 +364,7 @@ export function DomesticWorkspaceUsage(props: {
   const exportCsv = useMutation({
     retry: false,
     mutationFn: async () => {
-      if (!scope.canRead || invalidRange) return
+      if (!canRead || invalidRange) return
       let file: Blob
       try {
         const response = await api.get<Blob>(`${path}/export`, {
@@ -361,7 +430,7 @@ export function DomesticWorkspaceUsage(props: {
   ]
   const usage = useQuery({
     queryKey: [...usageKey, skipFilterOptions],
-    enabled: scope.canRead && !invalidRange,
+    enabled: canRead && !invalidRange,
     queryFn: async ({ signal }) => {
       const { data } = await api.get<Result<Usage>>(path, {
         signal,
@@ -411,9 +480,7 @@ export function DomesticWorkspaceUsage(props: {
       >
         <Button
           variant='outline'
-          disabled={
-            !scope.canRead || invalidRange || !result || exportCsv.isPending
-          }
+          disabled={!canRead || invalidRange || !result || exportCsv.isPending}
           aria-busy={exportCsv.isPending}
           onClick={() => exportCsv.mutate()}
         >
@@ -429,8 +496,12 @@ export function DomesticWorkspaceUsage(props: {
         </p>
       )}
       <Panel>
-        <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
-        {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+        {!locateReceipt && (
+          <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
+        )}
+        {(workspace.isPending || locateReceipt) && (
+          <p role='status'>{t('Loading…')}</p>
+        )}
         {workspace.isError && (
           <p role='alert'>
             {getServerErrorMessage(workspace.error)}{' '}
@@ -444,7 +515,7 @@ export function DomesticWorkspaceUsage(props: {
           </p>
         )}
 
-        {workspace.isSuccess && (
+        {workspace.isSuccess && !locateReceipt && (
           <>
             <div className='flex flex-wrap items-end gap-4'>
               <label className='grid gap-1 text-sm'>
@@ -713,7 +784,7 @@ export function DomesticWorkspaceUsage(props: {
           </>
         )}
       </Panel>
-      {scope.canRead && !invalidRange && (
+      {canRead && !invalidRange && (
         <>
           {usage.isPending && !result && <p role='status'>{t('Loading…')}</p>}
           {usage.isError && (
