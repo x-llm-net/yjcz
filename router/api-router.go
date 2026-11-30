@@ -72,6 +72,7 @@ func SetApiRouter(router *gin.Engine) {
 		enterpriseAdmin.GET("/applications", controller.ListDomesticEnterpriseApplications)
 		enterpriseAdmin.POST("/applications/:applicationId/review", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ReviewDomesticEnterprise)
 		workspaceRoute.GET("/usage", controller.GetDomesticAccountUsage)
+		workspaceRoute.GET("/usage/locate", controller.LocateDomesticUsage)
 		workspaceRoute.GET("/usage/export", controller.ExportDomesticAccountUsage)
 		workspaceRoute.GET("/projects", controller.ListDomesticProjects)
 		workspaceRoute.POST("/projects", anonymousRequestBodyLimit, controller.CreateDomesticProject)
