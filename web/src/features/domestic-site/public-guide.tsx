@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Copy } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -94,6 +94,13 @@ export function PublicGuide(props: {
   )
   const [streaming, setStreaming] = useState(() => search.get('stream') === '1')
   const streamingId = useId()
+  const quickstartRef = useRef<HTMLElement>(null)
+  const isReturning =
+    window.location.hash === '#quickstart' && search.has('language')
+  useEffect(() => {
+    // A model guide can mount after the browser handles the fragment.
+    if (isReturning) quickstartRef.current?.scrollIntoView()
+  }, [isReturning])
   const guideModels = props.models.filter((m) => guideEndpoints(m).length > 0)
   const model =
     props.model ||
@@ -292,7 +299,7 @@ export function PublicGuide(props: {
     keysHref += `?${new URLSearchParams({ return_to: quickstart })}`
   }
   return (
-    <section className='dp-guide dp-panel' id='quickstart'>
+    <section ref={quickstartRef} className='dp-guide dp-panel' id='quickstart'>
       <h2>{t('Quick start', { defaultValue: '快速开始' })}</h2>
       {!props.model && (
         <>

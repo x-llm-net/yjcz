@@ -197,6 +197,27 @@ test('the API Keys link carries the selected example and the guide restores it',
   }
 })
 
+test('a model guide mounted after navigation scrolls to a restored example', () => {
+  const home = window.location.href
+  const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  try {
+    window.history.replaceState(
+      null,
+      '',
+      '/portal/models/qwen-messages?language=Python#quickstart'
+    )
+    const model = guideModel('qwen-messages', ['anthropic'])
+    render(<PublicGuide model={model} models={[]} preview={false} />)
+    expect(scrollIntoView).toHaveBeenCalledOnce()
+    expect(scrollIntoView.mock.contexts[0]).toBe(
+      document.querySelector('#quickstart')
+    )
+  } finally {
+    scrollIntoView.mockRestore()
+    window.history.replaceState(null, '', home)
+  }
+})
+
 test.each([
   ['openai', '/v1/chat/completions', 'Authorization'],
   ['anthropic', '/v1/messages', 'x-api-key'],
