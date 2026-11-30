@@ -138,3 +138,46 @@ test('selected campaign filters the server ledger and pausing persists before di
     expect.anything()
   )
 })
+
+test('copies a registration link for the selected activity using the current origin', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  })
+  try {
+    transport.get.mockImplementation(async (path: string) => {
+      const items =
+        path === url
+          ? ['Y390', '1E02'].map((code, index) => ({
+              id: index + 1,
+              title: `Offer ${code}`,
+              code,
+              starts_at: 1,
+              ends_at: 4102444800,
+              amount_fen: 100,
+              issued_count: 0,
+              issued_amount_fen: 0,
+              enabled: true,
+            }))
+          : []
+      return ok({ page: 1, page_size: 20, total: items.length, items })
+    })
+    show(ROLE.SUPER_ADMIN)
+    const row = await screen.findByRole('row', { name: /Offer 1E02/ })
+    fireEvent.click(
+      within(row).getByRole('button', { name: 'Copy registration link' })
+    )
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(
+        `${window.location.origin}/sign-up?campaign=%221E02%22`
+      )
+    )
+    expect(transport.post).not.toHaveBeenCalled()
+    expect(transport.patch).not.toHaveBeenCalled()
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})

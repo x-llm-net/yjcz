@@ -244,3 +244,39 @@ test('real registration sends a normalized campaign code or permits clearing it'
     )
   )
 })
+
+test('previews a linked campaign as soon as registration opens, then allows removing it', async () => {
+  http.post.mockResolvedValue({
+    data: { success: true, data: { title: 'Launch', amount_fen: 300 } },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignUpForm initialCampaignCode='1e02' />
+    </QueryClientProvider>
+  )
+
+  const code = screen.getByRole('textbox', { name: /Campaign invitation code/ })
+  expect(code).toHaveValue('1E02')
+  expect(await screen.findByText(/Launch.*3\.00/)).toBeVisible()
+  expect(http.post).toHaveBeenCalledWith(
+    '/api/domestic/campaigns/preview',
+    { code: '1E02' },
+    expect.anything()
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  expect(code).toHaveValue('')
+  expect(screen.queryByText(/Launch.*3\.00/)).not.toBeInTheDocument()
+})
+
+test('opens ordinary registration when a link contains a malformed code', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignUpForm initialCampaignCode='ABC12' />
+    </QueryClientProvider>
+  )
+
+  expect(
+    screen.getByRole('textbox', { name: /Campaign invitation code/ })
+  ).toHaveValue('')
+  expect(http.post).not.toHaveBeenCalled()
+})

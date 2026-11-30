@@ -25,7 +25,10 @@ import { useAuthStore } from '@/stores/auth-store'
 
 export const Route = createFileRoute('/(auth)/sign-up')({
   component: SignUp,
-  validateSearch: z.object({ redirect: z.string().optional() }),
+  validateSearch: z.object({
+    redirect: z.string().optional(),
+    campaign: z.string().optional().catch(undefined),
+  }),
   beforeLoad: ({ search }) => {
     const { auth } = useAuthStore.getState()
 

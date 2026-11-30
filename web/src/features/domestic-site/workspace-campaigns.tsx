@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { defaultStringifySearch } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -356,13 +358,25 @@ function CampaignWorkspace({ userId }: { userId: number }) {
           ]}
           cells={(c) => {
             const ended = now >= c.ends_at
+            const signupUrl = new URL('/sign-up', window.location.origin)
+            signupUrl.search = defaultStringifySearch({ campaign: c.code })
             let status = t('Active')
             if (ended) status = t('Ended')
             else if (!c.enabled) status = t('Paused')
             else if (now < c.starts_at) status = t('Upcoming')
             return [
               c.title,
-              <code key='code'>{c.code}</code>,
+              <div key='code' className='flex items-center gap-2'>
+                <code>{c.code}</code>
+                <CopyButton
+                  value={signupUrl.toString()}
+                  variant='outline'
+                  size='sm'
+                  aria-label={t('Copy registration link')}
+                >
+                  {t('Copy registration link')}
+                </CopyButton>
+              </div>,
               money(c.amount_fen),
               <span key='period' className='dc-period'>
                 {beijingDateTime(c.starts_at).replace('T', ' ')}

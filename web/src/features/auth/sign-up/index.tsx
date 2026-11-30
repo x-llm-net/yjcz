@@ -28,7 +28,7 @@ import { SignUpForm } from './components/sign-up-form'
 export function SignUp() {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const { redirect } = useSearch({ from: '/(auth)/sign-up' })
+  const { redirect, campaign } = useSearch({ from: '/(auth)/sign-up' })
 
   return (
     <AuthLayout>
@@ -50,7 +50,7 @@ export function SignUp() {
           </p>
         </div>
 
-        <SignUpForm redirectTo={redirect} />
+        <SignUpForm redirectTo={redirect} initialCampaignCode={campaign} />
 
         <TermsFooter
           variant='sign-up'

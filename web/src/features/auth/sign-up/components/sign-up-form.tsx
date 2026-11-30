@@ -83,12 +83,20 @@ function campaignErrorMessage(error: unknown) {
 export function SignUpForm({
   className,
   redirectTo,
+  initialCampaignCode = '',
   ...props
-}: React.HTMLAttributes<HTMLFormElement> & { redirectTo?: string }) {
+}: React.HTMLAttributes<HTMLFormElement> & {
+  redirectTo?: string
+  initialCampaignCode?: string
+}) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
-  const [campaignCode, setCampaignCode] = useState('')
+  const [campaignCode, setCampaignCode] = useState(() =>
+    /^[A-Za-z0-9]{4}$/.test(initialCampaignCode)
+      ? initialCampaignCode.toUpperCase()
+      : ''
+  )
   const [campaignSubmissionError, setCampaignSubmissionError] =
     useState<ReturnType<typeof campaignErrorMessage>>()
   const [agreedToLegal, setAgreedToLegal] = useState(false)
