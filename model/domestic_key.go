@@ -15,6 +15,7 @@ type DomesticProjectKey struct {
 	CreatorUserID int    `gorm:"index"`
 	Kind          string `gorm:"size:12"`
 	RevokedAt     int64
+	DeletedAt     int64
 	TokenID       int `gorm:"primaryKey;autoIncrement:false"`
 	ProjectID     int `gorm:"not null;index"`
 }
@@ -112,6 +113,7 @@ func listDomesticKeyViews(query *gorm.DB, accountID int) ([]DomesticKeyView, err
 		RevokedAt       int64
 	}
 	err := query.
+		Where("COALESCE(k.deleted_at, 0) = 0").
 		Joins("LEFT JOIN domestic_account_members AS m ON m.account_id = ? AND m.user_id = k.creator_user_id AND k.kind = ?", accountID, "personal").
 		Joins("LEFT JOIN users AS creator ON creator.id = m.user_id AND creator.deleted_at IS NULL").
 		Select("tokens.*, k.project_id, k.creator_user_id, k.kind, k.revoked_at, COALESCE(creator.username, '') AS creator_username").
@@ -188,7 +190,8 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options .
 			return ErrDomesticProjectPermission
 		}
 		var count int64
-		if err := tx.Model(&Token{}).Where("user_id = ?", access.PayerUserID).Count(&count).Error; err != nil {
+		deleted := tx.Model(&DomesticProjectKey{}).Select("token_id").Where("deleted_at > 0")
+		if err := tx.Model(&Token{}).Where("user_id = ? AND id NOT IN (?)", access.PayerUserID, deleted).Count(&count).Error; err != nil {
 			return err
 		}
 		if count >= int64(operation_setting.GetMaxUserTokens()) {
@@ -216,6 +219,14 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options .
 }
 
 func DisableDomesticKey(db *gorm.DB, userID, projectID, tokenID int) (DomesticKeyView, error) {
+	return revokeDomesticKey(db, userID, projectID, tokenID, false)
+}
+
+func DeleteDomesticKey(db *gorm.DB, userID, projectID, tokenID int) (DomesticKeyView, error) {
+	return revokeDomesticKey(db, userID, projectID, tokenID, true)
+}
+
+func revokeDomesticKey(db *gorm.DB, userID, projectID, tokenID int, remove bool) (DomesticKeyView, error) {
 	var token Token
 	var mapping DomesticProjectKey
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -227,15 +238,28 @@ func DisableDomesticKey(db *gorm.DB, userID, projectID, tokenID int) (DomesticKe
 		if access.Role == "member" {
 			query = query.Where("kind = ? AND creator_user_id = ?", "personal", userID)
 		}
+		if !remove {
+			query = query.Where("COALESCE(deleted_at, 0) = 0")
+		}
 		if err := query.First(&mapping).Error; err != nil {
 			return err
 		}
 		if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", tokenID, access.PayerUserID).First(&token).Error; err != nil {
 			return err
 		}
+		now := common.GetTimestamp()
+		updates := make(map[string]any, 2)
 		if mapping.RevokedAt == 0 {
-			mapping.RevokedAt = common.GetTimestamp()
-			if err := tx.Model(&mapping).Update("revoked_at", mapping.RevokedAt).Error; err != nil {
+			mapping.RevokedAt = now
+			updates["revoked_at"] = now
+		}
+		if remove && mapping.DeletedAt == 0 {
+			mapping.DeletedAt = now
+			updates["deleted_at"] = now
+		}
+		if len(updates) > 0 {
+			// Keep the mapping and token rows for usage attribution and pending task settlement.
+			if err := tx.Model(&mapping).UpdateColumns(updates).Error; err != nil {
 				return err
 			}
 		}
@@ -272,7 +296,7 @@ func ValidateDomesticKeyAccess(db *gorm.DB, token *Token) (bool, error) {
 		Joins("LEFT JOIN domestic_account_members AS m ON m.account_id = a.id AND m.user_id = actor.id").
 		Joins("LEFT JOIN domestic_project_grants AS g ON g.project_id = p.id AND g.user_id = m.user_id").
 		Where("k.token_id = ?", token.Id).
-		Select(`k.token_id, CASE WHEN COALESCE(k.revoked_at, 0) = 0
+		Select(`k.token_id, CASE WHEN COALESCE(k.revoked_at, 0) = 0 AND COALESCE(k.deleted_at, 0) = 0
 			AND t.status = ? AND (t.expired_time = -1 OR t.expired_time > ?) AND payer.id = ?
 			AND (k.kind = ? OR (k.kind = ? AND m.user_id IS NOT NULL AND (
 				m.user_id = a.owner_user_id OR (a.kind = ? AND

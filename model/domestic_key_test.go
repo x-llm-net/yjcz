@@ -120,6 +120,84 @@ func TestDomesticKeysAuthenticateMaskAndRevoke(t *testing.T) {
 	assert.ErrorIs(t, err, ErrTokenInvalid)
 }
 
+func TestDeleteDomesticKeyRevokesAccessAndPreservesAccounting(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&Token{}, &Log{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	require.NoError(t, MigrateDomesticEnterprise(db))
+	oldDB, oldRedis, oldBatch := DB, common.RedisEnabled, common.BatchUpdateEnabled
+	DB, common.RedisEnabled, common.BatchUpdateEnabled = db, false, false
+	t.Cleanup(func() { DB, common.RedisEnabled, common.BatchUpdateEnabled = oldDB, oldRedis, oldBatch })
+
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	accountID, projectID := workspace.Account.ID, workspace.Projects[0].ID
+	require.NoError(t, db.Model(&workspace.Account).Update("kind", "enterprise").Error)
+	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: accountID, UserID: 2, Role: "member"}).Error)
+	managerKey, err := IssueDomesticKey(db, 1, projectID, "project", DomesticKeyOptions{Kind: "project"})
+	require.NoError(t, err)
+	memberKey, err := IssueDomesticKey(db, 2, projectID, "member")
+	require.NoError(t, err)
+	_, err = DeleteDomesticKey(db, 2, projectID, managerKey.ID)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = DeleteDomesticKey(db, 3, projectID, memberKey.ID)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+	require.NoError(t, db.Omit("channel_name").Create(&Log{UserId: 1, TokenId: memberKey.ID, TokenName: memberKey.Name, Type: LogTypeConsume, Quota: 9}).Error)
+	for range 2 {
+		deleted, err := DeleteDomesticKey(db, 2, projectID, memberKey.ID)
+		require.NoError(t, err)
+		assert.False(t, deleted.Enabled)
+		assert.Equal(t, memberKey.ID, deleted.ID)
+	}
+	_, err = DisableDomesticKey(db, 2, projectID, memberKey.ID)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+	_, err = ValidateUserToken(strings.TrimPrefix(memberKey.Key, "sk-"))
+	assert.ErrorIs(t, err, ErrTokenInvalid)
+	token, err := GetTokenById(memberKey.ID)
+	require.NoError(t, err)
+	isProjectKey, err := ValidateDomesticKeyAccess(db, token)
+	assert.True(t, isProjectKey)
+	assert.ErrorIs(t, err, ErrTokenInvalid)
+	require.NoError(t, DecreaseTokenQuota(token.Id, token.Key, 5))
+	settled, err := GetTokenById(token.Id)
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, settled.UsedQuota)
+	assert.Equal(t, common.TokenStatusDisabled, settled.Status)
+
+	projectRows, err := ListDomesticKeys(db, 1, projectID)
+	require.NoError(t, err)
+	require.Len(t, projectRows, 1)
+	assert.Equal(t, managerKey.ID, projectRows[0].ID)
+	accountRows, err := ListDomesticAccountKeys(db, 1, accountID)
+	require.NoError(t, err)
+	assert.Equal(t, projectRows, accountRows)
+	usage, err := GetDomesticUsage(db, db, 2, projectID, DomesticUsageQuery{Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, usage.Items, 1)
+	assert.Equal(t, memberKey.ID, usage.Items[0].KeyID)
+	assert.Equal(t, memberKey.Name, usage.Items[0].KeyName)
+	assert.EqualValues(t, 9, usage.NetQuota)
+
+	config := operation_setting.GetTokenSetting()
+	previous := config.MaxUserTokens
+	config.MaxUserTokens = 1
+	t.Cleanup(func() { config.MaxUserTokens = previous })
+	_, err = IssueDomesticKey(db, 1, projectID, "blocked")
+	assert.ErrorIs(t, err, ErrDomesticKeyLimit)
+	_, err = DisableDomesticKey(db, 1, projectID, managerKey.ID)
+	require.NoError(t, err)
+	accountRows, err = ListDomesticAccountKeys(db, 1, accountID)
+	require.NoError(t, err)
+	require.Len(t, accountRows, 1)
+	assert.False(t, accountRows[0].Enabled)
+	_, err = DeleteDomesticKey(db, 1, projectID, managerKey.ID)
+	require.NoError(t, err)
+	_, err = IssueDomesticKey(db, 1, projectID, "replacement")
+	require.NoError(t, err)
+}
+
 func TestDomesticKeyExpiryAppliesToListingAndAuthorization(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, db.AutoMigrate(&Token{}))

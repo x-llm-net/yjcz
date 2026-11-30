@@ -90,6 +90,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/domestic/invitations":                                                        accessTokenSessionRule,
 	"GET /api/domestic/projects":                                                           accessTokenSessionRule,
 	"GET /api/domestic/projects/:projectId/keys":                                           accessTokenSessionRule,
+	"DELETE /api/domestic/projects/:projectId/keys/:keyId":                                 accessTokenSessionRule,
 	"GET /api/domestic/projects/:projectId/members":                                        accessTokenSessionRule,
 	"GET /api/domestic/projects/:projectId/usage":                                          accessTokenSessionRule,
 	"GET /api/domestic/usage/export":                                                       accessTokenSessionRule,

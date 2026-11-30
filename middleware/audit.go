@@ -220,7 +220,7 @@ func TokenOperationAudit() gin.HandlerFunc {
 			if c.Query("status_only") != "" {
 				action, content = "token.status_update", "API token status update"
 			}
-		case "DELETE /api/token/:id":
+		case "DELETE /api/token/:id", "DELETE /api/domestic/projects/:projectId/keys/:keyId":
 			action, content = "token.delete", "API token deletion"
 		case "POST /api/token/batch":
 			action, content = "token.delete_batch", "API token batch deletion"

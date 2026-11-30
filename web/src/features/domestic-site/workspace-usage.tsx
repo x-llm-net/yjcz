@@ -29,6 +29,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -671,21 +672,28 @@ export function DomesticWorkspaceUsage(props: {
                     setReport({ start, end: e.target.value })
                   }}
                 />
-                {usageMode && (
-                  <Button
-                    size='sm'
-                    variant='ghost'
-                    onClick={() => {
-                      const now = Date.now()
-                      setReport({
-                        start: beijingDate.format(now - 6 * daySeconds * 1000),
-                        end: beijingDate.format(now),
-                      })
-                    }}
-                  >
-                    {t('Last 7 days')}
-                  </Button>
-                )}
+                {usageMode &&
+                  [
+                    { days: 7, label: t('Last 7 days') },
+                    { days: 30, label: t('Last 30 days') },
+                  ].map(({ days, label }) => (
+                    <Button
+                      key={days}
+                      size='sm'
+                      variant='ghost'
+                      onClick={() => {
+                        const now = Date.now()
+                        setReport({
+                          start: beijingDate.format(
+                            now - (days - 1) * daySeconds * 1000
+                          ),
+                          end: beijingDate.format(now),
+                        })
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
                 <Button
                   size='sm'
                   variant='ghost'
@@ -1080,7 +1088,23 @@ export function DomesticWorkspaceUsage(props: {
                         <TableCell>
                           {dateFormat.format(row.created_at * 1000)}
                         </TableCell>
-                        <TableCell>{row.request_id || '—'}</TableCell>
+                        <TableCell>
+                          {row.request_id ? (
+                            <div className='flex items-center gap-1'>
+                              <span className='max-w-48 break-all whitespace-normal'>
+                                {row.request_id}
+                              </span>
+                              <CopyButton
+                                value={row.request_id}
+                                aria-label={t('Copy {{field}}', {
+                                  field: t('Request ID'),
+                                })}
+                              />
+                            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </TableCell>
                         <TableCell className='max-w-48 break-all whitespace-normal'>
                           {row.task_id || '—'}
                         </TableCell>

@@ -86,6 +86,7 @@ func SetApiRouter(router *gin.Engine) {
 		workspaceRoute.GET("/projects/:projectId/keys", controller.ListDomesticKeys)
 		workspaceRoute.POST("/projects/:projectId/keys", middleware.TokenOperationAudit(), middleware.UserCriticalRateLimit("domestic-project-key"), anonymousRequestBodyLimit, controller.CreateDomesticKey)
 		workspaceRoute.POST("/projects/:projectId/keys/:keyId/disable", middleware.TokenOperationAudit(), middleware.UserCriticalRateLimit("domestic-project-key"), controller.DisableDomesticKey)
+		workspaceRoute.DELETE("/projects/:projectId/keys/:keyId", middleware.TokenOperationAudit(), middleware.UserCriticalRateLimit("domestic-project-key"), controller.DeleteDomesticKey)
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
 		apiRouter.GET("/models", middleware.DisableCache(), middleware.AdminAuth(), controller.DashboardListModels)
 		apiRouter.GET("/status/test", middleware.AdminAuth(), controller.TestStatus)

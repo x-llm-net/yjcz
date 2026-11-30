@@ -107,6 +107,14 @@ func CreateDomesticKey(c *gin.Context) {
 }
 
 func DisableDomesticKey(c *gin.Context) {
+	revokeDomesticKey(c, model.DisableDomesticKey)
+}
+
+func DeleteDomesticKey(c *gin.Context) {
+	revokeDomesticKey(c, model.DeleteDomesticKey)
+}
+
+func revokeDomesticKey(c *gin.Context, revoke func(*gorm.DB, int, int, int) (model.DomesticKeyView, error)) {
 	projectID, ok := domesticKeyParam(c, "projectId")
 	if !ok {
 		return
@@ -115,7 +123,7 @@ func DisableDomesticKey(c *gin.Context) {
 	if !ok {
 		return
 	}
-	key, err := model.DisableDomesticKey(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), projectID, tokenID)
+	key, err := revoke(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), projectID, tokenID)
 	if err != nil {
 		domesticKeyError(c, err)
 		return

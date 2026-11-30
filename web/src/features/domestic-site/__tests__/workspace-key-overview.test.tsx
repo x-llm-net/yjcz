@@ -1,10 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { DomesticWorkspaceKeys } from '../workspace-keys'
 
-const transport = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const transport = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  delete: vi.fn(),
+}))
 vi.mock('@/lib/api', () => ({ api: transport }))
 
 const workspaceID = 28
@@ -41,6 +51,7 @@ function openKeys(role: 'admin' | 'member', search: string) {
     `/portal/account/keys?account_id=${workspaceID}&${search}`
   )
   let serviceKeyEnabled = true
+  let serviceKeyDeleted = false
   transport.get.mockImplementation(async (path: string) => {
     let data: unknown
     if (path === '/api/domestic/workspaces/28') {
@@ -67,9 +78,15 @@ function openKeys(role: 'admin' | 'member', search: string) {
         { id: workspaceID, kind: 'enterprise', role, company_name: 'Example' },
       ]
     } else if (path === '/api/domestic/workspaces/28/keys') {
-      data = [projectKeys[0], { ...projectKeys[1], enabled: serviceKeyEnabled }]
+      data = serviceKeyDeleted
+        ? [projectKeys[0]]
+        : [projectKeys[0], { ...projectKeys[1], enabled: serviceKeyEnabled }]
     } else if (path === '/api/domestic/projects/9/keys') {
       data = [projectKeys[0]]
+    } else if (path === '/api/domestic/projects/12/keys') {
+      data = serviceKeyDeleted
+        ? []
+        : [{ ...projectKeys[1], enabled: serviceKeyEnabled }]
     } else {
       throw new Error(`Unexpected API path ${path}`)
     }
@@ -78,6 +95,11 @@ function openKeys(role: 'admin' | 'member', search: string) {
   transport.post.mockImplementation(async (path: string) => {
     expect(path).toBe('/api/domestic/projects/12/keys/2/disable')
     serviceKeyEnabled = false
+    return { data: { success: true } }
+  })
+  transport.delete.mockImplementation(async (path: string) => {
+    expect(path).toBe('/api/domestic/projects/12/keys/2')
+    serviceKeyDeleted = true
     return { data: { success: true } }
   })
   render(
@@ -127,11 +149,57 @@ test('account administrators can find and disable a key in its own project from 
   const dialog = await screen.findByRole('alertdialog')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Disable' }))
   expect(await within(service).findByText('Disabled')).toBeVisible()
+  expect(
+    within(service).queryByRole('button', { name: 'Disable' })
+  ).not.toBeInTheDocument()
+  expect(within(service).getByRole('button', { name: 'Delete' })).toBeVisible()
 
   fireEvent.change(project, { target: { value: '9' } })
   expect(
     await screen.findByRole('button', { name: 'Create API key' })
   ).toBeVisible()
+})
+
+test('deleting a key from the account list removes it from the project list', async () => {
+  openKeys('admin', 'project_id=12')
+  await screen.findByRole('row', { name: /Service integration/ })
+  const project = screen.getByLabelText('Project')
+  fireEvent.change(project, { target: { value: 'all' } })
+  const service = await screen.findByRole('row', {
+    name: /Service integration/,
+  })
+  fireEvent.click(within(service).getByRole('button', { name: 'Delete' }))
+  const dialog = screen.getByRole('alertdialog')
+  expect(within(dialog).getByText(/cannot be undone/)).toBeVisible()
+  expect(transport.delete).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(service).not.toBeInTheDocument())
+  expect(transport.delete).toHaveBeenCalledWith(
+    '/api/domestic/projects/12/keys/2',
+    { skipErrorHandler: true }
+  )
+  expect(transport.post).not.toHaveBeenCalled()
+
+  fireEvent.change(project, { target: { value: '12' } })
+  expect(await screen.findByText('No API keys in this project')).toBeVisible()
+})
+
+test('a failed deletion keeps the key visible and reports the error in the confirmation', async () => {
+  openKeys('admin', 'key_scope=account')
+  transport.delete.mockResolvedValueOnce({
+    data: { success: false, message: 'Failed to delete API key' },
+  })
+  const service = await screen.findByRole('row', {
+    name: /Service integration/,
+  })
+  fireEvent.click(within(service).getByRole('button', { name: 'Delete' }))
+  const dialog = screen.getByRole('alertdialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    'Failed to delete API key'
+  )
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(service).toBeVisible()
 })
 
 test('project administrators without account admin permission cannot request All projects', async () => {

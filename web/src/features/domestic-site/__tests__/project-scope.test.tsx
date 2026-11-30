@@ -11,24 +11,35 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { DomesticWorkspaceKeys } from '../workspace-keys'
 import { DomesticWorkspaceUsage } from '../workspace-usage'
 
-const transport = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const transport = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  delete: vi.fn(),
+}))
 vi.mock('@/lib/api', () => ({ api: transport }))
 
 function openScope(
   section: 'keys' | 'bills',
   role: 'admin' | 'member',
   projectId: number,
-  returnTo?: string
+  returnTo?: string,
+  personal = false
 ) {
-  const search = new URLSearchParams({
-    account_id: '28',
-    project_id: String(projectId),
-  })
+  const search = new URLSearchParams({ project_id: String(projectId) })
+  if (!personal) search.set('account_id', '28')
   if (returnTo) search.set('return_to', returnTo)
   window.history.replaceState(null, '', `/portal/account/${section}?${search}`)
   transport.get.mockImplementation(async (path: string) => {
     let data: unknown
-    if (path === '/api/domestic/workspaces/28') {
+    if (personal && path === '/api/domestic/workspace') {
+      data = {
+        account: { id: 5, kind: 'personal' },
+        membership: { role: 'owner' },
+        projects: [
+          { id: 9, name: 'Service', is_default: false, project_role: 'owner' },
+        ],
+      }
+    } else if (path === '/api/domestic/workspaces/28') {
       data = {
         account: { id: 28, kind: 'enterprise' },
         membership: { role: 'member' },
@@ -143,6 +154,45 @@ test.each(['member', 'admin'] as const)(
     )
   }
 )
+
+test('a personal account owner can create a project-owned key', async () => {
+  openScope('keys', 'admin', 9, undefined, true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
+  const dialog = within(screen.getByRole('dialog'))
+  const owner = dialog.getByRole('combobox', { name: 'Owner' })
+  expect(owner).toHaveValue('personal')
+  fireEvent.change(owner, { target: { value: 'project' } })
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
+    target: { value: 'Integration' },
+  })
+  fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(transport.post).toHaveBeenCalledWith(
+      '/api/domestic/projects/9/keys',
+      { name: 'Integration', kind: 'project' },
+      expect.anything()
+    )
+  )
+})
+
+test('a project member can delete their own key but has no action on a project key', async () => {
+  openScope('keys', 'member', 9)
+  transport.delete.mockResolvedValue({ data: { success: true } })
+  const own = await screen.findByRole('row', { name: /1111/ })
+  const shared = screen.getByRole('row', { name: /2222/ })
+  expect(
+    within(shared).queryByRole('button', { name: 'Delete' })
+  ).not.toBeInTheDocument()
+  fireEvent.click(within(own).getByRole('button', { name: 'Delete' }))
+  const dialog = within(await screen.findByRole('alertdialog'))
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete' }))
+  await waitFor(() =>
+    expect(transport.delete).toHaveBeenCalledWith(
+      '/api/domestic/projects/9/keys/1',
+      expect.anything()
+    )
+  )
+})
 
 test.each(['a'.repeat(50), `${'测'.repeat(16)}ab`])(
   'creates keys with a name at the 50-byte limit (%s)',

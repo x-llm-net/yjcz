@@ -165,7 +165,6 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
                   projects={projects}
                   userId={userId}
                   canManage={canManage}
-                  enterprise={account.kind === 'enterprise'}
                   quickstart={quickstart}
                 />
               )}
@@ -182,7 +181,6 @@ function ProjectKeys(props: {
   projects: { id: number; name: string; is_default: boolean }[]
   userId: number
   canManage: boolean
-  enterprise: boolean
   quickstart?: string
 }) {
   const { t } = useTranslation()
@@ -193,7 +191,10 @@ function ProjectKeys(props: {
   const [invalidExpiry, setInvalidExpiry] = useState(false)
   const [kind, setKind] = useState<KeyKind>('personal')
   const [secret, setSecret] = useState('')
-  const [toDisable, setToDisable] = useState<KeyRow>()
+  const [keyAction, setKeyAction] = useState<{
+    kind: 'disable' | 'delete'
+    row: KeyRow
+  }>()
   const [ownerSearch, setOwnerSearch] = useState('')
   const cache = useQueryClient()
   const allProjects = props.projectId === undefined
@@ -248,30 +249,43 @@ function ProjectKeys(props: {
       void cache.invalidateQueries({ queryKey: accountQueryKey })
     },
   })
-  const disable = useMutation({
+  const manageKey = useMutation({
     retry: false,
-    mutationFn: async (row: KeyRow) => {
+    mutationFn: async ({ kind, row }: NonNullable<typeof keyAction>) => {
       const projectId = props.projectId ?? row.project_id
-      const { data } = await api.post<Result<unknown>>(
-        `/api/domestic/projects/${projectId}/keys/${row.id}/disable`,
-        {},
-        { skipErrorHandler: true }
-      )
+      const keyPath = `/api/domestic/projects/${projectId}/keys/${row.id}`
+      const options = { skipErrorHandler: true }
+      const { data } =
+        kind === 'delete'
+          ? await api.delete<Result<unknown>>(keyPath, options)
+          : await api.post<Result<unknown>>(`${keyPath}/disable`, {}, options)
       requireServerSuccess(data)
     },
-    onSuccess: async (_data, row) => {
-      await cache.cancelQueries({ queryKey })
-      cache.setQueryData<KeyRow[]>(queryKey, (rows) =>
-        rows?.map((item) =>
-          item.id === row.id ? { ...item, enabled: false } : item
+    onSuccess: async (_data, { kind, row }) => {
+      const affectedLists = [
+        accountQueryKey,
+        [
+          'domestic-project-keys',
+          props.userId,
+          props.projectId ?? row.project_id,
+        ],
+      ]
+      await Promise.all(
+        affectedLists.map((listKey) =>
+          cache.cancelQueries({ queryKey: listKey })
         )
       )
-      setToDisable(undefined)
-      void cache.invalidateQueries({ queryKey })
-      const otherKey = allProjects
-        ? ['domestic-project-keys', props.userId, row.project_id]
-        : accountQueryKey
-      void cache.invalidateQueries({ queryKey: otherKey })
+      for (const listKey of affectedLists) {
+        cache.setQueryData<KeyRow[]>(listKey, (rows) =>
+          kind === 'delete'
+            ? rows?.filter((item) => item.id !== row.id)
+            : rows?.map((item) =>
+                item.id === row.id ? { ...item, enabled: false } : item
+              )
+        )
+        void cache.invalidateQueries({ queryKey: listKey })
+      }
+      setKeyAction(undefined)
     },
   })
   function submit(event: FormEvent) {
@@ -290,7 +304,7 @@ function ProjectKeys(props: {
     }
     create.mutate({
       name: keyName,
-      ...(props.enterprise && { kind: props.canManage ? kind : 'personal' }),
+      kind: props.canManage ? kind : 'personal',
       ...(expiredTime !== undefined && { expired_time: expiredTime }),
     })
   }
@@ -360,7 +374,7 @@ function ProjectKeys(props: {
             t('Name'),
             t('API Key'),
             ...(allProjects ? [t('Project')] : []),
-            ...(props.enterprise ? [t('Type')] : []),
+            t('Type'),
             t('Status'),
             t('Created at'),
             t('Expires at'),
@@ -375,6 +389,9 @@ function ProjectKeys(props: {
               projectNames.get(props.projectId ?? row.project_id) ?? '—'
             const owner =
               row.kind === 'project' ? projectName : row.creator_username || '—'
+            const canManageKey =
+              props.canManage ||
+              (row.kind === 'personal' && row.creator_user_id === props.userId)
             let lastRecordedUsage = '—'
             if (row.last_recorded_usage_at !== undefined) {
               lastRecordedUsage =
@@ -385,46 +402,46 @@ function ProjectKeys(props: {
             return {
               id: String(row.id),
               cells: [
-                props.enterprise || allProjects ? (
-                  <div key='name'>
-                    {row.name}
-                    <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
-                      {t('Owner')} · {owner}
-                    </small>
-                  </div>
-                ) : (
-                  row.name
-                ),
+                <div key='name'>
+                  {row.name}
+                  <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
+                    {t('Owner')} · {owner}
+                  </small>
+                </div>,
                 <code key='key'>{row.masked_key}</code>,
                 ...(allProjects ? [projectName] : []),
-                ...(props.enterprise
-                  ? [
-                      row.kind === 'personal'
-                        ? t('Personal key')
-                        : t('Project key'),
-                    ]
-                  : []),
+                row.kind === 'personal' ? t('Personal key') : t('Project key'),
                 status,
                 new Date(row.created_at * 1000).toLocaleString(),
                 row.expired_time && row.expired_time > 0
                   ? new Date(row.expired_time * 1000).toLocaleString()
                   : t('Never expires'),
                 lastRecordedUsage,
-                row.enabled &&
-                (props.canManage ||
-                  (row.kind === 'personal' &&
-                    row.creator_user_id === props.userId)) ? (
-                  <Button
-                    key='disable'
-                    size='sm'
-                    variant='outline'
-                    onClick={() => {
-                      disable.reset()
-                      setToDisable(row)
-                    }}
-                  >
-                    {t('Disable')}
-                  </Button>
+                canManageKey ? (
+                  <div key='actions' className='flex flex-wrap gap-2'>
+                    {row.enabled && (
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        onClick={() => {
+                          manageKey.reset()
+                          setKeyAction({ kind: 'disable', row })
+                        }}
+                      >
+                        {t('Disable')}
+                      </Button>
+                    )}
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => {
+                        manageKey.reset()
+                        setKeyAction({ kind: 'delete', row })
+                      }}
+                    >
+                      {t('Delete')}
+                    </Button>
+                  </div>
                 ) : (
                   '—'
                 ),
@@ -444,7 +461,7 @@ function ProjectKeys(props: {
         )}
       >
         <form onSubmit={submit}>
-          {props.enterprise && props.canManage ? (
+          {props.canManage ? (
             <label>
               {t('Owner')}
               <NativeSelect
@@ -606,21 +623,38 @@ function ProjectKeys(props: {
         </div>
       </ConsoleDialog>
       <ConfirmDialog
-        open={Boolean(toDisable)}
+        open={Boolean(keyAction)}
         onOpenChange={(open) => {
-          if (!open && !disable.isPending) setToDisable(undefined)
+          if (!open && !manageKey.isPending) setKeyAction(undefined)
         }}
-        title={t('Disable this key?')}
-        desc={`${toDisable?.name ?? ''} · ${toDisable?.masked_key ?? ''}`}
-        confirmText={t('Disable')}
+        title={
+          keyAction?.kind === 'delete' ? t('Delete') : t('Disable this key?')
+        }
+        desc={
+          <>
+            {keyAction?.kind === 'delete' && (
+              <p>
+                {t(
+                  'Are you sure you want to delete this key? This action cannot be undone.'
+                )}
+              </p>
+            )}
+            {keyAction && (
+              <p>
+                {keyAction.row.name} · {keyAction.row.masked_key}
+              </p>
+            )}
+          </>
+        }
+        confirmText={keyAction?.kind === 'delete' ? t('Delete') : t('Disable')}
         destructive
-        isLoading={disable.isPending}
+        isLoading={manageKey.isPending}
         handleConfirm={() => {
-          if (toDisable && !disable.isPending) disable.mutate(toDisable)
+          if (keyAction && !manageKey.isPending) manageKey.mutate(keyAction)
         }}
       >
-        {disable.isError && (
-          <p role='alert'>{getServerErrorMessage(disable.error)}</p>
+        {manageKey.isError && (
+          <p role='alert'>{getServerErrorMessage(manageKey.error)}</p>
         )}
       </ConfirmDialog>
     </>

@@ -43,6 +43,7 @@ const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { get } }))
 
 test('the account ledger keeps its server totals across pages and filters by project for Beijing calendar dates', async () => {
+  const user = userEvent.setup()
   const reads: { path: string; params: Record<string, number> }[] = []
   get.mockImplementation(
     async (path: string, config: { params: Record<string, number> }) => {
@@ -97,7 +98,14 @@ test('the account ledger keeps its server totals across pages and filters by pro
     </QueryClientProvider>
   )
 
-  expect(await screen.findByRole('cell', { name: 'request-1' })).toBeVisible()
+  const requestCell = await screen.findByRole('cell', { name: /^request-1\b/ })
+  expect(requestCell).toBeVisible()
+  const copyRequest = within(requestCell).getByRole('button', {
+    name: 'Copy Request ID',
+  })
+  copyRequest.focus()
+  await user.keyboard('{Enter}')
+  expect(await navigator.clipboard.readText()).toBe('request-1')
   expect(reads[0].path).toBe('/api/domestic/usage')
   expect(reads[0].params).not.toHaveProperty('daily')
   expect(
@@ -106,7 +114,7 @@ test('the account ledger keeps its server totals across pages and filters by pro
   expect(screen.getByRole('cell', { name: 'Lab' })).toBeVisible()
   expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
-  expect(await screen.findByRole('cell', { name: 'request-2' })).toBeVisible()
+  expect(await screen.findByText('request-2')).toBeVisible()
   expect(screen.getByRole('cell', { name: 'Refund' })).toBeVisible()
   expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
 
@@ -443,9 +451,28 @@ test('the Beijing seven-day trend drills into a refund day with the same filters
       }),
     })
   )
-  await user.selectOptions(date, refundDay.date)
+  fireEvent.click(screen.getByRole('button', { name: 'Last 30 days' }))
+  expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
+  expect(screen.getByLabelText('End')).toHaveValue('2028-03-01')
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith(
+      '/api/domestic/projects/7/usage',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          daily: true,
+          request_id: 'request-42',
+          start_timestamp: Date.UTC(2028, 0, 31, 16) / 1000,
+          end_timestamp: Date.UTC(2028, 2, 1, 16) / 1000,
+        }),
+      })
+    )
+  )
+  await user.selectOptions(
+    await screen.findByRole('combobox', { name: 'Date' }),
+    refundDay.date
+  )
   expect(screen.getByText(formatLogQuota(-7000))).toBeVisible()
-  date.focus()
+  screen.getByRole('combobox', { name: 'Date' }).focus()
   await user.tab()
   expect(screen.getByRole('button', { name: 'View details' })).toHaveFocus()
   await user.keyboard('{Enter}')
@@ -619,9 +646,7 @@ test('applied member, key, model and receipt filters constrain totals, rows and 
     expect(apply).toBeEnabled()
     expect(screen.queryByText(formatLogQuota(42000))).not.toBeInTheDocument()
     fireEvent.click(apply)
-    expect(
-      await screen.findByRole('cell', { name: 'Request-42' })
-    ).toBeVisible()
+    expect(await screen.findByText('Request-42')).toBeVisible()
     expect(screen.getByRole('cell', { name: 'task_47' })).toBeVisible()
     expect(screen.getAllByText(formatLogQuota(42000))).toHaveLength(2)
     expect(request).toHaveValue('Request-42')
