@@ -64,6 +64,7 @@ export type MediaPrice = {
   included_units?: number
 }
 type PublicPricing = {
+  gemini_stream_only?: boolean
   public_description?: string
   pricing_available?: boolean
   media_prices?: MediaPrice[]

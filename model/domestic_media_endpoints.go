@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -28,6 +29,7 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 		routes        []route
 		taskPrices    []PricingPluginVariant
 		ordinaryMedia bool
+		geminiSync    bool
 	}
 	generation := jsplugin.DefaultRegistry.Generation()
 	listings := make(map[string]*listing, len(prices))
@@ -142,22 +144,37 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 			}
 		}
 		var relayEndpoints []constant.EndpointType
+		var relayConfig *channeldto.AdvancedCustomConfig
 		switch channel.Type {
 		case constant.ChannelTypeTaskPlugin:
 			if plugin, ok := generation.Get(settings.TaskPluginKey); ok {
-				config := plugin.Meta.ChannelRelayConfig(nil, other.PluginRoutes)
-				if config != nil {
-					relayEndpoints = config.SupportedEndpointTypesForModel(row.Model)
-				}
+				relayConfig = plugin.Meta.ChannelRelayConfig(nil, other.PluginRoutes)
 			}
 		case constant.ChannelTypeAdvancedCustom:
-			relayEndpoints = other.AdvancedCustom.SupportedEndpointTypesForModel(row.Model)
+			relayConfig = other.AdvancedCustom
 		default:
 			// A native task channel's generic chat inference does not serve
 			// the model's media contract. A New API channel can still
 			// relay ordinary requests with a task plugin bound.
 			if len(pricePlugins) == 0 || channel.Type == constant.ChannelTypeNewAPI {
 				relayEndpoints = common.GetEndpointTypesByChannelType(channel.Type, row.Model)
+			}
+		}
+		if relayConfig != nil {
+			relayEndpoints = relayConfig.SupportedEndpointTypesForModel(row.Model)
+		}
+		if index := slices.Index(relayEndpoints, constant.EndpointTypeGemini); index >= 0 {
+			// Routing reads the decoded URL path and ends the model name at
+			// the first colon. A custom {model} matches one segment, while
+			// a literal can include a slash.
+			path := "/v1beta/models/" + row.Model
+			switch {
+			case strings.Contains(row.Model, ":"):
+				relayEndpoints = slices.Delete(relayEndpoints, index, index+1)
+			case relayConfig == nil || relayConfig.SupportsPathForModel(path+":generateContent", row.Model):
+				entry.geminiSync = true
+			case !relayConfig.SupportsPathForModel(path+":streamGenerateContent", row.Model):
+				relayEndpoints = slices.Delete(relayEndpoints, index, index+1)
 			}
 		}
 		for _, endpoint := range relayEndpoints {
@@ -201,6 +218,8 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 		}
 	}
 	for _, entry := range listings {
+		price := &prices[entry.index]
+		price.GeminiStreamOnly = !entry.geminiSync && slices.Contains(price.SupportedEndpointTypes, constant.EndpointTypeGemini)
 		if len(entry.taskPrices) == 0 {
 			continue
 		}
@@ -209,7 +228,7 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 			// scheme. There is no single publishable task price.
 			entry.taskPrices = append(entry.taskPrices, PricingPluginVariant{})
 		}
-		prices[entry.index].BillingPluginVariants = entry.taskPrices
+		price.BillingPluginVariants = entry.taskPrices
 	}
 	return nil
 }

@@ -15,6 +15,9 @@ import { useStatus } from '@/hooks/use-status'
 
 import type { PublicModel } from './public-models'
 
+const geminiPath = '/v1beta/models/{model}:generateContent'
+const geminiStreamPath = '/v1beta/models/{model}:streamGenerateContent'
+
 const guideProtocols = [
   { type: 'openai-video', path: '/v1/videos' },
   { type: 'image-generation', path: '/v1/images/generations' },
@@ -22,15 +25,23 @@ const guideProtocols = [
   { type: 'openai-chat', path: '/v1/chat/completions' },
   { type: 'openai-response', path: '/v1/responses' },
   { type: 'anthropic', path: '/v1/messages' },
+  { type: 'gemini', path: geminiPath },
+  { type: 'embeddings', path: '/v1/embeddings' },
+  { type: 'jina-rerank', path: '/v1/rerank' },
+  { type: 'openai-response-compact', path: '/v1/responses/compact' },
 ] as const
 
 function guideEndpoints(model?: PublicModel) {
   const advertised = model?.record.supported_endpoint_types
   return [
     ...new Set(
-      guideProtocols.flatMap(({ type, path }) =>
-        advertised?.includes(type) ? [path] : []
-      )
+      guideProtocols
+        .filter(({ type }) => advertised?.includes(type))
+        .map(({ path }) =>
+          path === geminiPath && model?.record.gemini_stream_only
+            ? geminiStreamPath
+            : path
+        )
     ),
   ]
 }
@@ -100,6 +111,8 @@ export function PublicGuide(props: {
       : window.location.origin
   let payload: Record<string, unknown> | undefined
   const isMessages = endpoint === '/v1/messages'
+  const stream = endpoint === geminiStreamPath
+  const isGemini = endpoint === geminiPath || stream
   const video = endpoint === '/v1/videos'
   const mediaPrompt = 'A river flowing through a forest'
   if (model && video) {
@@ -122,16 +135,48 @@ export function PublicGuide(props: {
       messages: [{ role: 'user', content: 'Hello' }],
     }
     if (isMessages) payload.max_tokens = 128
+  } else if (model && isGemini) {
+    payload = {
+      contents: [{ role: 'user', parts: [{ text: 'Hello' }] }],
+      generationConfig: { maxOutputTokens: 128 },
+    }
+  } else if (model && endpoint === '/v1/embeddings') {
+    payload = { model: model.id, input: 'Hello' }
+  } else if (model && endpoint === '/v1/rerank') {
+    payload = {
+      model: model.id,
+      query: 'What is the capital of China?',
+      documents: [
+        'Beijing is the capital of China.',
+        'Shanghai is a coastal city.',
+      ],
+    }
+  } else if (model && endpoint === '/v1/responses/compact') {
+    payload = {
+      model: model.id,
+      input: [
+        { role: 'user', content: 'What is the capital of China?' },
+        { role: 'assistant', content: 'Beijing.' },
+      ],
+    }
   }
-  const url = new URL(`${address}${endpoint}`).href
+  const requestPath =
+    isGemini && model
+      ? endpoint.replace('{model}', encodeURIComponent(model.id))
+      : endpoint
+  const requestURL = new URL(`${address}${requestPath}`)
+  if (stream) requestURL.searchParams.set('alt', 'sse')
+  const url = requestURL.href
   const post = Boolean(payload)
-  const authHeader = isMessages ? 'x-api-key' : 'Authorization'
-  const authPrefix = isMessages ? '' : 'Bearer '
+  let authHeader = 'Authorization'
+  if (isMessages) authHeader = 'x-api-key'
+  if (isGemini) authHeader = 'x-goog-api-key'
+  const authPrefix = authHeader === 'Authorization' ? 'Bearer ' : ''
   // Model IDs are backend data. Quote embedded JSON for a shell string.
   const payloadQuoted = (JSON.stringify(payload) || '').replaceAll("'", "'\\''")
   const lines: Record<string, string[]> = {
     cURL: [
-      `curl "${url}" \\`,
+      `curl${stream ? ' -N' : ''} "${url}" \\`,
       `  -H "${authHeader}: ${authPrefix}\${MODEL_API_KEY}"${post ? ' \\' : ''}`,
       ...(isMessages ? ['  -H "anthropic-version: 2023-06-01" \\'] : []),
       ...(post
@@ -152,9 +197,16 @@ export function PublicGuide(props: {
       post ? 'response = requests.post(' : 'response = requests.get(',
       `    ${JSON.stringify(url)}, headers=headers,`,
       ...(post ? [`    json=${JSON.stringify(payload)},`] : []),
+      ...(stream ? ['    stream=True,'] : []),
       ')',
       'response.raise_for_status()',
-      'print(response.json())',
+      ...(stream
+        ? [
+            'for line in response.iter_lines():',
+            '    if line:',
+            '        print(line.decode("utf-8"))',
+          ]
+        : ['print(response.json())']),
     ],
     JavaScript: [
       `const response = await fetch(${JSON.stringify(url)}, {`,
@@ -166,7 +218,14 @@ export function PublicGuide(props: {
       '  },',
       ...(post ? [`  body: JSON.stringify(${JSON.stringify(payload)}),`] : []),
       '})',
-      'console.log(await response.json())',
+      ...(stream
+        ? [
+            'if (!response.ok) throw new Error(await response.text())',
+            'for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {',
+            '  process.stdout.write(chunk)',
+            '}',
+          ]
+        : ['console.log(await response.json())']),
     ],
   }
   // Keep the status check separate so retrying it cannot submit another chargeable task.

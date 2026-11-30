@@ -154,3 +154,93 @@ test('the general guide includes models that only support Messages', () => {
   expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(model.id)
   expect(screen.getByText('POST /v1/messages')).toBeVisible()
 })
+
+test.each([
+  {
+    model: guideModel('qwen-embedding', ['embeddings']),
+    endpoint: '/v1/embeddings',
+    authHeader: 'Authorization',
+    body: '{"model":"qwen-embedding","input":"Hello"}',
+  },
+  {
+    model: guideModel('qwen-rerank', ['jina-rerank']),
+    endpoint: '/v1/rerank',
+    authHeader: 'Authorization',
+    body: '{"model":"qwen-rerank","query":"What is the capital of China?","documents":["Beijing is the capital of China.","Shanghai is a coastal city."]}',
+  },
+  {
+    model: guideModel('qwen-compact', ['openai-response-compact']),
+    endpoint: '/v1/responses/compact',
+    authHeader: 'Authorization',
+    body: '{"model":"qwen-compact","input":[{"role":"user","content":"What is the capital of China?"},{"role":"assistant","content":"Beijing."}]}',
+  },
+  {
+    model: guideModel('qwen/agent', ['gemini']),
+    endpoint: '/v1beta/models/{model}:generateContent',
+    path: '/v1beta/models/qwen%2Fagent:generateContent',
+    authHeader: 'x-goog-api-key',
+    body: '{"contents":[{"role":"user","parts":[{"text":"Hello"}]}],"generationConfig":{"maxOutputTokens":128}}',
+  },
+])(
+  'lists a $endpoint-only model and gives it a request in all languages',
+  ({ model, endpoint, path, authHeader, body }) => {
+    render(<PublicGuide models={[model]} preview={false} />)
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+      model.id
+    )
+    expect(screen.getByText(`POST ${endpoint}`)).toBeVisible()
+
+    for (const language of ['cURL', 'Python', 'JavaScript']) {
+      fireEvent.click(screen.getByRole('button', { name: language }))
+      const sample = screen.getByText(
+        (_, element) =>
+          element?.tagName === 'CODE' &&
+          !!element.textContent?.includes(
+            `https://api.example.test${path || endpoint}`
+          )
+      )
+      expect(sample).toHaveTextContent(authHeader)
+      expect(sample).toHaveTextContent('MODEL_API_KEY')
+      expect(sample).toHaveTextContent(body)
+    }
+  }
+)
+
+test('choosing Gemini on a model detail preserves the default Chat Completions example', () => {
+  const model = guideModel('qwen-multi', ['gemini', 'openai'])
+  render(<PublicGuide model={model} models={[]} preview={false} />)
+  const protocols = screen.getByRole('combobox', { name: 'API endpoint' })
+  expect(protocols).toHaveValue('/v1/chat/completions')
+  fireEvent.change(protocols, {
+    target: { value: '/v1beta/models/{model}:generateContent' },
+  })
+  expect(
+    screen.getByText('POST /v1beta/models/{model}:generateContent')
+  ).toBeVisible()
+  expect(screen.getByText(/qwen-multi:generateContent/)).toHaveTextContent(
+    'x-goog-api-key: ${MODEL_API_KEY}'
+  )
+})
+
+test('a streaming-only Gemini model gives runnable SSE examples', () => {
+  const model = guideModel('qwen-stream', ['gemini'])
+  model.record.gemini_stream_only = true
+  render(<PublicGuide model={model} models={[]} preview={false} />)
+
+  expect(
+    screen.getByText('POST /v1beta/models/{model}:streamGenerateContent')
+  ).toBeVisible()
+  for (const [language, streamingCode] of [
+    ['cURL', 'curl -N'],
+    ['Python', 'response.iter_lines()'],
+    ['JavaScript', 'new TextDecoderStream()'],
+  ]) {
+    fireEvent.click(screen.getByRole('button', { name: language }))
+    const example = screen.getByText(
+      /qwen-stream:streamGenerateContent\?alt=sse/
+    )
+    expect(example).toHaveTextContent(streamingCode)
+    expect(example).toHaveTextContent('x-goog-api-key')
+    expect(example).not.toHaveTextContent('response.json()')
+  }
+})

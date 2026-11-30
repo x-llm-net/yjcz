@@ -150,6 +150,77 @@ func TestDomesticDiscoveryUsesTheLocalRoutingSnapshot(t *testing.T) {
 	assertEndpoints(constant.EndpointTypeOpenAI)
 }
 
+func TestDomesticCatalogAdvertisesCallableGeminiActions(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	db := setupModelListControllerTestDB(t)
+	t.Cleanup(model.InvalidatePricingCache)
+	const geminiPrefix = "/v1beta/models/"
+	const literalModel = "deepseek-ai/deepseek-chat-literal"
+	const wildcardModel = "deepseek-ai/deepseek-chat-wildcard"
+	const streamModel = "deepseek-ai/deepseek-chat-stream"
+	const mixedModel = "deepseek-ai/deepseek-chat-mixed"
+	const nativeModel = "deepseek-ai/deepseek-chat-native"
+	const literalColonModel = "deepseek-chat:custom"
+	const nativeColonModel = "deepseek-chat:native"
+	for _, fixture := range []struct {
+		modelName  string
+		geminiPath string
+	}{
+		{literalModel, geminiPrefix + literalModel + ":generateContent"},
+		{wildcardModel, geminiPrefix + "{model}:generateContent"},
+		{streamModel, geminiPrefix + streamModel + ":streamGenerateContent"},
+		{mixedModel, geminiPrefix + mixedModel + ":generateContent"},
+		{mixedModel, geminiPrefix + mixedModel + ":streamGenerateContent"},
+		{nativeModel, ""},
+		{literalColonModel, geminiPrefix + literalColonModel + ":generateContent"},
+		{nativeColonModel, ""},
+	} {
+		channel := model.Channel{Type: constant.ChannelTypeGemini, Group: "default", Models: fixture.modelName, Status: common.ChannelStatusEnabled}
+		if fixture.geminiPath != "" {
+			channel.Type = constant.ChannelTypeAdvancedCustom
+			channel.SetOtherSettings(dto.ChannelOtherSettings{AdvancedCustom: &dto.AdvancedCustomConfig{
+				Routes: []dto.AdvancedCustomRoute{
+					{IncomingPath: fixture.geminiPath, UpstreamPath: fixture.geminiPath},
+					{IncomingPath: "/v1/chat/completions", UpstreamPath: "/v1/chat/completions"},
+				},
+			}})
+		}
+		require.NoError(t, db.Create(&channel).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: channel.Group, Model: fixture.modelName, ChannelId: channel.Id, Enabled: true}).Error)
+	}
+	model.InvalidatePricingCache()
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/domestic/catalog", nil)
+	GetDomesticCatalog(c)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var response struct {
+		Data []struct {
+			ModelName              string                  `json:"model_name"`
+			SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
+			GeminiStreamOnly       *bool                   `json:"gemini_stream_only"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.Len(t, response.Data, 7)
+	for _, item := range response.Data {
+		assert.Contains(t, item.SupportedEndpointTypes, constant.EndpointTypeOpenAI, item.ModelName)
+		switch item.ModelName {
+		case wildcardModel, literalColonModel, nativeColonModel:
+			assert.NotContains(t, item.SupportedEndpointTypes, constant.EndpointTypeGemini, item.ModelName)
+		default:
+			assert.Contains(t, item.SupportedEndpointTypes, constant.EndpointTypeGemini, item.ModelName)
+		}
+		if item.ModelName == streamModel {
+			require.NotNil(t, item.GeminiStreamOnly, item.ModelName)
+			assert.True(t, *item.GeminiStreamOnly, item.ModelName)
+		} else {
+			assert.Nil(t, item.GeminiStreamOnly, item.ModelName)
+		}
+	}
+}
+
 func TestDomesticMediaDiscoveryKeepsNewAPIRelayAndBoundTaskProtocols(t *testing.T) {
 	withSelfUseModeEnabled(t)
 	db := setupModelListControllerTestDB(t)

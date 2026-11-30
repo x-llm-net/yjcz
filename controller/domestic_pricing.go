@@ -29,6 +29,7 @@ type domesticCatalogModel struct {
 	MaxOutputTokens        *int32                  `json:"max_output_tokens,omitempty"`
 	Family                 string                  `json:"family"`
 	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
+	GeminiStreamOnly       bool                    `json:"gemini_stream_only,omitempty"`
 	InputModalities        []string                `json:"input_modalities,omitempty"`
 	PricingAvailable       bool                    `json:"pricing_available"`
 	QuotaType              *int                    `json:"quota_type,omitempty"`
@@ -90,6 +91,7 @@ func domesticPublicModel(price model.Pricing) (domesticCatalogModel, bool) {
 	if hasTextInput {
 		item.InputModalities = []string{"text"}
 	}
+	item.GeminiStreamOnly = price.GeminiStreamOnly
 	image := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeImageGeneration)
 	video := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
 	if image || video {
