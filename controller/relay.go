@@ -163,6 +163,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	}
 	relayInfo.SetRequestPluginIngress(ingressSteps, ingressRecord)
 
+	if relayFormat == types.RelayFormatOpenAIImage {
+		if newAPIError = checkDomesticMediaQuote(c, relayInfo.OriginModelName, constant.EndpointTypeImageGeneration); newAPIError != nil {
+			return
+		}
+	}
+
 	defer func() {
 		recovered := recover()
 		resultErr := newAPIError
@@ -630,9 +636,18 @@ func executeTaskSubmissionWith(
 	// again.
 	stage = "request_plugins"
 	var format types.RelayFormat = types.RelayFormatTask
+	var mediaEndpoint constant.EndpointType
 	if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedEndpoint); exists {
-		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && (pinned.Protocol == string(types.RelayFormatOpenAIResponses) || pinned.Protocol == pluginruntime.ProtocolOpenAIImage) {
-			format = types.RelayFormat(pinned.Protocol)
+		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok {
+			switch pinned.Protocol {
+			case string(types.RelayFormatOpenAIResponses):
+				format = types.RelayFormatOpenAIResponses
+			case pluginruntime.ProtocolOpenAIImage:
+				format = types.RelayFormatOpenAIImage
+				mediaEndpoint = constant.EndpointTypeImageGeneration
+			case "openai_video":
+				mediaEndpoint = constant.EndpointTypeOpenAIVideo
+			}
 		}
 	}
 	ingressModel := relayInfo.OriginModelName
@@ -696,6 +711,12 @@ func executeTaskSubmissionWith(
 			}
 		}
 		diagnostics.attempt(retryParam.GetRetry()+1, channel, relayInfo.LockedChannel != nil)
+
+		if priceErr := checkDomesticMediaQuote(c, ingressModel, mediaEndpoint); priceErr != nil {
+			stage = "public_price"
+			taskErr = service.TaskErrorWrapperLocal(priceErr.Err, string(priceErr.GetErrorCode()), priceErr.StatusCode)
+			break
+		}
 
 		service.AppendUsedChannel(c, channel.Id)
 		bodyStorage, bodyErr := common.GetBodyStorage(c)

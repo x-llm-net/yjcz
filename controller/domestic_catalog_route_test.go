@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -228,6 +229,11 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	initial := readCatalog()
 	require.True(t, initial.PricingAvailable)
 	assert.Equal(t, []domesticMediaRate{{Kind: "output_video", USDPerUnit: 0.01}}, initial.MediaPrices)
+	quoteContext, _ := gin.CreateTestContext(httptest.NewRecorder())
+	quoteContext.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	common.SetContextKey(quoteContext, constant.ContextKeyDomesticProjectKey, true)
+	common.SetContextKey(quoteContext, constant.ContextKeyUserGroup, "default")
+	require.Nil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
 	listed := modelsFor(map[string]bool{alias: true})
 	require.Len(t, listed, 1)
 	assert.Equal(t, alias, listed[0].Id)
@@ -257,10 +263,28 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
 	addChannel("unlisted-catalog-group", mappedEndpoint)
 	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
+	require.Nil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
 	addChannel("default", mappedEndpoint)
 	conflicting := readCatalog()
 	assert.False(t, conflicting.PricingAvailable)
 	assert.Empty(t, conflicting.MediaPrices)
 	assert.Contains(t, conflicting.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
 	require.Len(t, modelsFor(map[string]bool{alias: true}), 1)
+	for _, endpoint := range []constant.EndpointType{constant.EndpointTypeOpenAIVideo, ""} {
+		apiErr := checkDomesticMediaQuote(quoteContext, alias, endpoint)
+		require.NotNil(t, apiErr)
+		assert.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
+		assert.Equal(t, types.ErrorCodeModelPriceError, apiErr.GetErrorCode())
+	}
+	common.SetContextKey(quoteContext, constant.ContextKeyDomesticProjectKey, false)
+	require.Nil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
+	common.SetContextKey(quoteContext, constant.ContextKeyDomesticProjectKey, true)
+	overrides, err = common.Marshal(map[string]string{
+		"hailuo::" + source:         overridePrice,
+		"hailuo::" + mappedEndpoint: overridePrice,
+	})
+	require.NoError(t, err)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.plugin_billing_expr": string(overrides)}))
+	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
+	require.Nil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
 }

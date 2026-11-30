@@ -1,17 +1,57 @@
 package controller
 
 import (
+	"errors"
+	"maps"
 	"math"
+	"net/http"
 	"regexp"
 	"slices"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/parser"
+	"github.com/gin-gonic/gin"
 )
+
+// checkDomesticMediaQuote applies the catalog's sellable price decision to a
+// project key before it can reserve funds or request new work from a supplier.
+// Native task routes can share a model with the standard media endpoints.
+func checkDomesticMediaQuote(c *gin.Context, modelName string, requiredEndpoint constant.EndpointType) *types.NewAPIError {
+	if !common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) || model.DomesticModelFamily(modelName) == "" {
+		return nil
+	}
+	group := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	groups := service.GetUserUsableGroups(group)
+	prices := model.DomesticListedPricing(slices.Collect(maps.Keys(groups)))
+	for i := range prices {
+		if prices[i].ModelName != modelName {
+			continue
+		}
+		if err := model.CompleteDomesticMediaEndpoints(c.Request.Context(), prices[i:i+1]); err != nil {
+			common.SysError("domestic media quote: " + err.Error())
+			break
+		}
+		item, ok := domesticPublicModel(prices[i])
+		image := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeImageGeneration)
+		video := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+		if requiredEndpoint == "" && !image && !video {
+			return nil
+		}
+		if ok && item.PricingAvailable && (requiredEndpoint == "" || slices.Contains(item.SupportedEndpointTypes, requiredEndpoint)) {
+			return nil
+		}
+		break
+	}
+	return types.NewErrorWithStatusCode(errors.New("Model pricing is temporarily unavailable"), types.ErrorCodeModelPriceError, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+}
 
 type domesticMediaRate struct {
 	Kind           string  `json:"kind"`
