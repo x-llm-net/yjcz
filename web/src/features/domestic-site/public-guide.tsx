@@ -1,7 +1,13 @@
 import { ArrowRight, Check, Copy } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import {
+  Accordion,
+  AccordionItem,
+  AccordionContent,
+  AccordionTrigger,
+} from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
@@ -12,6 +18,31 @@ import {
   publicTextEndpoint,
   type PublicModel,
 } from './public-models'
+
+function GuideStep(props: {
+  number: number
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <div className='dp-guide-step'>
+      <span>{props.number}</span>
+      <div>
+        <h3>{props.title}</h3>
+        {props.children}
+      </div>
+    </div>
+  )
+}
+
+function GuideLink(props: { href: string; children: ReactNode }) {
+  return (
+    <a href={props.href}>
+      {props.children}
+      <ArrowRight size={14} aria-hidden='true' />
+    </a>
+  )
+}
 
 export function PublicGuide(props: {
   models: PublicModel[]
@@ -136,114 +167,180 @@ export function PublicGuide(props: {
   return (
     <section className='dp-guide dp-panel' id='quickstart'>
       <h2>{t('Quick start', { defaultValue: '快速开始' })}</h2>
-      <div className='dp-guide-step'>
-        <span>1</span>
-        <div>
-          <h3>
-            {t('Get a project API key', { defaultValue: '获取项目 API 密钥' })}
-          </h3>
+      {!props.model && (
+        <>
+          <GuideStep number={1} title={t('Sign up or sign in')}>
+            <div className='mt-2 flex flex-wrap gap-x-5 gap-y-2'>
+              <GuideLink href='/sign-up?redirect=%2Fportal%2Faccount%2Fidentity'>
+                {t('Sign up')}
+              </GuideLink>
+              <GuideLink href='/sign-in?redirect=%2Fportal%2Faccount%2Fidentity'>
+                {t('Sign in')}
+              </GuideLink>
+            </div>
+          </GuideStep>
+          <GuideStep number={2} title={t('Review your account type')}>
+            <p>
+              {t(
+                'If you are upgrading to an enterprise account, submit your company details and check the review status here.'
+              )}
+            </p>
+            <GuideLink href='/portal/account/identity'>
+              {t('Account type')}
+            </GuideLink>
+          </GuideStep>
+          <GuideStep number={3} title={t('Choose a project')}>
+            <p>
+              {t(
+                'Use the default project or create one for your application. Its keys and usage are tracked together.'
+              )}
+            </p>
+            <GuideLink href='/portal/account/projects'>
+              {t('Projects')}
+            </GuideLink>
+          </GuideStep>
+        </>
+      )}
+      <GuideStep
+        number={props.model ? 1 : 4}
+        title={t('Get a project API key')}
+      >
+        <p>
+          {t(
+            'Copy the new key when it appears and save it as MODEL_API_KEY on your server.'
+          )}
+        </p>
+        <GuideLink href='/portal/account/keys'>{t('API Keys')}</GuideLink>
+      </GuideStep>
+      {!props.model && (
+        <GuideStep number={5} title={t('Check your balance')}>
           <p>
             {t(
-              'Create a key in your project and store it in the MODEL_API_KEY environment variable on your server.',
+              'Open the recharge page to see your available balance and the top-up options available to your account.'
+            )}
+          </p>
+          <GuideLink href='/portal/account/recharge'>{t('Recharge')}</GuideLink>
+        </GuideStep>
+      )}
+      <GuideStep
+        number={props.model ? 2 : 6}
+        title={t('Send your first request')}
+      >
+        {!props.model && guideModels.length > 0 && (
+          <NativeSelect
+            aria-label={t('Model', { defaultValue: '模型' })}
+            value={model?.id}
+            onChange={(e) => setSelected(e.target.value)}
+          >
+            {guideModels.map((m) => (
+              <NativeSelectOption key={m.id} value={m.id}>
+                {m.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        )}
+        {props.preview && (
+          <p>
+            {t(
+              'These samples use preview model IDs. Replace the ID with a model enabled in your account before sending.',
               {
                 defaultValue:
-                  '在项目中创建密钥，将它保存到服务端的 MODEL_API_KEY 环境变量。',
+                  '当前示例使用预览模型 ID，实际调用前请替换为账户中已开通的模型。',
               }
             )}
           </p>
-          <a href='/portal/account/keys'>
-            {t('API Keys')}
-            <ArrowRight size={14} />
-          </a>
-        </div>
-      </div>
-      <div className='dp-guide-step'>
-        <span>2</span>
-        <div>
-          <h3>
-            {t('Send your first request', { defaultValue: '发送第一个请求' })}
-          </h3>
-          {!props.model && guideModels.length > 0 && (
-            <NativeSelect
-              aria-label={t('Model', { defaultValue: '模型' })}
-              value={model?.id}
-              onChange={(e) => setSelected(e.target.value)}
+        )}
+        <div className='dp-code'>
+          <div className='dp-code-title'>
+            <code>
+              {post ? 'POST' : 'GET'} {endpoint}
+            </code>
+            <Button
+              variant='ghost'
+              size='icon-sm'
+              aria-label={t('Copy code', { defaultValue: '复制代码' })}
+              onClick={() => void copyToClipboard(code)}
             >
-              {guideModels.map((m) => (
-                <NativeSelectOption key={m.id} value={m.id}>
-                  {m.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          )}
-          {props.preview && (
+              {copiedText === code ? <Check /> : <Copy />}
+            </Button>
+          </div>
+          <div className='dp-code-tabs'>
+            {Object.keys(lines).map((l) => (
+              <button
+                type='button'
+                aria-pressed={language === l}
+                key={l}
+                onClick={() => setLanguage(l)}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          <pre>
+            <code>{code}</code>
+          </pre>
+        </div>
+        {video && (
+          <>
             <p>
               {t(
-                'These samples use preview model IDs. Replace the ID with a model enabled in your account before sending.',
-                {
-                  defaultValue:
-                    '当前示例使用预览模型 ID，实际调用前请替换为账户中已开通的模型。',
-                }
+                'Set VIDEO_ID to the id returned when you create the video. Run the status request again until the task finishes.'
               )}
             </p>
-          )}
-          <div className='dp-code'>
-            <div className='dp-code-title'>
-              <code>
-                {post ? 'POST' : 'GET'} {endpoint}
-              </code>
-              <Button
-                variant='ghost'
-                size='icon-sm'
-                aria-label={t('Copy code', { defaultValue: '复制代码' })}
-                onClick={() => void copyToClipboard(code)}
-              >
-                {copiedText === code ? <Check /> : <Copy />}
-              </Button>
-            </div>
-            <div className='dp-code-tabs'>
-              {Object.keys(lines).map((l) => (
-                <button
-                  type='button'
-                  aria-pressed={language === l}
-                  key={l}
-                  onClick={() => setLanguage(l)}
+            <div className='dp-code'>
+              <div className='dp-code-title'>
+                <code>{'GET /v1/videos/{id}'}</code>
+                <Button
+                  variant='ghost'
+                  size='icon-sm'
+                  aria-label={t('Copy code')}
+                  onClick={() => void copyToClipboard(statusCode)}
                 >
-                  {l}
-                </button>
-              ))}
-            </div>
-            <pre>
-              <code>{code}</code>
-            </pre>
-          </div>
-          {video && (
-            <>
-              <p>
-                {t(
-                  'Set VIDEO_ID to the id returned when you create the video. Run the status request again until the task finishes.'
-                )}
-              </p>
-              <div className='dp-code'>
-                <div className='dp-code-title'>
-                  <code>{'GET /v1/videos/{id}'}</code>
-                  <Button
-                    variant='ghost'
-                    size='icon-sm'
-                    aria-label={t('Copy code')}
-                    onClick={() => void copyToClipboard(statusCode)}
-                  >
-                    {copiedText === statusCode ? <Check /> : <Copy />}
-                  </Button>
-                </div>
-                <pre>
-                  <code>{statusCode}</code>
-                </pre>
+                  {copiedText === statusCode ? <Check /> : <Copy />}
+                </Button>
               </div>
-            </>
-          )}
-        </div>
-      </div>
+              <pre>
+                <code>{statusCode}</code>
+              </pre>
+            </div>
+          </>
+        )}
+      </GuideStep>
+      {!props.model && (
+        <>
+          <GuideStep number={7} title={t('View usage')}>
+            <p>
+              {t(
+                'Find the call in your usage records. Search by request ID or, for an asynchronous task, by task ID.'
+              )}
+            </p>
+            <GuideLink href='/portal/account/usage'>{t('Usage')}</GuideLink>
+          </GuideStep>
+          <h2 className='mt-8'>{t('FAQ')}</h2>
+          <Accordion>
+            <AccordionItem>
+              <AccordionTrigger>
+                {t('Why did my request return 401?')}
+              </AccordionTrigger>
+              <AccordionContent>
+                {t(
+                  'Check that MODEL_API_KEY contains the complete active project key and that the request sends it in the Authorization header with the Bearer prefix.'
+                )}
+              </AccordionContent>
+            </AccordionItem>
+            <AccordionItem>
+              <AccordionTrigger>
+                {t('How do I check a video task?')}
+              </AccordionTrigger>
+              <AccordionContent>
+                {t(
+                  'Send a status request to GET /v1/videos/{id} with the ID returned when you submitted the video and the same project key.'
+                )}
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </>
+      )}
     </section>
   )
 }
