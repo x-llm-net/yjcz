@@ -340,10 +340,7 @@ function ModelPage(props: {
     ],
     [
       t('Output modality'),
-      record.output_modalities
-        ?.map((m) => labels.modalities[m])
-        .filter(Boolean)
-        .join(' / '),
+      model.outputModalities.map((m) => labels.outputModalities[m]).join(' / '),
     ],
     [t('Supported endpoints'), endpoints?.join(' / ')],
   ].filter(([, value]) => value)

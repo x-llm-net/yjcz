@@ -117,7 +117,8 @@ func domesticCampaignQuota(amountFen int64) (int, error) {
 
 func CreateDomesticCampaign(db *gorm.DB, input DomesticCampaignInput) (DomesticCampaign, error) {
 	title := strings.TrimSpace(input.Title)
-	if title == "" || utf8.RuneCountInString(title) > 100 || input.StartsAt <= 0 || input.EndsAt <= input.StartsAt {
+	if title == "" || utf8.RuneCountInString(title) > 100 || input.StartsAt <= 0 ||
+		input.EndsAt <= input.StartsAt || input.EndsAt <= common.GetTimestamp() {
 		return DomesticCampaign{}, ErrDomesticCampaignInput
 	}
 	code, err := normalizeDomesticCampaignCode(input.Code)

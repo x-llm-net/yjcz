@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { calculateTokenPrice } from '@/features/pricing/lib/price'
-import type { PricingModel } from '@/features/pricing/types'
+import type { Modality, PricingModel } from '@/features/pricing/types'
 import { api } from '@/lib/api'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
@@ -69,11 +69,13 @@ type PublicPricing = {
   pricing_available?: boolean
   media_prices?: MediaPrice[]
 }
+type PublicOutputModality = Modality | 'embeddings' | 'rerank'
 export type PublicModel = {
   name: string
   id: string
   family: PublicFamily
   record: PricingModel & PublicPricing
+  outputModalities: PublicOutputModality[]
 }
 type CatalogRow = Partial<PricingModel> &
   PublicPricing & {
@@ -108,6 +110,29 @@ export function publicPlaygroundModes(endpoints?: readonly string[] | null) {
   return modes
 }
 
+function catalogOutputModalities(
+  endpoints: readonly string[]
+): PublicOutputModality[] {
+  const outputs: PublicOutputModality[] = []
+  const image = endpoints.includes('image-generation')
+  const video = endpoints.includes('openai-video')
+  if (
+    endpoints.includes('openai') ||
+    endpoints.includes('openai-chat') ||
+    endpoints.includes('anthropic') ||
+    (!image &&
+      !video &&
+      (endpoints.includes('openai-response') || endpoints.includes('gemini')))
+  ) {
+    outputs.push('text')
+  }
+  if (image) outputs.push('image')
+  if (video) outputs.push('video')
+  if (endpoints.includes('embeddings')) outputs.push('embeddings')
+  if (endpoints.includes('jina-rerank')) outputs.push('rerank')
+  return outputs
+}
+
 const previewRows = [
   ['DeepSeek V3.2', 'deepseek-chat', 0, 128000, 8192, 0.16, 0.32, 0.016],
   ['Qwen3 Max', 'qwen3-max', 1, 262144, 32768, 0.6, 2.4, 0.15],
@@ -125,6 +150,7 @@ export const publicPreview = previewRows.map<PublicModel>(
     id,
     name,
     family: publicFamilies[family],
+    outputModalities: ['text'],
     record: {
       id: index + 1,
       model_name: id,
@@ -139,7 +165,6 @@ export const publicPreview = previewRows.map<PublicModel>(
       input_modalities: [1, 2, 5].includes(index)
         ? ['text', 'image']
         : ['text'],
-      output_modalities: ['text'],
     },
   })
 )
@@ -170,12 +195,17 @@ export function usePublicModels() {
           model_ratio: row.model_ratio ?? 0,
           completion_ratio: row.completion_ratio ?? 0,
           enable_groups: [],
-          output_modalities: publicPlaygroundModes(
-            row.supported_endpoint_types
-          ),
         }
         return [
-          { id, name: row.public_display_name?.trim() || leaf, family, record },
+          {
+            id,
+            name: row.public_display_name?.trim() || leaf,
+            family,
+            record,
+            outputModalities: catalogOutputModalities(
+              row.supported_endpoint_types ?? []
+            ),
+          },
         ]
       }),
     [pricing.data]
@@ -196,6 +226,13 @@ export function usePublicModels() {
 
 export function usePublicLabels() {
   const { t } = useTranslation()
+  const modalities = {
+    text: t('Text', { defaultValue: '文本' }),
+    image: t('Image', { defaultValue: '图像' }),
+    audio: t('Audio', { defaultValue: '音频' }),
+    video: t('Video', { defaultValue: '视频' }),
+    file: t('File', { defaultValue: '文件' }),
+  }
   return {
     authors: {
       deepseek: t('DeepSeek', { defaultValue: '深度求索' }),
@@ -205,12 +242,11 @@ export function usePublicLabels() {
       minimax: 'MiniMax',
       doubao: t('ByteDance', { defaultValue: '字节跳动' }),
     },
-    modalities: {
-      text: t('Text', { defaultValue: '文本' }),
-      image: t('Image', { defaultValue: '图像' }),
-      audio: t('Audio', { defaultValue: '音频' }),
-      video: t('Video', { defaultValue: '视频' }),
-      file: t('File', { defaultValue: '文件' }),
+    modalities,
+    outputModalities: {
+      ...modalities,
+      embeddings: t('Embeddings'),
+      rerank: t('Rerank'),
     },
   }
 }

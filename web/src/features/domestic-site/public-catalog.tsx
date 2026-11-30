@@ -36,7 +36,7 @@ export function PublicModelCard(props: { model: PublicModel }) {
   const { t, i18n } = useTranslation()
   const labels = usePublicLabels()
   const { model } = props
-  const outputs = model.record.output_modalities
+  const outputs = model.outputModalities
   const context = publicTokenCount(
     model.record.context_length,
     toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -66,11 +66,11 @@ export function PublicModelCard(props: { model: PublicModel }) {
       {model.record.public_description && (
         <p className='dp-card-description'>{model.record.public_description}</p>
       )}
-      {!!outputs?.length && (
+      {outputs.length > 0 && (
         <div className='dp-card-data'>
           <span>{t('Output modality')}</span>
           <strong>
-            {outputs.map((value) => labels.modalities[value]).join(' / ')}
+            {outputs.map((value) => labels.outputModalities[value]).join(' / ')}
           </strong>
         </div>
       )}
@@ -121,12 +121,11 @@ export function PublicCatalog(props: {
   const shelf = useRef<HTMLDivElement>(null)
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const models = props.models.filter(
-    ({ id, name, family, record }) =>
+    ({ id, name, family, record, outputModalities }) =>
       (!familyFilter.length || familyFilter.includes(family.key)) &&
       (!modalityFilter.length ||
         record.input_modalities?.some((m) => modalityFilter.includes(m))) &&
-      (!outputFilter ||
-        record.output_modalities?.some((m) => m === outputFilter)) &&
+      (!outputFilter || outputModalities.some((m) => m === outputFilter)) &&
       (!context || (record.context_length ?? 0) >= context) &&
       [id, name, labels.authors[family.key]]
         .join(' ')
@@ -149,10 +148,12 @@ export function PublicCatalog(props: {
   const allModalities = Object.keys(
     labels.modalities
   ) as (keyof typeof labels.modalities)[]
-  const outputOptions = allModalities.filter((value) =>
-    props.models.some((model) =>
-      model.record.output_modalities?.includes(value)
-    )
+  const outputOptions = (
+    Object.keys(
+      labels.outputModalities
+    ) as (keyof typeof labels.outputModalities)[]
+  ).filter((value) =>
+    props.models.some((model) => model.outputModalities.includes(value))
   )
   const reset = () => {
     setSearch('')
@@ -257,7 +258,7 @@ export function PublicCatalog(props: {
                 <NativeSelectOption value=''>{t('All')}</NativeSelectOption>
                 {outputOptions.map((value) => (
                   <NativeSelectOption key={value} value={value}>
-                    {labels.modalities[value]}
+                    {labels.outputModalities[value]}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
@@ -425,8 +426,8 @@ export function PublicCatalog(props: {
                           )}
                         </td>
                         <td>
-                          {m.record.output_modalities
-                            ?.map((value) => labels.modalities[value])
+                          {m.outputModalities
+                            .map((value) => labels.outputModalities[value])
                             .join(' / ') || '—'}
                         </td>
                         <td>

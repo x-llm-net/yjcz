@@ -67,6 +67,15 @@ func TestDomesticCampaignLifecycle(t *testing.T) {
 	input.EndsAt = input.StartsAt
 	_, err = CreateDomesticCampaign(db, input)
 	assert.ErrorIs(t, err, ErrDomesticCampaignInput)
+	input.EndsAt = now
+	_, err = CreateDomesticCampaign(db, input)
+	assert.ErrorIs(t, err, ErrDomesticCampaignInput)
+	input.StartsAt = now + 100
+	input.EndsAt = now + 200
+	_, err = CreateDomesticCampaign(db, input)
+	require.NoError(t, err)
+	_, err = PreviewDomesticCampaign(db, input.Code)
+	assert.ErrorIs(t, err, ErrDomesticCampaignNotStarted)
 }
 
 func TestDomesticCampaignSignupWalletAndLedger(t *testing.T) {

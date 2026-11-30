@@ -129,6 +129,54 @@ test('a Responses-only model detail links directly to its playground', () => {
   )
 })
 
+test('native text and retrieval models can be filtered by what they return', () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      ['qwen-messages', 'anthropic'],
+      ['qwen-gemini', 'gemini'],
+      ['qwen-embeddings', 'embeddings'],
+      ['qwen-rerank', 'jina-rerank'],
+      ['qwen-compact', 'openai-response-compact'],
+    ].map(([model_name, endpoint]) => ({
+      model_name,
+      family: 'qwen',
+      input_modalities: ['text'],
+      supported_endpoint_types: [endpoint],
+    }))
+  )
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='catalog' />
+    </QueryClientProvider>
+  )
+  const table = within(screen.getByRole('table'))
+  const filter = screen.getByRole('combobox', { name: 'Output modality' })
+  fireEvent.change(filter, { target: { value: 'text' } })
+  expect(table.getAllByRole('row')).toHaveLength(3)
+  expect(table.getByRole('row', { name: /qwen-messages.*文本/ })).toBeVisible()
+  expect(table.getByRole('row', { name: /qwen-gemini.*文本/ })).toBeVisible()
+  fireEvent.change(filter, { target: { value: 'embeddings' } })
+  expect(table.getAllByRole('row')).toHaveLength(2)
+  expect(
+    table.getByRole('row', { name: /qwen-embeddings.*Embeddings/ })
+  ).toBeVisible()
+  fireEvent.change(filter, { target: { value: 'rerank' } })
+  expect(table.getAllByRole('row')).toHaveLength(2)
+  expect(table.getByRole('row', { name: /qwen-rerank.*Rerank/ })).toBeVisible()
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='qwen-messages' />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText('Output modality')).toBeVisible()
+  expect(
+    screen.queryByRole('link', { name: '立即体验' })
+  ).not.toBeInTheDocument()
+})
+
 test('shows exact token counts and configured input modalities in the public catalog', () => {
   const client = new QueryClient()
   client.setQueryData(

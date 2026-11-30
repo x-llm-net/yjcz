@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -36,6 +37,7 @@ function show(role: number) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
 
@@ -49,6 +51,8 @@ test('standard admins cannot load grant recipients or access campaign controls',
 })
 
 test('creation sends integer fen and interprets the entered wall clock in Beijing', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-01T00:00:00Z'))
   transport.get.mockResolvedValue(
     ok({ items: [], page: 1, page_size: 20, total: 0 })
   )
@@ -60,11 +64,25 @@ test('creation sends integer fen and interprets the entered wall clock in Beijin
     ['Activity name', 'First offer'],
     ['Public invitation code', 'm390'],
     ['Award per account (CNY)', '1.15'],
-    ['Starts at (Beijing time)', '2027-01-02T00:00'],
-    ['Ends at (Beijing time)', '2027-01-03T00:00'],
+    ['Starts at (Beijing time)', '2026-12-30T00:00'],
+    ['Ends at (Beijing time)', '2026-12-31T00:00'],
   ]) {
     fireEvent.change(dialog.getByLabelText(label), { target: { value } })
   }
+  fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+  expect(await dialog.findByText('Invalid campaign settings')).toBeVisible()
+  expect(transport.post).not.toHaveBeenCalled()
+  fireEvent.change(dialog.getByLabelText('Starts at (Beijing time)'), {
+    target: { value: '2027-01-02T00:00' },
+  })
+  fireEvent.change(
+    dialog.getByLabelText('Ends at (Beijing time)', {
+      exact: false,
+    }),
+    {
+      target: { value: '2027-01-03T00:00' },
+    }
+  )
   fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
@@ -82,6 +100,53 @@ test('creation sends integer fen and interprets the entered wall clock in Beijin
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Activity created.'
   )
+})
+
+test('an open campaign list updates at the start and end without making new requests', async () => {
+  vi.useFakeTimers()
+  const baseline = new Date('2027-01-01T00:00:00Z')
+  vi.setSystemTime(baseline)
+  const start = baseline.getTime() / 1000 + 20
+  const end = start + 10
+  transport.get.mockImplementation(async (path: string) => {
+    const items =
+      path === url
+        ? [
+            {
+              id: 3,
+              title: 'Timed offer',
+              code: 'T390',
+              starts_at: start,
+              ends_at: end,
+              amount_fen: 100,
+              issued_count: 0,
+              issued_amount_fen: 0,
+              enabled: true,
+            },
+          ]
+        : []
+    return ok({ page: 1, page_size: 20, total: items.length, items })
+  })
+  show(ROLE.SUPER_ADMIN)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10)
+  })
+  const row = within(screen.getByRole('row', { name: /Timed offer/ }))
+  expect(row.getByText('Upcoming')).toBeVisible()
+  const initialRequests = transport.get.mock.calls.length
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(19990)
+  })
+  expect(row.getByText('Active')).toBeVisible()
+  expect(row.getByRole('button', { name: 'Pause' })).toBeVisible()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10000)
+  })
+  expect(row.getByText('Ended')).toBeVisible()
+  expect(row.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
+  expect(transport.get).toHaveBeenCalledTimes(initialRequests)
 })
 
 test('selected campaign filters the server ledger and pausing persists before displaying Resume', async () => {

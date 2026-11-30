@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { defaultStringifySearch } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -194,6 +194,7 @@ function CampaignWorkspace({ userId }: { userId: number }) {
   const [selected, setSelected] = useState<Pick<Campaign, 'id' | 'code'>>()
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState('')
+  const [now, setNow] = useState(() => Date.now() / 1000)
   const {
     register,
     handleSubmit,
@@ -207,6 +208,25 @@ function CampaignWorkspace({ userId }: { userId: number }) {
     campaignPage.page,
     campaignPage.size
   )
+  const campaignItems = campaigns.data?.items
+  useEffect(() => {
+    const boundaries = campaignItems?.flatMap((campaign) => [
+      campaign.starts_at,
+      campaign.ends_at,
+    ])
+    const next = Math.min(
+      ...(boundaries ?? []).filter((boundary) => boundary > now)
+    )
+    if (!Number.isFinite(next)) return
+    const updateTime = () => setNow(Date.now() / 1000)
+    const delay = Math.min(Math.max(0, next * 1000 - Date.now()), 2 ** 31 - 1)
+    const timer = window.setTimeout(updateTime, delay)
+    document.addEventListener('visibilitychange', updateTime)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', updateTime)
+    }
+  }, [campaignItems, now])
   const grants = useCampaignPage<Grant>(
     userId,
     `${campaignsUrl}/grants`,
@@ -282,6 +302,10 @@ function CampaignWorkspace({ userId }: { userId: number }) {
       setError('end', { message: t('End time must be after start time.') })
       return
     }
+    if (ends <= Date.now() / 1000) {
+      setError('end', { message: t('Invalid campaign settings') })
+      return
+    }
     create.mutate({
       title,
       code: code.toUpperCase(),
@@ -294,7 +318,6 @@ function CampaignWorkspace({ userId }: { userId: number }) {
     setSelected(campaign)
     setGrantPage((old) => ({ ...old, page: 1 }))
   }
-  const now = Date.now() / 1000
   return (
     <main className='dc'>
       <PageTitle
