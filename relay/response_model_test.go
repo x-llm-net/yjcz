@@ -237,6 +237,75 @@ func TestResponseModelHandlersCaptureBeforeConversion(t *testing.T) {
 	}
 }
 
+func TestNativeTextResponsesPresentPublicModelForMappedProjectKeys(t *testing.T) {
+	previousTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = previousTimeout })
+
+	const claudeBody = `{"type":"message","model":"provider-model","role":"assistant","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":3},"extra":{"model":"untouched"}}`
+	const claudeStream = "data: " + `{"type":"message_start","message":{"type":"message","model":"provider-model","role":"assistant","content":[],"usage":{"input_tokens":2,"output_tokens":0},"extra":{"model":"untouched"}}}` + "\n\n" +
+		"data: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}` + "\n\n" +
+		"data: " + `{"type":"message_stop"}` + "\n\n"
+	const geminiBody = `{"modelVersion":"provider-model","candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3,"totalTokenCount":5},"extra":{"model":"untouched"}}`
+
+	for _, protocol := range []struct {
+		name, body, modelField string
+		format                 types.RelayFormat
+		stream                 bool
+		handle                 func(*gin.Context, *relaycommon.RelayInfo, *http.Response) (*dto.Usage, *types.NewAPIError)
+	}{
+		{"Anthropic JSON", claudeBody, "model", types.RelayFormatClaude, false, func(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
+			return claude.ClaudeHandler(c, resp, info)
+		}},
+		{"Anthropic SSE", claudeStream, "model", types.RelayFormatClaude, true, func(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
+			return claude.ClaudeStreamHandler(c, resp, info)
+		}},
+		{"Gemini JSON", geminiBody, "modelVersion", types.RelayFormatGemini, false, gemini.GeminiTextGenerationHandler},
+		{"Gemini SSE", "data: " + geminiBody + "\n\n", "modelVersion", types.RelayFormatGemini, true, gemini.GeminiTextGenerationStreamHandler},
+	} {
+		for _, key := range []struct {
+			name, wantModel string
+			project, mapped bool
+		}{
+			{"mapped project", "public-model", true, true},
+			{"ordinary key", "provider-model", false, true},
+			{"unmapped project", "provider-model", true, false},
+		} {
+			t.Run(protocol.name+"/"+key.name, func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+				common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, key.project)
+				info := &relaycommon.RelayInfo{
+					OriginModelName: "public-model",
+					RelayFormat:     protocol.format,
+					IsStream:        protocol.stream,
+					DisablePing:     true,
+					StartTime:       time.Now(),
+					ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: "mapped-model", IsModelMapped: key.mapped},
+				}
+				usage, apiErr := protocol.handle(c, info, &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(protocol.body)),
+				})
+				require.Nil(t, apiErr)
+				require.NotNil(t, usage)
+				assert.Equal(t, 5, usage.TotalTokens)
+				assert.Equal(t, &relaycommon.ResponseModel{
+					RequestedModel: "public-model", UpstreamModel: "mapped-model", ReturnedModel: "provider-model",
+				}, info.ResponseModel)
+				wire := recorder.Body.String()
+				assert.Contains(t, wire, `"`+protocol.modelField+`":"`+key.wantModel+`"`)
+				assert.Contains(t, wire, `"extra":{"model":"untouched"}`)
+				if key.project && key.mapped {
+					assert.NotContains(t, wire, `"provider-model"`)
+				}
+			})
+		}
+	}
+}
+
 func TestResponseModelSharedResponsesAccumulator(t *testing.T) {
 	// WebSocket turns and HTTP SSE use this same accumulator. A model-free
 	// terminal must not erase the model declared before an interrupted stream.

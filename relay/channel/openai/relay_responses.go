@@ -21,11 +21,10 @@ import (
 
 func projectResponsesModel(c *gin.Context, info *relaycommon.RelayInfo, payload []byte, path string) ([]byte, error) {
 	if info.RelayMode != relayconstant.RelayModeResponses || info.RelayFormat != types.RelayFormatOpenAIResponses ||
-		info.ChannelMeta == nil || !info.IsModelMapped || info.OriginModelName == "" ||
-		!common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) || !ojson.GetBytes(payload, path).Exists() {
+		info.ChannelMeta == nil {
 		return payload, nil
 	}
-	return ojson.SetBytes(payload, path, info.OriginModelName)
+	return helper.ProjectDomesticResponseModel(c, info, payload, path)
 }
 
 func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {

@@ -649,6 +649,67 @@ func TestResponsesWebSocketReusesConnectionAndSettlesEachRequest(t *testing.T) {
 	assert.Equal(t, 3000, user.UsedQuota)
 }
 
+func TestDomesticResponsesWebSocketShowsPublicModel(t *testing.T) {
+	const publicModel = "qwen-max"
+	const supplierModel = "ep-responses-fixture"
+	fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(ws *websocket.Conn, _ *http.Request) {
+		for turn := 1; turn <= 2; turn++ {
+			_, body, err := ws.ReadMessage()
+			if !assert.NoError(t, err) {
+				return
+			}
+			var request struct {
+				Model string `json:"model"`
+			}
+			if !assert.NoError(t, common.Unmarshal(body, &request)) {
+				return
+			}
+			assert.Equal(t, supplierModel, request.Model)
+			for _, eventType := range []string{"response.created", "response.completed"} {
+				message := fmt.Sprintf(`{"type":%q,"response":{"id":"resp_%d","model":%q,"usage":{"input_tokens":10,"output_tokens":2}},"provider_extension":{"model":"extension-value"}}`, eventType, turn, supplierModel)
+				if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(message))) {
+					return
+				}
+			}
+		}
+		_, _, _ = ws.ReadMessage()
+	})
+	require.NoError(t, model.MigrateDomesticDiscounts(model.DB))
+	workspace, err := model.GetDomesticWorkspace(model.DB, fixture.user.Id)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Create(&model.DomesticProjectKey{
+		TokenID: fixture.token.Id, ProjectID: workspace.Projects[0].ID, CreatorUserID: fixture.user.Id, Kind: "personal",
+	}).Error)
+	mapping := fmt.Sprintf(`{%q:%q}`, publicModel, supplierModel)
+	require.NoError(t, model.DB.Model(fixture.channel).Updates(map[string]any{"models": publicModel, "model_mapping": mapping}).Error)
+	require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", fixture.channel.Id).Update("model", publicModel).Error)
+	require.NoError(t, model.DB.AutoMigrate(&model.Model{}, &model.Vendor{}))
+	withTieredBillingConfig(t, map[string]string{publicModel: "tiered_expr"}, map[string]string{publicModel: `tier("request", fixed(0.002))`})
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+	for turn := 1; turn <= 2; turn++ {
+		require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf(`{"type":"response.create","model":%q,"input":"hello"}`, publicModel))))
+		for _, eventType := range []string{"response.created", "response.completed"} {
+			event := readResponsesWSTestEvent(t, fixture.client)
+			require.Equal(t, eventType, event["type"], event)
+			response, ok := event["response"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, publicModel, response["model"])
+			assert.Equal(t, fmt.Sprintf("resp_%d", turn), response["id"])
+			assert.Equal(t, map[string]any{"model": "extension-value"}, event["provider_extension"])
+		}
+	}
+	fixture.closeAndWait(t)
+	assert.Equal(t, int32(1), fixture.connections.Load())
+	assertResponsesWSAccounting(t, fixture, []int{1000, 1000})
+	var logs []model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Find(&logs).Error)
+	for _, row := range logs {
+		assert.Equal(t, publicModel, row.ModelName)
+		assert.Contains(t, row.Other, supplierModel)
+	}
+}
+
 // Both transports must reach the same upstream target with the same
 // credential placement and settle identically for every supported channel type.
 func TestResponsesWebSocketDialsNativeResponsesChannelTypes(t *testing.T) {

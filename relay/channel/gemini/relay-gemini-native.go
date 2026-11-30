@@ -49,7 +49,11 @@ func GeminiTextGenerationHandler(c *gin.Context, info *relaycommon.RelayInfo, re
 	// 计算使用量（优先上游 UsageMetadata，缺失时本地估算并保留 Gemini 计费语义）
 	usage := buildUsageFromGeminiResponse(c, info, &geminiResponse)
 
-	service.IOCopyBytesGracefully(c, resp, responseBody)
+	clientBody, err := helper.ProjectDomesticResponseModel(c, info, responseBody, "modelVersion")
+	if err != nil {
+		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+	}
+	service.IOCopyBytesGracefully(c, resp, clientBody)
 
 	return &usage, nil
 }
@@ -97,8 +101,11 @@ func NativeGeminiEmbeddingHandler(c *gin.Context, resp *http.Response, info *rel
 func GeminiTextGenerationStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	helper.SetEventStreamHeaders(c)
 
-	return geminiStreamHandler(c, info, resp, func(data string, geminiResponse *dto.GeminiChatResponse) bool {
-		err := helper.StringData(c, data)
+	return geminiStreamHandler(c, info, resp, func(data string, _ *dto.GeminiChatResponse) bool {
+		clientBody, err := helper.ProjectDomesticResponseModel(c, info, common.StringToByteSlice(data), "modelVersion")
+		if err == nil {
+			err = helper.StringData(c, string(clientBody))
+		}
 		if err != nil {
 			logger.LogError(c, common.LogText("failed to write stream data: %s", err.Error()))
 			return false

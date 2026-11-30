@@ -401,13 +401,26 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 	}
 
+	projectClientEvent := func(kind int, body []byte) ([]byte, error) {
+		if kind != websocket.TextMessage {
+			return body, nil
+		}
+		return helper.ProjectDomesticResponseModel(c, info, body, "response.model")
+	}
+	writeResponseEvent := func(kind int, body []byte) {
+		body, err := projectClientEvent(kind, body)
+		if err == nil {
+			err = s.writeClient(kind, body)
+		}
+		if err != nil {
+			s.shutdown(websocket.CloseInternalServerErr, "")
+		}
+	}
 	// The request plugins' reply check reads the text of the response before
 	// the client gets it; without a reply or report instance the events go
 	// out untouched.
 	socket := requestplugin.ResponsesSocket(c, info, func(message []byte) {
-		if err := s.writeClient(websocket.TextMessage, message); err != nil {
-			s.shutdown(websocket.CloseInternalServerErr, "")
-		}
+		writeResponseEvent(websocket.TextMessage, message)
 	})
 	// terminalOf is the event that ends the response for the client: the
 	// reply check reads the rest of the text first, and a response it
@@ -421,6 +434,12 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			stopErr = socket.Stopped()
 		}
 		if stopErr == nil {
+			body, err := projectClientEvent(incoming.kind, incoming.body)
+			if err != nil {
+				state.closeCode = websocket.CloseInternalServerErr
+				return nil
+			}
+			incoming.body = body
 			return &incoming
 		}
 		openAIErr := stopErr.ToOpenAIError(common.UpstreamAddresses(c)...)
@@ -471,9 +490,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				info.StreamStatus.RecordError("invalid upstream websocket event")
 			} else {
 				if event.Type != "error" && event.StreamID != "" && event.StreamID != create.StreamID {
-					if err := s.writeClient(incoming.kind, incoming.body); err != nil {
-						s.shutdown(websocket.CloseInternalServerErr, "")
-					}
+					writeResponseEvent(incoming.kind, incoming.body)
 					continue
 				}
 				// A repeated terminal from the previous response must never finish
@@ -560,8 +577,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				if socket != nil && incoming.kind == websocket.TextMessage {
 					socket.Event(incoming.body)
 					stopErr = socket.Stopped()
-				} else if err := s.writeClient(incoming.kind, incoming.body); err != nil {
-					s.shutdown(websocket.CloseInternalServerErr, "")
+				} else {
+					writeResponseEvent(incoming.kind, incoming.body)
 				}
 			}
 			if accepted && pendingControl != nil {
