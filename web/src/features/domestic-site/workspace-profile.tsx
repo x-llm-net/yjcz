@@ -17,8 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Building2, CircleUserRound } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { Building2, CircleUserRound, ImagePlus } from 'lucide-react'
+import {
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -30,9 +36,11 @@ import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { PageTitle, Panel } from './console-ui'
 import { useProjectScope, type WorkspaceChoice } from './use-project-scope'
+import { workspaceAccountName } from './workspace-account-name'
 
 const avatarMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml']
 const avatarSizeLimit = 10 * 1024 * 1024
@@ -80,23 +88,20 @@ export function DomesticWorkspaceProfile({ userId }: { userId: number }) {
   const { t } = useTranslation()
   const scope = useProjectScope(userId, false)
   const { workspace, choices } = scope
+  const user = useAuthStore((state) => state.auth.user)
   const account = workspace.data?.account
   const membership = workspace.data?.membership
   const choice = choices.data?.find((item) => item.id === account?.id)
-  const accountName =
-    account?.name ||
-    choice?.company_name ||
-    (account?.kind === 'enterprise' ? t('Enterprise') : t('Individual'))
   return (
-    <section className='dc mx-auto w-full max-w-5xl'>
-      <p className='text-muted-foreground mb-2 text-sm'>
-        {t('Account management')} <span aria-hidden='true'>›</span>{' '}
-        {t('Basic Information')}
-      </p>
+    <section className='dc w-full max-w-5xl'>
       <PageTitle title={t('Basic Information')} />
-      {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
-      {workspace.isError && (
+      {workspace.isPending && (
         <Panel>
+          <p role='status'>{t('Loading…')}</p>
+        </Panel>
+      )}
+      {workspace.isError && (
+        <Panel className='flex flex-wrap items-center justify-between gap-3'>
           <p role='alert'>
             {getServerErrorMessage(workspace.error, t('Account not found'))}
           </p>
@@ -109,7 +114,11 @@ export function DomesticWorkspaceProfile({ userId }: { userId: number }) {
         <AccountProfileForm
           key={`${userId}/${account.id}`}
           account={account}
-          accountName={accountName}
+          accountName={workspaceAccountName(
+            { ...choice, ...account, name: account.name || choice?.name },
+            t('Unnamed account'),
+            scope.isOwner && user?.id === userId ? user : null
+          )}
           userId={userId}
           editable={scope.isOwner || membership?.role === 'admin'}
         />
@@ -135,6 +144,8 @@ function AccountProfileForm({
   const [draftAvatar, setDraftAvatar] = useState<string>()
   const [avatarPending, setAvatarPending] = useState(false)
   const [avatarError, setAvatarError] = useState(false)
+  const avatarInput = useRef<HTMLInputElement>(null)
+  const avatarFormatsId = useId()
   const name = draftName ?? accountName
   const avatar = draftAvatar ?? account.avatar ?? ''
   const trimmed = name.trim()
@@ -195,111 +206,141 @@ function AccountProfileForm({
     }
   }
 
+  async function selectAvatar(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    save.reset()
+    setAvatarPending(true)
+    setAvatarError(false)
+    try {
+      setDraftAvatar(await prepareAvatar(file))
+    } catch {
+      setAvatarError(true)
+    } finally {
+      setAvatarPending(false)
+    }
+  }
+
   return (
-    <Panel>
-      <h2 className='mb-6 text-lg font-semibold'>{t('Account information')}</h2>
-      <form className='grid max-w-xl gap-6' onSubmit={submit}>
-        <div className='grid justify-items-start gap-2'>
-          <span className='text-muted-foreground text-sm'>
-            {t('Account avatar')}
-          </span>
-          <Avatar className='size-16 rounded-xl'>
-            {avatar && (
-              <AvatarImage
-                src={avatar}
-                alt={t('Account avatar')}
-                className='rounded-xl'
-              />
-            )}
-            <AvatarFallback className='rounded-xl'>
-              <Icon aria-hidden='true' />
-            </AvatarFallback>
-          </Avatar>
-          {editable && (
-            <>
+    <Panel className='overflow-hidden !p-0'>
+      <header className='flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 sm:px-7 sm:py-5'>
+        <h2>{t('Account information')}</h2>
+        <span className='bg-secondary text-secondary-foreground inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium'>
+          <Icon className='size-3.5' aria-hidden='true' />
+          {account.kind === 'enterprise' ? t('Enterprise') : t('Individual')}
+        </span>
+      </header>
+      <form onSubmit={submit}>
+        <div className='grid gap-6 px-5 py-6 sm:px-7 sm:py-7'>
+          <div className='grid gap-2'>
+            <span className='text-sm font-medium'>{t('Account avatar')}</span>
+            <div className='flex flex-wrap items-center gap-4'>
+              <Avatar className='domestic-account-avatar size-16 rounded-2xl'>
+                {avatar && (
+                  <AvatarImage src={avatar} alt={t('Account avatar')} />
+                )}
+                <AvatarFallback className='rounded-2xl'>
+                  <Icon aria-hidden='true' />
+                </AvatarFallback>
+              </Avatar>
+              {editable && (
+                <div className='grid min-w-0 gap-2'>
+                  <input
+                    ref={avatarInput}
+                    hidden
+                    type='file'
+                    accept={avatarMimes.join(',')}
+                    aria-label={t('Upload account avatar')}
+                    disabled={avatarPending || save.isPending}
+                    onChange={selectAvatar}
+                  />
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      aria-describedby={avatarFormatsId}
+                      onClick={() => avatarInput.current?.click()}
+                      disabled={avatarPending || save.isPending}
+                    >
+                      <ImagePlus aria-hidden='true' />
+                      {t('Upload account avatar')}
+                    </Button>
+                    {avatar && (
+                      <Button
+                        type='button'
+                        variant='ghost'
+                        disabled={avatarPending || save.isPending}
+                        onClick={() => {
+                          save.reset()
+                          setAvatarError(false)
+                          setDraftAvatar('')
+                        }}
+                      >
+                        {t('Remove')}
+                      </Button>
+                    )}
+                  </div>
+                  <p
+                    id={avatarFormatsId}
+                    className='text-muted-foreground text-xs'
+                  >
+                    {t('JPG, PNG, WebP or SVG up to 10 MB.')}
+                  </p>
+                  {avatarPending && <p role='status'>{t('Loading…')}</p>}
+                  {avatarError && (
+                    <p className='text-destructive text-sm' role='alert'>
+                      {t('Failed to load image')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className='grid items-start gap-5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]'>
+            <label className='grid gap-2 text-sm font-medium'>
+              {t('Account name')}
               <Input
-                className='max-w-xs'
-                type='file'
-                accept={avatarMimes.join(',')}
-                aria-label={t('Upload account avatar')}
-                aria-describedby='domestic-avatar-formats'
-                disabled={avatarPending || save.isPending}
-                onChange={async (event) => {
-                  const file = event.currentTarget.files?.[0]
-                  event.currentTarget.value = ''
-                  if (!file) return
+                className='h-10 font-normal'
+                value={name}
+                readOnly={!editable}
+                required
+                aria-invalid={editable && !validName}
+                disabled={save.isPending}
+                onChange={(event) => {
                   save.reset()
-                  setAvatarPending(true)
-                  setAvatarError(false)
-                  try {
-                    setDraftAvatar(await prepareAvatar(file))
-                  } catch {
-                    setAvatarError(true)
-                  } finally {
-                    setAvatarPending(false)
-                  }
+                  setDraftName(event.target.value)
                 }}
               />
-              <p
-                id='domestic-avatar-formats'
-                className='text-muted-foreground text-sm'
-              >
-                {t('JPG, PNG, WebP or SVG up to 10 MB.')}
-              </p>
-              {avatarError && <p role='alert'>{t('Failed to load image')}</p>}
-              {avatar && (
-                <Button
-                  type='button'
-                  variant='outline'
+            </label>
+            <div className='grid gap-2 text-sm'>
+              <span className='font-medium'>{t('Account ID')}</span>
+              <div className='bg-muted flex min-h-10 items-center justify-between gap-2 rounded-lg border px-3'>
+                <code>{account.id}</code>
+                <CopyButton
+                  value={String(account.id)}
                   size='sm'
-                  disabled={avatarPending || save.isPending}
-                  onClick={() => {
-                    save.reset()
-                    setAvatarError(false)
-                    setDraftAvatar('')
-                  }}
+                  aria-label={t('Copy account ID')}
                 >
-                  {t('Remove')}
-                </Button>
-              )}
-            </>
+                  {t('Copy')}
+                </CopyButton>
+              </div>
+            </div>
+          </div>
+          {save.isError && (
+            <p className='text-destructive' role='alert'>
+              {getServerErrorMessage(save.error)}
+            </p>
           )}
         </div>
-        <label className='grid gap-2 text-sm'>
-          {t('Account name')}
-          <Input
-            value={name}
-            readOnly={!editable}
-            required
-            aria-invalid={editable && !validName}
-            disabled={save.isPending}
-            onChange={(event) => {
-              save.reset()
-              setDraftName(event.target.value)
-            }}
-          />
-        </label>
-        <div className='grid gap-2 text-sm'>
-          <span>{t('Account ID')}</span>
-          <div className='bg-muted/55 flex items-center justify-between gap-2 rounded-md px-3 py-1.5'>
-            <code>{account.id}</code>
-            <CopyButton
-              value={String(account.id)}
-              size='sm'
-              aria-label={t('Copy account ID')}
-            >
-              {t('Copy')}
-            </CopyButton>
-          </div>
-        </div>
-        {save.isError && (
-          <p role='alert'>{getServerErrorMessage(save.error)}</p>
-        )}
-        {save.isSuccess && <p role='status'>{t('Saved successfully')}</p>}
         {editable && (
-          <div>
+          <footer className='bg-muted/60 flex flex-wrap items-center justify-end gap-3 border-t px-5 py-4 sm:px-7'>
+            {save.isSuccess && (
+              <p className='text-success' role='status'>
+                {t('Saved successfully')}
+              </p>
+            )}
             <Button
-              className='dc-primary'
               type='submit'
               disabled={
                 !changed || !validName || avatarPending || save.isPending
@@ -307,7 +348,7 @@ function AccountProfileForm({
             >
               {save.isPending ? t('Saving…') : t('Save changes')}
             </Button>
-          </div>
+          </footer>
         )}
       </form>
     </Panel>

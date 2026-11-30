@@ -27,6 +27,8 @@ import {
 } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 
+import { useAuthStore } from '@/stores/auth-store'
+
 import { DomesticWorkspacePage } from '../workspace-page'
 
 const transport = vi.hoisted(() => ({
@@ -35,6 +37,48 @@ const transport = vi.hoisted(() => ({
   patch: vi.fn(),
 }))
 vi.mock('@/lib/api', () => ({ api: transport }))
+
+test('an unnamed personal account displays the signed-in name and exposes an avatar upload action', async () => {
+  const client = new QueryClient()
+  const account = { id: 8, kind: 'personal', name: '', avatar: '' }
+  const auth = useAuthStore.getState().auth
+  auth.setUser({
+    id: 23,
+    username: 'sample-owner',
+    display_name: 'Sample Owner',
+    role: 1,
+  })
+  transport.get.mockImplementation(async (path: string) => ({
+    data: {
+      success: true,
+      data: path.endsWith('/workspaces')
+        ? [{ ...account, role: 'owner' }]
+        : { account, membership: { role: 'owner' }, projects: [] },
+    },
+  }))
+  const view = render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspacePage projects={false} userId={23} />
+    </QueryClientProvider>
+  )
+  try {
+    expect(
+      await screen.findByRole('textbox', { name: 'Account name' })
+    ).toHaveValue('Sample Owner')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    const file = screen.getByLabelText('Upload account avatar')
+    const openPicker = vi.spyOn(file, 'click')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Upload account avatar' })
+    )
+    expect(openPicker).toHaveBeenCalledOnce()
+  } finally {
+    view.unmount()
+    client.clear()
+    auth.setUser(auth.user)
+  }
+})
+
 test('the account settings form saves the settlement account name and can retry a failed save', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

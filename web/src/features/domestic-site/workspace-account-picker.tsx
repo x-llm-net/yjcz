@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next'
 
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { useProjectScope } from './use-project-scope'
+import { workspaceAccountName } from './workspace-account-name'
 
 export function WorkspaceAccountPicker({
   scope,
@@ -14,6 +16,7 @@ export function WorkspaceAccountPicker({
   managedOnly?: boolean
 }) {
   const { t } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
   const choices = scope.choices.data?.filter(
     (item) => !managedOnly || item.role === 'owner' || item.role === 'admin'
   )
@@ -53,11 +56,11 @@ export function WorkspaceAccountPicker({
         )}
         {choices.map((item) => (
           <NativeSelectOption key={item.id} value={item.id}>
-            {item.name ||
-              item.company_name ||
-              (item.kind === 'personal'
-                ? t('Individual')
-                : t('Enterprise'))}{' '}
+            {workspaceAccountName(
+              item,
+              t('Unnamed account'),
+              item.role === 'owner' ? user : null
+            )}{' '}
             · {roleNames[item.role]} #{item.id}
           </NativeSelectOption>
         ))}

@@ -9,6 +9,45 @@
   --domestic-muted: #5d687d;
 }
 
+:is(.domestic-portal[data-layout='console'], .dc-dialog) {
+  color-scheme: light;
+  --background: #fff;
+  --foreground: #172237;
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: #fff;
+  --popover-foreground: var(--foreground);
+  --primary: #6131cd;
+  --primary-foreground: #fff;
+  --secondary: #eee9fb;
+  --secondary-foreground: #5329a7;
+  --muted: #f2f4f8;
+  --muted-foreground: #53627a;
+  --accent: #f0ebfc;
+  --accent-foreground: #492390;
+  --destructive: #b42330;
+  --destructive-foreground: #fff;
+  --success: #176543;
+  --success-foreground: #fff;
+  --border: #dce2eb;
+  --input: #b4bfd0;
+  --ring: #6741cd;
+}
+
+:is(.domestic-portal[data-layout='console'], .dc-dialog)
+  :is(
+    input[data-slot='input'],
+    select[data-slot='native-select'],
+    textarea[data-slot='textarea']
+  ) {
+  background-color: var(--background);
+}
+
+.domestic-portal[data-layout='console'] .domestic-topbar-content {
+  width: 100%;
+  min-height: 62px;
+}
+
 .domestic-topbar {
   position: sticky;
   z-index: 30;
@@ -155,24 +194,26 @@
 .domestic-console {
   display: grid;
   grid-template-columns: 212px minmax(0, 1fr);
-  min-height: calc(100svh - 56px);
-  background: #fff;
+  min-height: calc(100svh - 63px);
+  background: #f5f7fb;
 }
 .domestic-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   border-right: 1px solid var(--domestic-line);
-  background: #fafbfe;
-  padding: 24px 15px 20px;
+  background: #fff;
+  padding: 22px 14px 20px;
 }
 .domestic-account-label {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 63px;
-  padding: 4px 7px 14px;
-  border-bottom: 1px solid var(--domestic-line);
+  padding: 10px;
+  border: 1px solid var(--domestic-line);
+  border-radius: 12px;
+  background: #f7f5fc;
 }
 .domestic-account-identity {
   display: grid;
@@ -209,7 +250,7 @@
   gap: 9px;
   border-radius: 8px;
   padding: 10px;
-  color: #59657b;
+  color: #45546c;
   font-size: 14px;
 }
 .domestic-sidebar a svg {
@@ -221,7 +262,7 @@
   color: #45217c;
 }
 .domestic-sidebar a[aria-current='page'] {
-  color: #6b25ed;
+  color: #5329b7;
   background: #f0e9ff;
   font-weight: 650;
 }
@@ -230,11 +271,10 @@
 }
 .domestic-console-main {
   min-width: 0;
-  padding: 28px clamp(18px, 3vw, 42px);
+  padding: 32px clamp(18px, 3.4vw, 52px);
 }
 .domestic-mobile-menu {
   display: none;
-  margin-bottom: 14px;
 }
 .domestic-account-gate {
   display: grid;
@@ -339,14 +379,17 @@
     padding: 12px;
     border-right: 0;
     border-bottom: 1px solid var(--domestic-line);
-    order: 2;
   }
   .domestic-sidebar[data-open='true'] {
     display: flex;
-    order: 0;
   }
   .domestic-mobile-menu {
     display: inline-flex;
+    align-self: flex-start;
+    margin: 14px 18px 0;
+  }
+  .domestic-mobile-menu[aria-expanded='true'] {
+    margin-bottom: 12px;
   }
   .domestic-console-main {
     padding-block: 18px;

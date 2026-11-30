@@ -55,7 +55,8 @@ import { DomesticConsolePages } from './console-pages'
 import { getDomesticPreview } from './demo-access'
 import { DomesticPlaygroundPage } from './playground-page'
 import { DomesticPublicPages } from './public-pages'
-import { useProjectScope, type WorkspaceChoice } from './use-project-scope'
+import { useProjectScope } from './use-project-scope'
+import { workspaceAccountName } from './workspace-account-name'
 import { DomesticCampaigns } from './workspace-campaigns'
 import { DomesticDiscounts } from './workspace-discounts'
 import { DomesticWorkspaceEnterprise } from './workspace-enterprise'
@@ -100,13 +101,6 @@ function isConsoleSection(section: string): section is Section {
   return consoleSections.some((candidate) => candidate === section)
 }
 
-function workspaceName(
-  choice: Pick<WorkspaceChoice, 'kind' | 'company_name' | 'name'>,
-  kindNames: Record<WorkspaceChoice['kind'], string>
-) {
-  return choice.name || choice.company_name || kindNames[choice.kind]
-}
-
 function ConsoleAccountContext({
   userId,
   section,
@@ -117,6 +111,7 @@ function ConsoleAccountContext({
   sidebar?: boolean
 }) {
   const { t } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
   const scope = useProjectScope(userId, false)
   const account = scope.workspace.data?.account
   const chosenId = scope.accountId ?? account?.id
@@ -125,11 +120,19 @@ function ConsoleAccountContext({
   const kindNames = { personal: t('Individual'), enterprise: t('Enterprise') }
   const kind = chosen?.kind ?? account?.kind
   const kindLabel = kind ? kindNames[kind] : undefined
-  const accountLabel =
-    account?.name ||
-    (chosen
-      ? workspaceName(chosen, kindNames)
-      : (kindLabel ?? t('Account management')))
+  const unnamed = t('Unnamed account')
+  const current = account
+    ? { ...chosen, ...account, name: account.name || chosen?.name }
+    : chosen
+  let accountLabel = t('Loading…')
+  if (scope.workspace.isError) accountLabel = t('Account not found')
+  else if (current) {
+    accountLabel = workspaceAccountName(
+      current,
+      unnamed,
+      scope.isOwner ? user : null
+    )
+  }
   const AccountIcon = kind === 'enterprise' ? Building2 : CircleUserRound
   const avatar = (
     <Avatar className='domestic-account-avatar' size={sidebar ? 'lg' : 'sm'}>
@@ -146,7 +149,9 @@ function ConsoleAccountContext({
         {avatar}
         <div className='domestic-account-identity'>
           <strong title={accountLabel}>{accountLabel}</strong>
-          {kindLabel && accountLabel !== kindLabel && <span>{kindLabel}</span>}
+          {kindLabel && current && !scope.workspace.isError && (
+            <span>{kindLabel}</span>
+          )}
         </div>
       </div>
     )
@@ -179,59 +184,68 @@ function ConsoleAccountContext({
         >
           {!chosen && (
             <NativeSelectOption value='' disabled>
-              {scope.workspace.isError ? t('Account not found') : accountLabel}
+              {accountLabel}
             </NativeSelectOption>
           )}
           {choices.map((choice) => (
             <NativeSelectOption key={choice.id} value={choice.id}>
               {choice.id === chosenId
                 ? accountLabel
-                : workspaceName(choice, kindNames)}
+                : workspaceAccountName(
+                    choice,
+                    unnamed,
+                    choice.role === 'owner' ? user : null
+                  )}
             </NativeSelectOption>
           ))}
         </NativeSelect>
       </div>
-      <div className='domestic-scope-project'>
-        <FolderOpen aria-hidden='true' />
-        <NativeSelect
-          size='sm'
-          aria-label={t('Project')}
-          className='domestic-scope-select'
-          value={allProjects ? 'all' : (scope.project?.id ?? '')}
-          disabled={scope.projects.length === 0}
-          onChange={(event) => {
-            if (event.target.value === 'all') {
-              scope.select(scope.accountId)
-              if (section === 'keys') {
-                scope.replaceSearchParams({ key_scope: 'account' })
+      {(section === 'projects' ||
+        section === 'keys' ||
+        section === 'usage' ||
+        section === 'bills') && (
+        <div className='domestic-scope-project'>
+          <FolderOpen aria-hidden='true' />
+          <NativeSelect
+            size='sm'
+            aria-label={t('Project')}
+            className='domestic-scope-select'
+            value={allProjects ? 'all' : (scope.project?.id ?? '')}
+            disabled={scope.projects.length === 0}
+            onChange={(event) => {
+              if (event.target.value === 'all') {
+                scope.select(scope.accountId)
+                if (section === 'keys') {
+                  scope.replaceSearchParams({ key_scope: 'account' })
+                }
+                return
               }
-              return
-            }
-            scope.select(scope.accountId, Number(event.target.value))
-            if (scope.searchParams.has('key_scope')) {
-              scope.replaceSearchParams({ key_scope: '' })
-            }
-          }}
-        >
-          {!scope.project && !allProjects && (
-            <NativeSelectOption value='' disabled>
-              {scope.workspace.isPending
-                ? t('Loading…')
-                : t('No matching projects')}
-            </NativeSelectOption>
-          )}
-          {canChooseAll && (
-            <NativeSelectOption value='all'>
-              {t('All projects')}
-            </NativeSelectOption>
-          )}
-          {scope.projects.map((project) => (
-            <NativeSelectOption key={project.id} value={project.id}>
-              {project.is_default ? t('Default project') : project.name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </div>
+              scope.select(scope.accountId, Number(event.target.value))
+              if (scope.searchParams.has('key_scope')) {
+                scope.replaceSearchParams({ key_scope: '' })
+              }
+            }}
+          >
+            {!scope.project && !allProjects && (
+              <NativeSelectOption value='' disabled>
+                {scope.workspace.isPending
+                  ? t('Loading…')
+                  : t('No matching projects')}
+              </NativeSelectOption>
+            )}
+            {canChooseAll && (
+              <NativeSelectOption value='all'>
+                {t('All projects')}
+              </NativeSelectOption>
+            )}
+            {scope.projects.map((project) => (
+              <NativeSelectOption key={project.id} value={project.id}>
+                {project.is_default ? t('Default project') : project.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+      )}
     </div>
   )
 }
@@ -536,7 +550,21 @@ function ConsoleShell({ section }: { section: Section }) {
 
   return (
     <div className='domestic-console'>
-      <aside className='domestic-sidebar' data-open={sidebarOpen}>
+      <Button
+        variant='outline'
+        className='domestic-mobile-menu'
+        aria-expanded={sidebarOpen}
+        aria-controls='domestic-account-sidebar'
+        onClick={() => setSidebarOpen(!sidebarOpen)}
+      >
+        {sidebarOpen ? <X aria-hidden='true' /> : <Menu aria-hidden='true' />}
+        {t('Account management')}
+      </Button>
+      <aside
+        className='domestic-sidebar'
+        id='domestic-account-sidebar'
+        data-open={sidebarOpen}
+      >
         {user && accountScopedSections.has(section) && (
           <ConsoleAccountContext userId={user.id} section={section} sidebar />
         )}
@@ -581,18 +609,7 @@ function ConsoleShell({ section }: { section: Section }) {
           {t('Model catalog', { defaultValue: '模型广场' })}
         </a>
       </aside>
-      <main className='domestic-console-main'>
-        <Button
-          variant='outline'
-          className='domestic-mobile-menu'
-          aria-expanded={sidebarOpen}
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-        >
-          <Menu aria-hidden='true' />
-          {t('Account management', { defaultValue: '账户管理' })}
-        </Button>
-        {content}
-      </main>
+      <main className='domestic-console-main'>{content}</main>
     </div>
   )
 }

@@ -72,8 +72,8 @@ export function WorkspaceUsageTrend(props: {
   const netLabel = t('Net charges')
 
   return (
-    <Panel>
-      <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
+    <Panel className='dc-usage-trend'>
+      <div className='dc-usage-trend-header mb-3 flex flex-wrap items-center justify-between gap-2'>
         <h2 className='text-sm font-semibold'>{t('Daily cost trend')}</h2>
         <span className='text-muted-foreground flex items-center gap-1.5 text-xs'>
           <span
@@ -84,11 +84,11 @@ export function WorkspaceUsageTrend(props: {
         </span>
       </div>
       <ChartContainer
-        className='h-36 w-full'
+        className='dc-usage-trend-chart h-36 w-full'
         config={{ net_quota: { label: netLabel, color: 'var(--dc-accent)' } }}
       >
         <BarChart data={props.rows} margin={{ right: 8 }} accessibilityLayer>
-          <CartesianGrid vertical={false} />
+          <CartesianGrid vertical={false} strokeDasharray='3 4' />
           <XAxis
             dataKey='date'
             tickFormatter={formatDate}
@@ -119,7 +119,7 @@ export function WorkspaceUsageTrend(props: {
             dataKey='net_quota'
             name={netLabel}
             fill='var(--color-net_quota)'
-            maxBarSize={30}
+            maxBarSize={28}
             isAnimationActive={false}
             className='cursor-pointer'
             onClick={(_, index) => {
@@ -129,7 +129,7 @@ export function WorkspaceUsageTrend(props: {
           />
         </BarChart>
       </ChartContainer>
-      <div className='mt-3 flex flex-wrap items-center gap-x-5 gap-y-2'>
+      <div className='dc-usage-trend-footer mt-3 flex flex-wrap items-center gap-x-5 gap-y-2'>
         <label className='flex items-center gap-2 text-sm'>
           {t('Date')}
           <NativeSelect

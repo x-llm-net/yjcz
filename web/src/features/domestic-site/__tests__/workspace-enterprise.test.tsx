@@ -67,14 +67,32 @@ test('submitting company information leaves ownership personal until the reviewe
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  const workspaceQueries = [
+    ['domestic-workspace', 4],
+    ['domestic-scoped-workspace', 4, 2],
+    ['domestic-workspaces', 4],
+    ['domestic-recharge-owner', 4],
+  ]
+  for (const key of workspaceQueries) client.setQueryData(key, {})
   render(
     <QueryClientProvider client={client}>
       <DomesticWorkspaceEnterprise mode='identity' userId={4} />
     </QueryClientProvider>
   )
   const company = await screen.findByRole('textbox', { name: '企业全称' })
+  expect(
+    screen.getByRole('heading', { name: 'Identity verification' })
+  ).toBeVisible()
+  expect(
+    screen.getByRole('heading', { name: 'Personal verification' })
+  ).toBeVisible()
+  expect(screen.getByText('支付宝人脸核验暂未开通。')).toBeVisible()
+  expect(screen.getByText('未提交申请')).toBeVisible()
   fireEvent.change(company, { target: { value: 'Company' } })
-  fireEvent.change(screen.getByRole('textbox', { name: '统一社会信用代码' }), {
+  const credit = screen.getByRole('textbox', { name: '统一社会信用代码' })
+  fireEvent.change(credit, { target: { value: '91310000IETT000001' } })
+  expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled()
+  fireEvent.change(credit, {
     target: { value: '91310000tett000001' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
@@ -89,6 +107,10 @@ test('submitting company information leaves ownership personal until the reviewe
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   expect(await screen.findByText('已通过')).toBeVisible()
   expect(screen.getByText('Enterprise')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
+  for (const key of workspaceQueries) {
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+  }
 })
 test('enterprise owners invite an exact username and revoke only after confirming', async () => {
   let invited = false

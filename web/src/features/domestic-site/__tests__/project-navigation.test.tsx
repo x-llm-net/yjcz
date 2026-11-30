@@ -158,9 +158,7 @@ test('the sidebar sends an account manager to all keys while preserving project 
   )
   fireEvent.click(keys)
   expect(await screen.findByText('No API keys in this account')).toBeVisible()
-  expect(
-    screen.queryByRole('button', { name: 'Create API key' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
   for (const selector of screen.getAllByRole('combobox', { name: 'Project' })) {
     expect(selector).toHaveValue('all')
   }

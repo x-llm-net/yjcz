@@ -19,20 +19,25 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import {
+  Activity,
   ArrowDownLeft,
   ArrowUpRight,
   Calculator,
+  CalendarRange,
   ChevronLeft,
   ChevronRight,
   Download,
+  ListFilter,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { EmptyState } from '@/components/empty-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -63,6 +68,7 @@ import { WorkspaceAccountPicker } from './workspace-account-picker'
 import { WorkspaceUsageTrend, type DailyUsage } from './workspace-usage-trend'
 
 import './console-pages.css'
+import './workspace-usage.css'
 
 type Result<T> = { success: boolean; message?: string; data?: T }
 type MediaUsage = {
@@ -539,13 +545,19 @@ export function DomesticWorkspaceUsage(props: {
   const modelOptions = usage.data?.filters?.models ?? []
   const loadingFilterOptions =
     focusedReceipt && !skipFilterOptions && !usage.data
-  const dateFormat = new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const dateFormat = new Intl.DateTimeFormat(locale, {
     timeZone: 'Asia/Shanghai',
     dateStyle: 'short',
     timeStyle: 'medium',
   })
+  const netCharges = {
+    label: t('Net charges'),
+    value: result ? formatLogQuota(result.net_quota) : '',
+    icon: <Calculator size={16} aria-hidden='true' />,
+  }
   return (
-    <section className='dc'>
+    <section className={usageMode ? 'dc dc-usage' : 'dc'}>
       <PageTitle
         title={usageMode ? t('Usage analytics') : t('Bills')}
         description={
@@ -573,9 +585,17 @@ export function DomesticWorkspaceUsage(props: {
           {getServerErrorMessage(exportCsv.error, t('Failed to export logs'))}
         </p>
       )}
-      <Panel>
+      <Panel className={usageMode ? 'dc-usage-filters' : ''}>
+        {usageMode && (
+          <h2 className='dc-usage-filter-title'>
+            <ListFilter size={17} aria-hidden='true' />
+            {t('Filters')}
+          </h2>
+        )}
         {!locateReceipt && (
-          <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
+          <div className={usageMode ? 'dc-usage-workspaces' : undefined}>
+            <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
+          </div>
         )}
         {(workspace.isPending || locateReceipt) && (
           <p role='status'>{t('Loading…')}</p>
@@ -595,7 +615,7 @@ export function DomesticWorkspaceUsage(props: {
 
         {workspace.isSuccess && !locateReceipt && (
           <>
-            <div className='flex flex-wrap items-end gap-4'>
+            <div className='dc-usage-scope flex flex-wrap items-end gap-4'>
               <label className='grid gap-1 text-sm'>
                 {t('Project')}
                 <NativeSelect
@@ -646,7 +666,7 @@ export function DomesticWorkspaceUsage(props: {
                   />
                 </label>
               )}
-              <fieldset className='flex flex-wrap items-center gap-2'>
+              <fieldset className='dc-usage-period flex flex-wrap items-center gap-2'>
                 <legend className='mb-1 text-sm'>
                   {t('Period (Beijing time)')}
                 </legend>
@@ -681,6 +701,12 @@ export function DomesticWorkspaceUsage(props: {
                       key={days}
                       size='sm'
                       variant='ghost'
+                      aria-pressed={
+                        !!startTimestamp &&
+                        !!endTimestamp &&
+                        endTimestamp - startTimestamp === days * daySeconds &&
+                        end === beijingDate.format(Date.now())
+                      }
                       onClick={() => {
                         const now = Date.now()
                         setReport({
@@ -708,7 +734,7 @@ export function DomesticWorkspaceUsage(props: {
             </div>
             {scope.canRead && (
               <form
-                className='mt-3 flex flex-wrap items-end gap-2'
+                className='dc-usage-filter-form mt-3 flex flex-wrap items-end gap-2'
                 onSubmit={(event) => {
                   event.preventDefault()
                   if (
@@ -745,7 +771,7 @@ export function DomesticWorkspaceUsage(props: {
                   className={
                     skipFilterOptions
                       ? 'hidden'
-                      : 'flex flex-wrap items-end gap-2'
+                      : 'dc-usage-filter-options flex flex-wrap items-end gap-2'
                   }
                 >
                   {showMemberFilter && (
@@ -928,7 +954,23 @@ export function DomesticWorkspaceUsage(props: {
       </Panel>
       {canRead && !invalidRange && (
         <>
-          {usage.isPending && !result && <p role='status'>{t('Loading…')}</p>}
+          {usage.isPending && !result && (
+            <div role='status' className={usageMode ? 'dc-usage-loading' : ''}>
+              {usageMode ? (
+                <>
+                  <span className='sr-only'>{t('Loading…')}</span>
+                  <div className='dc-usage-loading-metrics' aria-hidden='true'>
+                    <Skeleton />
+                    <Skeleton />
+                    <Skeleton />
+                  </div>
+                  <Skeleton className='h-36' aria-hidden='true' />
+                </>
+              ) : (
+                t('Loading…')
+              )}
+            </div>
+          )}
           {usage.isError && (
             <p role='alert'>
               {getServerErrorMessage(usage.error)}{' '}
@@ -952,6 +994,7 @@ export function DomesticWorkspaceUsage(props: {
               )}
               <Metrics
                 items={[
+                  ...(usageMode ? [netCharges] : []),
                   {
                     label: t('Charges', { defaultValue: '扣费' }),
                     value: formatLogQuota(result.charged_quota),
@@ -962,13 +1005,20 @@ export function DomesticWorkspaceUsage(props: {
                     value: formatLogQuota(result.refunded_quota),
                     icon: <ArrowDownLeft size={16} />,
                   },
-                  {
-                    label: t('Net charges', { defaultValue: '净扣费' }),
-                    value: formatLogQuota(result.net_quota),
-                    icon: <Calculator size={16} />,
-                  },
+                  ...(!usageMode ? [netCharges] : []),
                 ]}
               />
+              {usageMode && !focusedReceipt && !showDailyTrend && (
+                <div className='dc-usage-trend-hint'>
+                  <CalendarRange size={18} aria-hidden='true' />
+                  {t(
+                    'Choose a date range of up to {{count}} days to view daily costs.',
+                    {
+                      count: maxDailyTrendDays,
+                    }
+                  )}
+                </div>
+              )}
               {result.daily && result.daily.length > 0 && (
                 <WorkspaceUsageTrend
                   rows={result.daily}
@@ -1038,128 +1088,162 @@ export function DomesticWorkspaceUsage(props: {
                     </Table>
                   </Panel>
                 )}
-              <Panel>
+              <Panel className={usageMode ? 'dc-usage-records' : ''}>
                 {usageMode && (
-                  <div className='dc-toolbar'>
-                    <span>
-                      {t('Input tokens')}{' '}
-                      <strong>
-                        {result.input_tokens.toLocaleString(
-                          toIntlLocale(i18n.language)
-                        )}
-                      </strong>
-                    </span>
-                    <span>
-                      {t('Output tokens')}{' '}
-                      <strong>
-                        {result.output_tokens.toLocaleString(
-                          toIntlLocale(i18n.language)
-                        )}
-                      </strong>
-                    </span>
-                  </div>
+                  <header className='dc-usage-records-header'>
+                    <h2>{t('API usage records')}</h2>
+                    <dl>
+                      <div>
+                        <dt>{t('Input tokens')}</dt>
+                        <dd>{formatNumber(result.input_tokens, locale)}</dd>
+                      </div>
+                      <div>
+                        <dt>{t('Output tokens')}</dt>
+                        <dd>{formatNumber(result.output_tokens, locale)}</dd>
+                      </div>
+                    </dl>
+                  </header>
                 )}
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t('Time')}</TableHead>
-                      <TableHead>{t('Request ID')}</TableHead>
-                      <TableHead>{t('Task ID')}</TableHead>
-                      <TableHead>{t('Project')}</TableHead>
-                      <TableHead>{t('Key')}</TableHead>
-                      <TableHead>{t('Model')}</TableHead>
-                      {showMediaUsage && (
-                        <TableHead>{t('Billable media usage')}</TableHead>
-                      )}
-                      {usageMode && (
-                        <>
-                          <TableHead>{t('Input tokens')}</TableHead>
-                          <TableHead>{t('Output tokens')}</TableHead>
-                        </>
-                      )}
-                      <TableHead>{t('Type')}</TableHead>
-                      <TableHead>{t('Percent of list price')}</TableHead>
-                      <TableHead>{t('Amount')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {result.items.map((row) => (
-                      <TableRow key={row.id}>
-                        <TableCell>
-                          {dateFormat.format(row.created_at * 1000)}
-                        </TableCell>
-                        <TableCell>
-                          {row.request_id ? (
-                            <div className='flex items-center gap-1'>
-                              <span className='max-w-48 break-all whitespace-normal'>
-                                {row.request_id}
-                              </span>
-                              <CopyButton
-                                value={row.request_id}
-                                aria-label={t('Copy {{field}}', {
-                                  field: t('Request ID'),
-                                })}
-                              />
-                            </div>
-                          ) : (
-                            '—'
-                          )}
-                        </TableCell>
-                        <TableCell className='max-w-48 break-all whitespace-normal'>
-                          {row.task_id || '—'}
-                        </TableCell>
-                        <TableCell>
-                          {projectNames.get(row.project_id) ??
-                            row.project_name ??
-                            (row.project_id ? `#${row.project_id}` : '—')}
-                        </TableCell>
-                        <TableCell>
-                          {row.key_name || `#${row.key_id}`}
-                        </TableCell>
-                        <TableCell>{row.model_name || '—'}</TableCell>
+                <div
+                  className={usageMode ? 'dc-usage-records-scroll' : undefined}
+                  tabIndex={usageMode ? 0 : undefined}
+                  role={usageMode ? 'region' : undefined}
+                  aria-label={usageMode ? t('API usage records') : undefined}
+                >
+                  <Table withContainer={!usageMode}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('Time')}</TableHead>
+                        <TableHead>{t('Request ID')}</TableHead>
+                        <TableHead>{t('Task ID')}</TableHead>
+                        <TableHead>{t('Project')}</TableHead>
+                        <TableHead>{t('Key')}</TableHead>
+                        <TableHead>{t('Model')}</TableHead>
                         {showMediaUsage && (
-                          <MediaUsageCell
-                            media_usage={row.media_usage}
-                            media_usage_stage={row.media_usage_stage}
-                          />
+                          <TableHead>{t('Billable media usage')}</TableHead>
                         )}
                         {usageMode && (
                           <>
-                            <TableCell>{row.input_tokens}</TableCell>
-                            <TableCell>{row.output_tokens}</TableCell>
+                            <TableHead>{t('Input tokens')}</TableHead>
+                            <TableHead>{t('Output tokens')}</TableHead>
                           </>
                         )}
-                        <TableCell>
-                          {row.event_type === 'refund'
-                            ? t('Refund')
-                            : t('Charges', { defaultValue: '扣费' })}
-                        </TableCell>
-                        <TableCell>
-                          {row.discount_basis_points
-                            ? new Intl.NumberFormat(
-                                toIntlLocale(i18n.language),
-                                {
+                        <TableHead>{t('Type')}</TableHead>
+                        <TableHead>{t('Percent of list price')}</TableHead>
+                        <TableHead>{t('Amount')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {result.items.map((row) => (
+                        <TableRow key={row.id}>
+                          <TableCell>
+                            {dateFormat.format(row.created_at * 1000)}
+                          </TableCell>
+                          <TableCell>
+                            {row.request_id ? (
+                              <div className='dc-usage-row-id flex items-center gap-1'>
+                                <span className='max-w-48 break-all whitespace-normal'>
+                                  {row.request_id}
+                                </span>
+                                <CopyButton
+                                  value={row.request_id}
+                                  aria-label={t('Copy {{field}}', {
+                                    field: t('Request ID'),
+                                  })}
+                                />
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          <TableCell className='max-w-48 break-all whitespace-normal'>
+                            {row.task_id ? (
+                              <div className='dc-usage-row-id flex items-center gap-1'>
+                                <span className='max-w-48 break-all whitespace-normal'>
+                                  {row.task_id}
+                                </span>
+                                {usageMode && (
+                                  <CopyButton
+                                    value={row.task_id}
+                                    aria-label={t('Copy {{field}}', {
+                                      field: t('Task ID'),
+                                    })}
+                                  />
+                                )}
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {projectNames.get(row.project_id) ??
+                              row.project_name ??
+                              (row.project_id ? `#${row.project_id}` : '—')}
+                          </TableCell>
+                          <TableCell>
+                            {row.key_name || `#${row.key_id}`}
+                          </TableCell>
+                          <TableCell>{row.model_name || '—'}</TableCell>
+                          {showMediaUsage && (
+                            <MediaUsageCell
+                              media_usage={row.media_usage}
+                              media_usage_stage={row.media_usage_stage}
+                            />
+                          )}
+                          {usageMode && (
+                            <>
+                              <TableCell>
+                                {formatNumber(row.input_tokens, locale)}
+                              </TableCell>
+                              <TableCell>
+                                {formatNumber(row.output_tokens, locale)}
+                              </TableCell>
+                            </>
+                          )}
+                          <TableCell>
+                            <span
+                              className='dc-usage-event'
+                              data-event={row.event_type}
+                            >
+                              {row.event_type === 'refund'
+                                ? t('Refund')
+                                : t('Charges')}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            {row.discount_basis_points
+                              ? new Intl.NumberFormat(locale, {
                                   style: 'percent',
                                   maximumFractionDigits: 2,
-                                }
-                              ).format(row.discount_basis_points / 10000)
-                            : '—'}
-                        </TableCell>
-                        <TableCell>{formatLogQuota(row.quota)}</TableCell>
-                      </TableRow>
-                    ))}
-                    {!result.items.length && (
-                      <TableRow>
-                        <TableCell
-                          colSpan={usageMode ? 11 : 9}
-                          className='dc-empty'
-                        >
-                          {t('No usage for these filters')}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
+                                }).format(row.discount_basis_points / 10000)
+                              : '—'}
+                          </TableCell>
+                          <TableCell>{formatLogQuota(row.quota)}</TableCell>
+                        </TableRow>
+                      ))}
+                      {!result.items.length && (
+                        <TableRow>
+                          <TableCell
+                            colSpan={
+                              9 + (usageMode ? 2 : 0) + (showMediaUsage ? 1 : 0)
+                            }
+                            className='dc-empty'
+                          >
+                            {usageMode ? (
+                              <EmptyState
+                                className='dc-usage-empty'
+                                icon={Activity}
+                                title={t('No usage for these filters')}
+                              />
+                            ) : (
+                              t('No usage for these filters')
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
                 <nav aria-label={t('Page')} className='dc-pagination'>
                   <label>
                     {t('Per page')}
@@ -1189,7 +1273,7 @@ export function DomesticWorkspaceUsage(props: {
                     >
                       <ChevronLeft size={16} />
                     </Button>
-                    <span className='min-w-12 rounded border bg-white px-2 py-1 text-center font-medium whitespace-nowrap tabular-nums'>
+                    <span className='bg-background min-w-12 rounded border px-2 py-1 text-center font-medium whitespace-nowrap tabular-nums'>
                       {result.page} /{' '}
                       {Math.max(1, Math.ceil(result.total / result.page_size))}
                     </span>

@@ -44,7 +44,11 @@ const projectKeys = [
   },
 ]
 
-function openKeys(role: 'admin' | 'member', search: string) {
+function openKeys(
+  role: 'admin' | 'member',
+  search: string,
+  onlyDefaultProject = false
+) {
   window.history.replaceState(
     null,
     '',
@@ -65,12 +69,16 @@ function openKeys(role: 'admin' | 'member', search: string) {
             is_default: true,
             project_role: 'admin',
           },
-          {
-            id: 12,
-            name: 'Production',
-            is_default: false,
-            project_role: 'admin',
-          },
+          ...(!onlyDefaultProject
+            ? [
+                {
+                  id: 12,
+                  name: 'Production',
+                  is_default: false,
+                  project_role: 'admin',
+                },
+              ]
+            : []),
         ],
       }
     } else if (path === '/api/domestic/workspaces') {
@@ -78,9 +86,10 @@ function openKeys(role: 'admin' | 'member', search: string) {
         { id: workspaceID, kind: 'enterprise', role, company_name: 'Example' },
       ]
     } else if (path === '/api/domestic/workspaces/28/keys') {
-      data = serviceKeyDeleted
-        ? [projectKeys[0]]
-        : [projectKeys[0], { ...projectKeys[1], enabled: serviceKeyEnabled }]
+      data =
+        serviceKeyDeleted || onlyDefaultProject
+          ? [projectKeys[0]]
+          : [projectKeys[0], { ...projectKeys[1], enabled: serviceKeyEnabled }]
     } else if (path === '/api/domestic/projects/9/keys') {
       data = [projectKeys[0]]
     } else if (path === '/api/domestic/projects/12/keys') {
@@ -129,9 +138,7 @@ test('account administrators can find and disable a key in its own project from 
   expect(
     await screen.findByText('Service integration', { exact: true })
   ).toBeVisible()
-  expect(
-    screen.queryByRole('button', { name: 'Create API key' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
   const search = screen.getByRole('textbox', { name: 'Search by owner' })
   fireEvent.change(search, { target: { value: 'alex' } })
   expect(
@@ -154,10 +161,10 @@ test('account administrators can find and disable a key in its own project from 
   ).not.toBeInTheDocument()
   expect(within(service).getByRole('button', { name: 'Delete' })).toBeVisible()
 
-  fireEvent.change(project, { target: { value: '9' } })
-  expect(
-    screen.queryByRole('button', { name: 'Create API key' })
-  ).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
+    target: { value: '9' },
+  })
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
   expect(await screen.findByText('No matching results')).toBeVisible()
   fireEvent.change(search, { target: { value: '' } })
   expect(
@@ -166,6 +173,45 @@ test('account administrators can find and disable a key in its own project from 
   expect(
     screen.queryByText('Service integration', { exact: true })
   ).not.toBeInTheDocument()
+})
+
+test('the account create dialog uses the active project filter and can create in another available project', async () => {
+  openKeys('admin', 'key_scope=account&project_id=9')
+  transport.post.mockResolvedValueOnce({
+    data: { success: true, data: { key: 'sk-new-project-key' } },
+  })
+  const filter = await screen.findByRole('combobox', { name: 'Project' })
+  fireEvent.change(filter, { target: { value: '12' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create API key' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Create API key' }))
+  const project = dialog.getByRole('combobox', { name: 'Project' })
+  expect(project).toHaveValue('12')
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Owner' }), {
+    target: { value: 'project' },
+  })
+  fireEvent.change(project, { target: { value: '9' } })
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
+    target: { value: 'New integration' },
+  })
+  fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+  expect(
+    await screen.findByRole('dialog', { name: 'API Key created successfully' })
+  ).toBeVisible()
+  expect(transport.post).toHaveBeenCalledWith(
+    '/api/domestic/projects/9/keys',
+    { name: 'New integration', kind: 'project' },
+    { skipErrorHandler: true }
+  )
+  expect(filter).toHaveValue('12')
+})
+
+test('a single-project account opens a key form with its project already selected', async () => {
+  openKeys('admin', 'key_scope=account', true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Create API key' }))
+  const project = dialog.getByRole('textbox', { name: 'Project' })
+  expect(project).toHaveValue('Default project')
+  expect(project).toHaveAttribute('readonly')
 })
 
 test('deleting a key from the account list removes it from the project filter', async () => {
@@ -188,7 +234,9 @@ test('deleting a key from the account list removes it from the project filter', 
   )
   expect(transport.post).not.toHaveBeenCalled()
 
-  fireEvent.change(project, { target: { value: '12' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
+    target: { value: '12' },
+  })
   expect(await screen.findByText('No matching results')).toBeVisible()
 })
 

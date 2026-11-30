@@ -17,15 +17,30 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Download, Plus } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import {
+  ArrowLeft,
+  Download,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  SearchX,
+} from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CopyButton } from '@/components/copy-button'
+import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
 import { api } from '@/lib/api'
 import {
@@ -44,6 +59,7 @@ import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
 
 import './console-pages.css'
+import './workspace-keys.css'
 
 type Result<T> = { success: boolean; data?: T; message?: string }
 type KeyKind = 'personal' | 'project'
@@ -93,102 +109,86 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
       /^\/portal\/models\/[^/]+$/.test(quickstartURL.pathname))
       ? (returnTarget ?? undefined)
       : undefined
-  return (
-    <section className='dc'>
-      <PageTitle
-        title={t('API Keys')}
-        description={
-          allProjects
-            ? undefined
-            : t('Create and manage credentials for the current project.')
+  const projectControl = (
+    <NativeSelect
+      aria-label={t('Project')}
+      className='domestic-keys-project-filter'
+      value={allProjects ? (filteredProjectId ?? 'all') : (project?.id ?? '')}
+      onChange={(event) => {
+        const next = event.target.value
+        if (allProjects) {
+          setProjectFilterId(next === 'all' ? undefined : Number(next))
+          return
         }
-      />
-      <Panel>
-        <WorkspaceAccountPicker scope={scope} />
-        {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
-        {workspace.isError && (
-          <div role='alert'>
-            {getServerErrorMessage(workspace.error)}{' '}
-            <Button
-              variant='outline'
-              size='sm'
-              onClick={() => void workspace.refetch()}
-            >
-              {t('Retry')}
-            </Button>
-          </div>
-        )}
-        {workspace.isSuccess && !project && !allProjects && (
-          <p>{t('No matching projects')}</p>
-        )}
-        {workspace.isSuccess &&
-          account &&
-          (projects.length > 0 || canBrowseAll) && (
-            <>
-              <div className='dc-toolbar'>
-                <label htmlFor='domestic-key-project'>{t('Project')}</label>
-                <NativeSelect
-                  id='domestic-key-project'
-                  value={
-                    allProjects
-                      ? (filteredProjectId ?? 'all')
-                      : (project?.id ?? '')
-                  }
-                  onChange={(event) => {
-                    if (allProjects) {
-                      setProjectFilterId(
-                        event.target.value === 'all'
-                          ? undefined
-                          : Number(event.target.value)
-                      )
-                      return
-                    }
-                    if (event.target.value === 'all') {
-                      setProjectFilterId(undefined)
-                      scope.replaceSearchParams({
-                        project_id: '',
-                        key_scope: 'account',
-                      })
-                      return
-                    }
-                    scope.select(scope.accountId, Number(event.target.value))
-                    if (scope.searchParams.has('key_scope')) {
-                      scope.replaceSearchParams({ key_scope: '' })
-                    }
-                  }}
+        if (next === 'all') {
+          setProjectFilterId(undefined)
+          scope.replaceSearchParams({ project_id: '', key_scope: 'account' })
+          return
+        }
+        scope.select(scope.accountId, Number(next))
+        if (scope.searchParams.has('key_scope')) {
+          scope.replaceSearchParams({ key_scope: '' })
+        }
+      }}
+    >
+      {!project && !allProjects && (
+        <NativeSelectOption value='' disabled>
+          {t('No matching projects')}
+        </NativeSelectOption>
+      )}
+      {canBrowseAll && (
+        <NativeSelectOption value='all'>{t('All projects')}</NativeSelectOption>
+      )}
+      {projects.map((item) => (
+        <NativeSelectOption key={item.id} value={item.id}>
+          {item.is_default ? t('Default project') : item.name}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  )
+  return (
+    <section className='dc domestic-keys'>
+      {workspace.isSuccess && account && (allProjects || project) ? (
+        <ProjectKeys
+          key={`${userId}-${account.id}-${allProjects ? 'all' : project?.id}`}
+          accountId={account.id}
+          projectId={allProjects ? undefined : project?.id}
+          preferredProjectId={filteredProjectId ?? project?.id}
+          filteredProjectId={filteredProjectId}
+          projects={projects}
+          userId={userId}
+          canManage={canManage}
+          quickstart={quickstart}
+          accountPicker={<WorkspaceAccountPicker scope={scope} />}
+          projectControl={projectControl}
+        />
+      ) : (
+        <>
+          <PageTitle title={t('API Keys')} />
+          <Panel>
+            <WorkspaceAccountPicker scope={scope} />
+            {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+            {workspace.isError && (
+              <div role='alert'>
+                {getServerErrorMessage(workspace.error)}{' '}
+                <Button
+                  variant='outline'
+                  size='sm'
+                  onClick={() => void workspace.refetch()}
                 >
-                  {!project && !allProjects && (
-                    <NativeSelectOption value='' disabled>
-                      {t('No matching projects')}
-                    </NativeSelectOption>
-                  )}
-                  {canBrowseAll && (
-                    <NativeSelectOption value='all'>
-                      {t('All projects')}
-                    </NativeSelectOption>
-                  )}
-                  {projects.map((item) => (
-                    <NativeSelectOption key={item.id} value={item.id}>
-                      {item.is_default ? t('Default project') : item.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  {t('Retry')}
+                </Button>
               </div>
-              {(allProjects || project) && (
-                <ProjectKeys
-                  key={`${userId}-${account.id}-${allProjects ? 'all' : project?.id}`}
-                  accountId={account.id}
-                  projectId={allProjects ? undefined : project?.id}
-                  filteredProjectId={filteredProjectId}
-                  projects={projects}
-                  userId={userId}
-                  canManage={canManage}
-                  quickstart={quickstart}
-                />
-              )}
-            </>
-          )}
-      </Panel>
+            )}
+            {workspace.isSuccess && (
+              <>
+                {projects.length > 0 && projectControl}
+                <p>{t('No matching projects')}</p>
+              </>
+            )}
+          </Panel>
+        </>
+      )}
     </section>
   )
 }
@@ -196,14 +196,18 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
 function ProjectKeys(props: {
   accountId: number
   projectId?: number
+  preferredProjectId?: number
   filteredProjectId?: number
   projects: { id: number; name: string; is_default: boolean }[]
   userId: number
   canManage: boolean
   quickstart?: string
+  accountPicker: ReactNode
+  projectControl: ReactNode
 }) {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
+  const [createProjectId, setCreateProjectId] = useState<number>()
   const [name, setName] = useState('')
   const [expirySeconds, setExpirySeconds] = useState(0)
   const [kind, setKind] = useState<KeyKind>('personal')
@@ -215,6 +219,9 @@ function ProjectKeys(props: {
   const [ownerSearch, setOwnerSearch] = useState('')
   const cache = useQueryClient()
   const allProjects = props.projectId === undefined
+  const selectedProject = props.projects.find(
+    (project) => project.id === (props.projectId ?? createProjectId)
+  )
   const keyName = name.trim()
   const nameBytes = new TextEncoder().encode(keyName).length
   const nameTooLong = nameBytes > maxKeyNameBytes
@@ -245,13 +252,15 @@ function ProjectKeys(props: {
   const create = useMutation({
     retry: false,
     mutationFn: async (input: {
+      projectId: number
       name: string
       kind?: KeyKind
       expired_time?: number
     }) => {
+      const { projectId, ...payload } = input
       const { data } = await api.post<Result<KeyRow & { key: string }>>(
-        path,
-        input,
+        `/api/domestic/projects/${projectId}/keys`,
+        payload,
         { skipErrorHandler: true }
       )
       const row = requireServerSuccess(data).data
@@ -259,11 +268,13 @@ function ProjectKeys(props: {
       // Keep the returned secret in this dialog only, outside the mutation and query caches.
       setSecret(row.key)
     },
-    onSuccess: () => {
+    onSuccess: (_data, { projectId }) => {
       setCreating(false)
       setName('')
-      void cache.invalidateQueries({ queryKey })
       void cache.invalidateQueries({ queryKey: accountQueryKey })
+      void cache.invalidateQueries({
+        queryKey: ['domestic-project-keys', props.userId, projectId],
+      })
     },
   })
   const manageKey = useMutation({
@@ -307,8 +318,9 @@ function ProjectKeys(props: {
   })
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (allProjects || !validName || create.isPending) return
+    if (!selectedProject || !validName || create.isPending) return
     create.mutate({
+      projectId: selectedProject.id,
       name: keyName,
       kind: props.canManage ? kind : 'personal',
       ...(expirySeconds > 0 && {
@@ -346,42 +358,95 @@ function ProjectKeys(props: {
   }
   return (
     <>
-      <div className='dc-toolbar'>
-        {allProjects ? (
+      <PageTitle
+        title={t('API Keys')}
+        description={
+          allProjects
+            ? undefined
+            : t('Create and manage credentials for the current project.')
+        }
+      >
+        <Button
+          className='dc-primary'
+          disabled={props.projects.length === 0}
+          onClick={() => {
+            create.reset()
+            setName('')
+            setExpirySeconds(0)
+            setKind('personal')
+            setCreateProjectId(
+              props.preferredProjectId ?? props.projects[0]?.id
+            )
+            setCreating(true)
+          }}
+        >
+          <Plus aria-hidden='true' size={16} />
+          {t('Create API key')}
+        </Button>
+      </PageTitle>
+      <div className='domestic-keys-toolbar'>
+        {props.accountPicker}
+        {props.projectControl}
+        {allProjects && (
           <SearchBox
             value={ownerSearch}
             onChange={setOwnerSearch}
             placeholder={t('Search by owner')}
           />
-        ) : (
-          <Button
-            onClick={() => {
-              create.reset()
-              setName('')
-              setExpirySeconds(0)
-              setKind('personal')
-              setCreating(true)
-            }}
-          >
-            <Plus size={15} />
-            {t('Create API key')}
-          </Button>
         )}
+        <Button
+          variant='outline'
+          size='icon'
+          className='domestic-keys-refresh'
+          aria-label={t('Refresh')}
+          disabled={keys.isFetching}
+          onClick={() => void keys.refetch()}
+        >
+          <RefreshCw aria-hidden='true' size={15} />
+        </Button>
       </div>
-      {keys.isPending && <p role='status'>{t('Loading…')}</p>}
-      {keys.isError && (
-        <div role='alert'>
-          {getServerErrorMessage(keys.error)}{' '}
-          <Button
-            size='sm'
-            variant='outline'
-            onClick={() => void keys.refetch()}
-          >
-            {t('Retry')}
-          </Button>
-        </div>
+      {keys.isPending && (
+        <Panel className='domestic-keys-pending'>
+          <span className='sr-only' role='status'>
+            {t('Loading…')}
+          </span>
+          <Skeleton className='h-10 w-full' />
+          <Skeleton className='h-10 w-full' />
+          <Skeleton className='h-10 w-full' />
+        </Panel>
       )}
-      {keys.isSuccess && rows && (
+      {keys.isError && (
+        <Panel>
+          <div
+            role='alert'
+            className='flex flex-wrap items-center justify-between gap-3'
+          >
+            {getServerErrorMessage(keys.error)}
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => void keys.refetch()}
+            >
+              {t('Retry')}
+            </Button>
+          </div>
+        </Panel>
+      )}
+      {keys.isSuccess && rows?.length === 0 && (
+        <Empty className='domestic-keys-empty'>
+          <EmptyHeader>
+            <EmptyMedia variant='icon'>
+              {ownerQuery || props.filteredProjectId !== undefined ? (
+                <SearchX aria-hidden='true' />
+              ) : (
+                <KeyRound aria-hidden='true' />
+              )}
+            </EmptyMedia>
+            <EmptyTitle>{empty}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {keys.isSuccess && rows && rows.length > 0 && (
         <DataTable
           headers={[
             t('Name'),
@@ -395,9 +460,16 @@ function ProjectKeys(props: {
             t('Actions'),
           ]}
           empty={empty}
+          paginationScope={`${props.filteredProjectId ?? ''}/${ownerQuery}`}
           rows={rows.map((row) => {
             let status = row.enabled ? t('Enabled') : t('Disabled')
-            if (row.expired) status = t('Expired')
+            let statusVariant: 'outline' | 'secondary' | 'warning' = row.enabled
+              ? 'secondary'
+              : 'outline'
+            if (row.expired) {
+              status = t('Expired')
+              statusVariant = 'warning'
+            }
             const projectName =
               projectNames.get(props.projectId ?? row.project_id) ?? '—'
             const owner =
@@ -415,27 +487,39 @@ function ProjectKeys(props: {
             return {
               id: String(row.id),
               cells: [
-                <div key='name'>
+                <div key='name' className='domestic-key-name'>
                   {row.name}
                   <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
                     {t('Owner')} · {owner}
                   </small>
                 </div>,
-                <code key='key'>{row.masked_key}</code>,
+                <code key='key' className='domestic-key-mask'>
+                  {row.masked_key}
+                </code>,
                 ...(allProjects ? [projectName] : []),
                 row.kind === 'personal' ? t('Personal key') : t('Project key'),
-                status,
+                <Badge
+                  key='status'
+                  variant={statusVariant}
+                  className={
+                    row.enabled && !row.expired
+                      ? 'domestic-key-status-enabled'
+                      : undefined
+                  }
+                >
+                  {status}
+                </Badge>,
                 new Date(row.created_at * 1000).toLocaleString(),
                 row.expired_time && row.expired_time > 0
                   ? new Date(row.expired_time * 1000).toLocaleString()
                   : t('Never expires'),
                 lastRecordedUsage,
                 canManageKey ? (
-                  <div key='actions' className='flex flex-wrap gap-2'>
+                  <div key='actions' className='flex gap-1'>
                     {row.enabled && (
                       <Button
                         size='sm'
-                        variant='outline'
+                        variant='ghost'
                         onClick={() => {
                           manageKey.reset()
                           setKeyAction({ kind: 'disable', row })
@@ -446,7 +530,7 @@ function ProjectKeys(props: {
                     )}
                     <Button
                       size='sm'
-                      variant='outline'
+                      variant='ghost'
                       onClick={() => {
                         manageKey.reset()
                         setKeyAction({ kind: 'delete', row })
@@ -474,6 +558,41 @@ function ProjectKeys(props: {
         )}
       >
         <form onSubmit={submit}>
+          {allProjects && props.projects.length > 1 ? (
+            <label>
+              {t('Project')}
+              <NativeSelect
+                className='w-full'
+                value={selectedProject?.id ?? ''}
+                onChange={(event) =>
+                  setCreateProjectId(Number(event.target.value))
+                }
+              >
+                {!selectedProject && (
+                  <NativeSelectOption value='' disabled>
+                    {t('Choose a project')}
+                  </NativeSelectOption>
+                )}
+                {props.projects.map((project) => (
+                  <NativeSelectOption key={project.id} value={project.id}>
+                    {projectNames.get(project.id)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+          ) : (
+            <label>
+              {t('Project')}
+              <Input
+                readOnly
+                value={
+                  selectedProject
+                    ? (projectNames.get(selectedProject.id) ?? '')
+                    : ''
+                }
+              />
+            </label>
+          )}
           {props.canManage ? (
             <label>
               {t('Owner')}
@@ -499,12 +618,6 @@ function ProjectKeys(props: {
               <span className='text-muted-foreground mr-2'>{t('Owner')}</span>
               {t('Personal key')}
             </p>
-          )}
-          {props.projectId !== undefined && (
-            <label>
-              {t('Project')}
-              <Input readOnly value={projectNames.get(props.projectId) ?? ''} />
-            </label>
           )}
           <label>
             {t('Name')}
@@ -570,7 +683,11 @@ function ProjectKeys(props: {
             >
               {t('Cancel')}
             </Button>
-            <Button type='submit' disabled={!validName || create.isPending}>
+            <Button
+              type='submit'
+              className='dc-primary'
+              disabled={!selectedProject || !validName || create.isPending}
+            >
               {t('Create')}
             </Button>
           </div>
