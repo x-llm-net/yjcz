@@ -107,7 +107,10 @@ test('the account ledger keeps its server totals across pages and filters by pro
   await user.keyboard('{Enter}')
   expect(await navigator.clipboard.readText()).toBe('request-1')
   expect(reads[0].path).toBe('/api/domestic/usage')
-  expect(reads[0].params).not.toHaveProperty('daily')
+  expect(reads[0].params).toMatchObject({ daily: true })
+  const filter = screen.getByRole('button', { name: 'Filter' })
+  expect(filter).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('textbox', { name: 'Request ID' })).toBeNull()
   expect(
     screen.queryByRole('combobox', { name: 'Member' })
   ).not.toBeInTheDocument()
@@ -118,6 +121,8 @@ test('the account ledger keeps its server totals across pages and filters by pro
   expect(screen.getByRole('cell', { name: 'Refund' })).toBeVisible()
   expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
 
+  fireEvent.click(filter)
+  expect(filter).toHaveAttribute('aria-expanded', 'true')
   fireEvent.change(screen.getByLabelText('Project'), { target: { value: '7' } })
   await waitFor(() =>
     expect(reads.at(-1)).toMatchObject({
@@ -143,6 +148,66 @@ test('the account ledger keeps its server totals across pages and filters by pro
   })
   expect(screen.getByRole('alert')).toBeVisible()
   expect(reads).toHaveLength(beforeInvalidRange)
+})
+
+test('applying analytics filters collapses the filter tray', async () => {
+  const usageReads: Record<string, unknown>[] = []
+  get.mockImplementation(
+    async (path: string, config?: { params?: Record<string, unknown> }) => {
+      if (path === '/api/domestic/workspace') {
+        return { data: { success: true, data: { projects: [] } } }
+      }
+      const params = config?.params ?? {}
+      usageReads.push(params)
+      return {
+        data: {
+          success: true,
+          data: {
+            items: [],
+            page: 1,
+            page_size: 20,
+            total: 0,
+            charged_quota: 0,
+            refunded_quota: 0,
+            net_quota: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            filters: { keys: [{ id: 9, name: 'app' }], models: [] },
+            daily: [],
+          },
+        },
+      }
+    }
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <DomesticWorkspaceUsage userId={4} mode='usage' />
+    </QueryClientProvider>
+  )
+
+  const filter = await screen.findByRole('button', { name: 'Filter' })
+  expect(filter).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(filter)
+  const requestFilter = await screen.findByRole('textbox', {
+    name: 'Request ID',
+  })
+  fireEvent.change(requestFilter, {
+    target: { value: 'req-9' },
+  })
+  expect(requestFilter).toHaveValue('req-9')
+  const apply = screen.getByRole('button', { name: 'Apply' })
+  expect(apply).toBeEnabled()
+  fireEvent.click(apply)
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+  )
+  await waitFor(() => expect(usageReads.at(-1)?.request_id).toBe('req-9'))
+  expect(
+    screen.queryByRole('textbox', { name: 'Request ID' })
+  ).not.toBeInTheDocument()
 })
 
 test('billing defaults to the current Beijing month and keeps custom dates separate from usage', async ({
@@ -216,8 +281,8 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
       <DomesticWorkspaceUsage userId={5} mode='usage' />
     </QueryClientProvider>
   )
-  expect(screen.getByLabelText('Start')).toHaveValue('')
-  expect(screen.getByLabelText('End')).toHaveValue('')
+  expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
+  expect(screen.getByLabelText('End')).toHaveValue('2028-03-01')
   view.rerender(
     <QueryClientProvider client={client}>
       <DomesticWorkspaceUsage userId={5} mode='bills' />
@@ -426,6 +491,7 @@ test('the Beijing seven-day trend drills into a refund day with the same filters
     </QueryClientProvider>
   )
 
+  fireEvent.click(await screen.findByRole('button', { name: 'Filter' }))
   fireEvent.change(await screen.findByLabelText('Project'), {
     target: { value: '7' },
   })
@@ -434,9 +500,10 @@ test('the Beijing seven-day trend drills into a refund day with the same filters
   })
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
   expect(
-    screen.queryByRole('heading', { name: 'Daily cost trend' })
-  ).not.toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Daily cost trend' })
+  ).toBeVisible()
 
+  fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
   fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }))
   const date = await screen.findByRole('combobox', { name: 'Date' })
   expect(date).toHaveValue('2028-02-29')
@@ -1284,6 +1351,7 @@ test.each([
       expect(usageCall?.[1].params).not.toHaveProperty('request_id')
       expect(usageCall?.[1].params).not.toHaveProperty('task_id')
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
     expect(screen.getByRole('textbox', { name: label })).toHaveValue('')
   } finally {
     window.history.replaceState(null, '', '/')

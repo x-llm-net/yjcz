@@ -32,6 +32,7 @@ type DomesticKeyView struct {
 	Expired             bool   `json:"expired"`
 	ExpiredTime         int64  `json:"expired_time"`
 	CreatedAt           int64  `json:"created_at"`
+	UsedQuota           int    `json:"used_quota"`
 	LastRecordedUsageAt *int64 `json:"last_recorded_usage_at,omitempty"`
 	payerUserID         int
 }
@@ -68,7 +69,7 @@ func domesticKeyView(mapping DomesticProjectKey, token Token) DomesticKeyView {
 		(token.Status == common.TokenStatusEnabled && token.ExpiredTime != -1 && token.ExpiredTime <= common.GetTimestamp()))
 	return DomesticKeyView{
 		ID: token.Id, ProjectID: mapping.ProjectID, Kind: mapping.Kind, CreatorUserID: mapping.CreatorUserID,
-		Name: token.Name, MaskedKey: "sk-" + token.GetMaskedKey(), CreatedAt: token.CreatedTime,
+		Name: token.Name, MaskedKey: "sk-" + token.GetMaskedKey(), CreatedAt: token.CreatedTime, UsedQuota: token.UsedQuota,
 		Enabled: token.Status == common.TokenStatusEnabled && mapping.RevokedAt == 0 && !expired,
 		Expired: expired, ExpiredTime: token.ExpiredTime, payerUserID: token.UserId,
 	}

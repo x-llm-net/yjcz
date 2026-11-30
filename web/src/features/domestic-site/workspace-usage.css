@@ -1,32 +1,77 @@
 .dc-usage {
-  --usage-surface: #f8f9fc;
-  --usage-highlight: color-mix(in srgb, var(--dc-accent) 7%, #fff);
-  gap: 16px;
+  --usage-surface: #f7f8fb;
+  --usage-highlight: #edf0f5;
+  gap: 18px;
 }
 
 .dc-usage > .dc-title {
-  align-items: center;
-  padding-bottom: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 8px;
 }
 
+.dc-usage > .dc-title h1 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.dc-usage > .dc-title p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.dc-usage-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dc-usage :is(.dc-usage-header-controls, .dc-usage-filter-strip) button,
 .dc-usage > .dc-title > button {
-  flex: 0 0 auto;
+  border-radius: 6px;
+}
+
+.dc-usage .dc-usage-period-button {
+  justify-content: space-between;
+  min-inline-size: 126px;
+}
+
+.dc-usage-filter-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  background: var(--usage-surface);
+  border: 1px solid var(--dc-line);
+  border-radius: 6px;
+}
+
+.dc-usage-filter-strip > button:last-child {
+  margin-inline-start: auto;
+}
+
+.dc-usage-filter-strip > span {
+  min-width: 0;
+  padding: 3px 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--dc-ink);
+  background: #fff;
+  border: 1px solid var(--dc-line);
+  border-radius: 6px;
 }
 
 .dc-usage .dc-usage-filters {
   padding: 18px 20px;
+  border-radius: 6px;
 }
 
-.dc-usage .dc-usage-filter-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  font-size: 15px;
-}
-
-.dc-usage-filter-title svg {
-  color: var(--dc-accent);
+.dc-usage .dc-usage-filters:has(> [hidden]) {
+  display: none;
 }
 
 .dc-usage-workspaces:has(label) {
@@ -85,34 +130,62 @@
   max-width: 100%;
 }
 
-.dc-usage .dc-metrics,
+.dc-usage-summary,
+.dc-usage-breakdowns,
 .dc-usage-loading-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.dc-usage .dc-metric {
+.dc-usage-summary > div {
   display: grid;
-  align-content: center;
-  gap: 5px;
-  min-height: 100px;
-  padding: 15px 18px;
+  align-content: space-between;
+  gap: 18px;
+  min-height: 108px;
+  padding: 16px;
+  border: 1px solid var(--dc-line);
+  border-radius: 6px;
+  background: #fff;
 }
 
-.dc-usage .dc-metric:first-child {
-  border-color: color-mix(in srgb, var(--dc-accent) 19%, var(--dc-line));
-  background: var(--usage-highlight);
+.dc-usage-summary dt,
+.dc-usage-breakdowns dt {
+  color: var(--dc-muted);
+  font-size: 12px;
 }
 
-.dc-usage .dc-metric:first-child svg,
-.dc-usage .dc-metric:first-child strong {
-  color: var(--dc-accent);
-}
-
-.dc-usage .dc-metric strong {
+.dc-usage-summary dd {
+  font-size: clamp(19px, 2vw, 25px);
+  font-weight: 650;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+
+.dc-usage-breakdowns .dc-panel {
+  min-width: 0;
+  border-radius: 6px;
+}
+
+.dc-usage-breakdowns dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.dc-usage-breakdowns dl > div {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--usage-surface);
+  border-radius: 6px;
+}
+
+.dc-usage-breakdowns dd {
+  margin-top: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .dc-usage-loading {
@@ -148,7 +221,23 @@
 }
 
 .dc-usage .dc-usage-trend-chart {
-  height: 210px;
+  height: 260px;
+}
+
+.dc-usage .dc-usage-trend {
+  border-radius: 6px;
+}
+
+.dc-usage-chart-empty {
+  display: grid;
+  min-height: 260px;
+  place-items: center;
+  margin-top: 14px;
+  color: var(--dc-muted);
+  font-size: 12px;
+  background: var(--usage-surface);
+  border: 1px dashed var(--dc-line);
+  border-radius: 7px;
 }
 
 .dc-usage .dc-usage-trend-footer {
@@ -168,28 +257,6 @@
   justify-content: space-between;
   gap: 12px;
   padding: 18px 20px;
-}
-
-.dc-usage-records-header dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-}
-
-.dc-usage-records-header dl > div {
-  display: flex;
-  gap: 7px;
-  align-items: baseline;
-}
-
-.dc-usage-records-header dt {
-  color: var(--dc-muted);
-  font-size: 12px;
-}
-
-.dc-usage-records-header dd {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
 }
 
 .dc-usage-records-scroll {
@@ -247,6 +314,15 @@
 }
 
 @media (max-width: 640px) {
+  .dc-usage > .dc-title {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dc-usage-header-controls {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
   .dc-usage .dc-usage-filters,
   .dc-usage-records-header {
     padding: 14px;
@@ -260,22 +336,26 @@
     flex-basis: 100%;
   }
 
-  .dc-usage .dc-metrics,
+  .dc-usage-summary,
   .dc-usage-loading-metrics {
-    gap: 7px;
+    gap: 8px;
   }
 
-  .dc-usage .dc-metric {
-    min-height: 83px;
-    padding: 9px;
+  .dc-usage-summary > div {
+    min-height: 84px;
+    padding: 12px;
   }
 
-  .dc-usage .dc-metric strong {
-    font-size: clamp(16px, 4.4vw, 22px);
+  .dc-usage-breakdowns {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .dc-usage .dc-usage-trend-chart {
-    height: 164px;
+    height: 180px;
+  }
+
+  .dc-usage-chart-empty {
+    min-height: 180px;
   }
 
   .dc-usage-records .dc-pagination {

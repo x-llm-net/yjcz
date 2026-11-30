@@ -66,7 +66,9 @@ test('an unnamed personal account displays the signed-in name and exposes an ava
       await screen.findByRole('textbox', { name: 'Account name' })
     ).toHaveValue('Sample Owner')
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-    const file = screen.getByLabelText('Upload account avatar')
+    const file = screen.getByLabelText('Upload account avatar', {
+      selector: 'input',
+    })
     const openPicker = vi.spyOn(file, 'click')
     fireEvent.click(
       screen.getByRole('button', { name: 'Upload account avatar' })
@@ -171,7 +173,9 @@ test('projects follow the authorized account when switching workspaces', async (
   )
   expect(await screen.findByText('My own project')).toBeVisible()
   expect(screen.getByRole('button', { name: '新建项目' })).toBeVisible()
-  const search = screen.getByRole('textbox', { name: 'Search projects' })
+  const search = screen.getByRole('textbox', {
+    name: 'Search by project name or description',
+  })
   fireEvent.change(search, { target: { value: ' OWN ' } })
   expect(screen.queryByText('Integration')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'API Keys' })).toHaveAttribute(
@@ -193,9 +197,11 @@ test('projects follow the authorized account when switching workspaces', async (
   expect(screen.getByRole('status')).toBeVisible()
   releaseShared(ok(shared))
   expect(await screen.findByText('Company default')).toBeVisible()
-  expect(screen.getByRole('textbox', { name: 'Search projects' })).toHaveValue(
-    ''
-  )
+  expect(
+    screen.getByRole('textbox', {
+      name: 'Search by project name or description',
+    })
+  ).toHaveValue('')
   expect(
     screen.queryByRole('button', { name: 'Project members' })
   ).not.toBeInTheDocument()

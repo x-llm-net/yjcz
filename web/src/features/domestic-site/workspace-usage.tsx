@@ -27,7 +27,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  ListFilter,
+  Filter,
+  Plus,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -310,22 +311,30 @@ export function DomesticWorkspaceUsage(props: {
   const canRead = scope.canRead && !locateReceipt
   const linkedFilters = JSON.stringify([linkedRequestId, linkedTaskId])
   const focusedReceipt = Boolean(linkedRequestId || linkedTaskId)
+  const [controlsOpen, setControlsOpen] = useState(false)
+  const showControls = !usageMode || focusedReceipt || controlsOpen
   const [filterOptionsExpanded, setFilterOptionsExpanded] = useState(false)
   const skipFilterOptions = focusedReceipt && !filterOptionsExpanded
   const queryClient = useQueryClient()
   const usageReport = useState<UsageReport>()
   const billingReport = useState<UsageReport>()
   const [report, setReport] = usageMode ? usageReport : billingReport
-  const defaultStart =
-    usageMode || linkedRequestId || linkedTaskId
-      ? ''
-      : `${monthLabel(Date.now())}-01`
+  const now = Date.now()
+  const today = beijingDate.format(now)
+  const last30Start = beijingDate.format(now - 29 * daySeconds * 1000)
+  let defaultStart = ''
+  let defaultEnd = ''
+  if (!focusedReceipt) {
+    if (usageMode) {
+      defaultStart = last30Start
+      defaultEnd = today
+    } else {
+      defaultStart = `${monthLabel(now)}-01`
+      defaultEnd = dayjs(defaultStart).endOf('month').format('YYYY-MM-DD')
+    }
+  }
   const start = report?.start ?? defaultStart
-  const end =
-    report?.end ??
-    (defaultStart
-      ? dayjs(defaultStart).endOf('month').format('YYYY-MM-DD')
-      : '')
+  const end = report?.end ?? defaultEnd
   const startInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLSelectElement>(null)
   const [pageSize, setPageSize] = useState(20)
@@ -360,7 +369,7 @@ export function DomesticWorkspaceUsage(props: {
     ? `/api/domestic/projects/${project.id}/usage`
     : accountPath
   const showProjectSummary =
-    !usageMode && scope.showAll && scope.projectId === undefined
+    scope.showAll && scope.projectId === undefined && !focusedReceipt
   const filterScope = `${props.userId}/${props.mode}/${usageMode ? path : accountPath}`
   const paginationScope = JSON.stringify([filterScope, path, linkedFilters])
   const page =
@@ -409,6 +418,9 @@ export function DomesticWorkspaceUsage(props: {
       draft.taskId
     )
   function applyFilters(filters: typeof allUsageFilters) {
+    if (usageMode && !focusedReceipt) {
+      setControlsOpen(false)
+    }
     const nextLinkedRequestId = linkedRequestId ? filters.requestId : ''
     const nextLinkedTaskId = linkedTaskId ? filters.taskId : ''
     const nextLinkedFilters = JSON.stringify([
@@ -535,6 +547,9 @@ export function DomesticWorkspaceUsage(props: {
       ? queryClient.getQueryData<Usage>([...usageKey, true])
       : undefined
   const result = usage.data ?? compactResult
+  const hasDailyCosts = result?.daily?.some(
+    (day) => day.charged_quota || day.refunded_quota
+  )
   const showMediaUsage =
     Boolean(applied.requestId || applied.taskId) &&
     result?.items.some((item) => item.media_usage && item.media_usage_stage)
@@ -545,6 +560,25 @@ export function DomesticWorkspaceUsage(props: {
   const modelOptions = usage.data?.filters?.models ?? []
   const loadingFilterOptions =
     focusedReceipt && !skipFilterOptions && !usage.data
+  const periodLabel =
+    start === last30Start && end === today ? t('Last 30 days') : t('Time range')
+  const appliedLabels = [
+    memberId && {
+      key: 'member',
+      label:
+        memberOptions.find((option) => option.id === memberId)?.name ||
+        `#${memberId}`,
+    },
+    applied.tokenId && {
+      key: 'token',
+      label:
+        keyOptions.find((option) => option.id === applied.tokenId)?.name ||
+        `#${applied.tokenId}`,
+    },
+    applied.modelName && { key: 'model', label: applied.modelName },
+    applied.requestId && { key: 'request', label: applied.requestId },
+    applied.taskId && { key: 'task', label: applied.taskId },
+  ]
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const dateFormat = new Intl.DateTimeFormat(locale, {
     timeZone: 'Asia/Shanghai',
@@ -568,6 +602,33 @@ export function DomesticWorkspaceUsage(props: {
             : t('Totals update as charges and refunds are recorded.')
         }
       >
+        {usageMode && !focusedReceipt && (
+          <div className='dc-usage-header-controls'>
+            <Button
+              variant='outline'
+              aria-controls='domestic-usage-controls'
+              aria-expanded={showControls}
+              onClick={() => setControlsOpen((open) => !open)}
+            >
+              <Filter size={14} aria-hidden='true' />
+              {t('Filter')}
+            </Button>
+            <Button
+              className='dc-usage-period-button'
+              variant='outline'
+              aria-label={t('Time range')}
+              aria-controls='domestic-usage-controls'
+              aria-expanded={showControls}
+              onClick={() => {
+                setControlsOpen(true)
+                requestAnimationFrame(() => startInput.current?.focus())
+              }}
+            >
+              {periodLabel}
+              <CalendarRange size={14} aria-hidden='true' />
+            </Button>
+          </div>
+        )}
         <Button
           variant='outline'
           disabled={!canRead || invalidRange || !result || exportCsv.isPending}
@@ -585,204 +646,273 @@ export function DomesticWorkspaceUsage(props: {
           {getServerErrorMessage(exportCsv.error, t('Failed to export logs'))}
         </p>
       )}
+      {usageMode && !focusedReceipt && (
+        <div className='dc-usage-filter-strip'>
+          <Button
+            variant='ghost'
+            size='icon-sm'
+            aria-label={t('Filters')}
+            aria-controls='domestic-usage-controls'
+            aria-expanded={showControls}
+            onClick={() => setControlsOpen((open) => !open)}
+          >
+            <Plus size={15} aria-hidden='true' />
+          </Button>
+          {appliedLabels.map((item) =>
+            item ? <span key={item.key}>{item.label}</span> : null
+          )}
+          <Button
+            variant='outline'
+            size='sm'
+            disabled={!canClear}
+            onClick={() => applyFilters(allUsageFilters)}
+          >
+            {t('Clear')}
+          </Button>
+        </div>
+      )}
       <Panel className={usageMode ? 'dc-usage-filters' : ''}>
-        {usageMode && (
-          <h2 className='dc-usage-filter-title'>
-            <ListFilter size={17} aria-hidden='true' />
-            {t('Filters')}
-          </h2>
-        )}
-        {!locateReceipt && (
-          <div className={usageMode ? 'dc-usage-workspaces' : undefined}>
-            <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
-          </div>
-        )}
-        {(workspace.isPending || locateReceipt) && (
-          <p role='status'>{t('Loading…')}</p>
-        )}
-        {workspace.isError && (
-          <p role='alert'>
-            {getServerErrorMessage(workspace.error)}{' '}
-            <Button
-              size='sm'
-              variant='outline'
-              onClick={() => void workspace.refetch()}
-            >
-              {t('Retry')}
-            </Button>
-          </p>
-        )}
+        <div
+          id='domestic-usage-controls'
+          hidden={!showControls && workspace.isSuccess && scope.canRead}
+        >
+          {!locateReceipt && (
+            <div className={usageMode ? 'dc-usage-workspaces' : undefined}>
+              <WorkspaceAccountPicker
+                scope={scope}
+                onChange={() => setPage(1)}
+              />
+            </div>
+          )}
+          {(workspace.isPending || locateReceipt) && (
+            <p role='status'>{t('Loading…')}</p>
+          )}
+          {workspace.isError && (
+            <p role='alert'>
+              {getServerErrorMessage(workspace.error)}{' '}
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => void workspace.refetch()}
+              >
+                {t('Retry')}
+              </Button>
+            </p>
+          )}
 
-        {workspace.isSuccess && !locateReceipt && (
-          <>
-            <div className='dc-usage-scope flex flex-wrap items-end gap-4'>
-              <label className='grid gap-1 text-sm'>
-                {t('Project')}
-                <NativeSelect
-                  ref={projectInput}
-                  value={project?.id ?? (scope.canRead ? 0 : '')}
-                  onChange={(e) => {
-                    setPage(1)
-                    scope.select(
-                      scope.accountId,
-                      Number(e.target.value) || undefined
-                    )
-                  }}
-                >
-                  {!scope.canRead && (
-                    <NativeSelectOption value='' disabled>
-                      {t('No matching projects')}
-                    </NativeSelectOption>
-                  )}
-                  {scope.showAll && (
-                    <NativeSelectOption value={0}>
-                      {t('All projects')}
-                    </NativeSelectOption>
-                  )}
-                  {projects.map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
-                      {p.is_default ? t('Default project') : p.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </label>
-              {!usageMode && (
+          {workspace.isSuccess && !locateReceipt && (
+            <>
+              <div className='dc-usage-scope flex flex-wrap items-end gap-4'>
                 <label className='grid gap-1 text-sm'>
-                  {t('Billing month')}
-                  <Input
-                    type='month'
-                    className='w-auto'
-                    value={billingMonth}
-                    onChange={(event) => {
-                      const month = event.target.value
-                      const firstDay = month ? `${month}-01` : ''
-                      setReport({
-                        start: firstDay,
-                        end: firstDay
-                          ? dayjs(firstDay).endOf('month').format('YYYY-MM-DD')
-                          : '',
-                      })
+                  {t('Project')}
+                  <NativeSelect
+                    ref={projectInput}
+                    value={project?.id ?? (scope.canRead ? 0 : '')}
+                    onChange={(e) => {
+                      setPage(1)
+                      scope.select(
+                        scope.accountId,
+                        Number(e.target.value) || undefined
+                      )
                     }}
-                  />
+                  >
+                    {!scope.canRead && (
+                      <NativeSelectOption value='' disabled>
+                        {t('No matching projects')}
+                      </NativeSelectOption>
+                    )}
+                    {scope.showAll && (
+                      <NativeSelectOption value={0}>
+                        {t('All projects')}
+                      </NativeSelectOption>
+                    )}
+                    {projects.map((p) => (
+                      <NativeSelectOption key={p.id} value={p.id}>
+                        {p.is_default ? t('Default project') : p.name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
                 </label>
-              )}
-              <fieldset className='dc-usage-period flex flex-wrap items-center gap-2'>
-                <legend className='mb-1 text-sm'>
-                  {t('Period (Beijing time)')}
-                </legend>
-                <Input
-                  ref={startInput}
-                  aria-label={t('Start')}
-                  type='date'
-                  className='w-auto'
-                  value={start}
-                  max={end || undefined}
-                  onChange={(e) => {
-                    setReport({ start: e.target.value, end })
-                  }}
-                />
-                <span aria-hidden='true'>–</span>
-                <Input
-                  aria-label={t('End')}
-                  type='date'
-                  className='w-auto'
-                  value={end}
-                  min={start || undefined}
-                  onChange={(e) => {
-                    setReport({ start, end: e.target.value })
-                  }}
-                />
-                {usageMode &&
-                  [
-                    { days: 7, label: t('Last 7 days') },
-                    { days: 30, label: t('Last 30 days') },
-                  ].map(({ days, label }) => (
-                    <Button
-                      key={days}
-                      size='sm'
-                      variant='ghost'
-                      aria-pressed={
-                        !!startTimestamp &&
-                        !!endTimestamp &&
-                        endTimestamp - startTimestamp === days * daySeconds &&
-                        end === beijingDate.format(Date.now())
-                      }
-                      onClick={() => {
-                        const now = Date.now()
+                {!usageMode && (
+                  <label className='grid gap-1 text-sm'>
+                    {t('Billing month')}
+                    <Input
+                      type='month'
+                      className='w-auto'
+                      value={billingMonth}
+                      onChange={(event) => {
+                        const month = event.target.value
+                        const firstDay = month ? `${month}-01` : ''
                         setReport({
-                          start: beijingDate.format(
-                            now - (days - 1) * daySeconds * 1000
-                          ),
-                          end: beijingDate.format(now),
+                          start: firstDay,
+                          end: firstDay
+                            ? dayjs(firstDay)
+                                .endOf('month')
+                                .format('YYYY-MM-DD')
+                            : '',
                         })
                       }}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                <Button
-                  size='sm'
-                  variant='ghost'
-                  disabled={!start && !end}
-                  onClick={() => {
-                    setReport({ start: '', end: '' })
+                    />
+                  </label>
+                )}
+                <fieldset className='dc-usage-period flex flex-wrap items-center gap-2'>
+                  <legend className='mb-1 text-sm'>
+                    {t('Period (Beijing time)')}
+                  </legend>
+                  <Input
+                    ref={startInput}
+                    aria-label={t('Start')}
+                    type='date'
+                    className='w-auto'
+                    value={start}
+                    max={end || undefined}
+                    onChange={(e) => {
+                      setReport({ start: e.target.value, end })
+                    }}
+                  />
+                  <span aria-hidden='true'>–</span>
+                  <Input
+                    aria-label={t('End')}
+                    type='date'
+                    className='w-auto'
+                    value={end}
+                    min={start || undefined}
+                    onChange={(e) => {
+                      setReport({ start, end: e.target.value })
+                    }}
+                  />
+                  {usageMode &&
+                    [
+                      { days: 7, label: t('Last 7 days') },
+                      { days: 30, label: t('Last 30 days') },
+                    ].map(({ days, label }) => (
+                      <Button
+                        key={days}
+                        size='sm'
+                        variant='ghost'
+                        aria-pressed={
+                          !!startTimestamp &&
+                          !!endTimestamp &&
+                          endTimestamp - startTimestamp === days * daySeconds &&
+                          end === beijingDate.format(Date.now())
+                        }
+                        onClick={() => {
+                          const now = Date.now()
+                          setReport({
+                            start: beijingDate.format(
+                              now - (days - 1) * daySeconds * 1000
+                            ),
+                            end: beijingDate.format(now),
+                          })
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  <Button
+                    size='sm'
+                    variant='ghost'
+                    disabled={!start && !end}
+                    onClick={() => {
+                      setReport({ start: '', end: '' })
+                    }}
+                  >
+                    {t('Reset')}
+                  </Button>
+                </fieldset>
+              </div>
+              {scope.canRead && (
+                <form
+                  className='dc-usage-filter-form mt-3 flex flex-wrap items-end gap-2'
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (
+                      !invalidRange &&
+                      !invalidRequestId &&
+                      !invalidTaskId &&
+                      changed
+                    ) {
+                      applyFilters({
+                        ...draft,
+                        memberId: draftMemberId,
+                        requestId,
+                        taskId,
+                      })
+                    }
                   }}
                 >
-                  {t('Reset')}
-                </Button>
-              </fieldset>
-            </div>
-            {scope.canRead && (
-              <form
-                className='dc-usage-filter-form mt-3 flex flex-wrap items-end gap-2'
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  if (
-                    !invalidRange &&
-                    !invalidRequestId &&
-                    !invalidTaskId &&
-                    changed
-                  ) {
-                    applyFilters({
-                      ...draft,
-                      memberId: draftMemberId,
-                      requestId,
-                      taskId,
-                    })
-                  }
-                }}
-              >
-                {focusedReceipt && (
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    aria-controls='domestic-usage-filter-options'
-                    aria-expanded={filterOptionsExpanded}
-                    disabled={usage.isPending && !result}
-                    onClick={() => setFilterOptionsExpanded((open) => !open)}
+                  {focusedReceipt && (
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      aria-controls='domestic-usage-filter-options'
+                      aria-expanded={filterOptionsExpanded}
+                      disabled={usage.isPending && !result}
+                      onClick={() => setFilterOptionsExpanded((open) => !open)}
+                    >
+                      {t('Filters')}
+                    </Button>
+                  )}
+                  <div
+                    id='domestic-usage-filter-options'
+                    aria-busy={loadingFilterOptions && usage.isPending}
+                    className={
+                      skipFilterOptions
+                        ? 'hidden'
+                        : 'dc-usage-filter-options flex flex-wrap items-end gap-2'
+                    }
                   >
-                    {t('Filters')}
-                  </Button>
-                )}
-                <div
-                  id='domestic-usage-filter-options'
-                  aria-busy={loadingFilterOptions && usage.isPending}
-                  className={
-                    skipFilterOptions
-                      ? 'hidden'
-                      : 'dc-usage-filter-options flex flex-wrap items-end gap-2'
-                  }
-                >
-                  {showMemberFilter && (
-                    <div className='grid max-w-full min-w-0 gap-1 text-sm'>
-                      <label htmlFor='usage-member'>{t('Member')}</label>
+                    {showMemberFilter && (
+                      <div className='grid max-w-full min-w-0 gap-1 text-sm'>
+                        <label htmlFor='usage-member'>{t('Member')}</label>
+                        <NativeSelect
+                          id='usage-member'
+                          className='max-w-full'
+                          value={draftMemberId}
+                          disabled={usage.isPending}
+                          aria-describedby='usage-member-description'
+                          onChange={(event) =>
+                            setSelection({
+                              scope: filterScope,
+                              linkedFilters,
+                              applied,
+                              draft: {
+                                ...draft,
+                                memberId: Number(event.target.value),
+                              },
+                            })
+                          }
+                        >
+                          <NativeSelectOption value={0}>
+                            {t('All members and project keys')}
+                          </NativeSelectOption>
+                          {draftMemberId > 0 &&
+                            !memberOptions.some(
+                              (member) => member.id === draftMemberId
+                            ) && (
+                              <NativeSelectOption value={draftMemberId}>
+                                #{draftMemberId}
+                              </NativeSelectOption>
+                            )}
+                          {memberOptions.map((member) => (
+                            <NativeSelectOption
+                              key={member.id}
+                              value={member.id}
+                            >
+                              {member.name
+                                ? `${member.name} · #${member.id}`
+                                : `#${member.id}`}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                      </div>
+                    )}
+                    <label className='grid min-w-0 gap-1 text-sm'>
+                      {t('API Key')}
                       <NativeSelect
-                        id='usage-member'
-                        className='max-w-full'
-                        value={draftMemberId}
-                        disabled={usage.isPending}
-                        aria-describedby='usage-member-description'
+                        value={draft.tokenId}
+                        disabled={loadingFilterOptions}
                         onChange={(event) =>
                           setSelection({
                             scope: filterScope,
@@ -790,167 +920,134 @@ export function DomesticWorkspaceUsage(props: {
                             applied,
                             draft: {
                               ...draft,
-                              memberId: Number(event.target.value),
+                              tokenId: Number(event.target.value),
                             },
                           })
                         }
                       >
                         <NativeSelectOption value={0}>
-                          {t('All members and project keys')}
+                          {t('All keys')}
                         </NativeSelectOption>
-                        {draftMemberId > 0 &&
-                          !memberOptions.some(
-                            (member) => member.id === draftMemberId
+                        {draft.tokenId > 0 &&
+                          !keyOptions.some(
+                            (key) => key.id === draft.tokenId
                           ) && (
-                            <NativeSelectOption value={draftMemberId}>
-                              #{draftMemberId}
+                            <NativeSelectOption value={draft.tokenId}>
+                              #{draft.tokenId}
                             </NativeSelectOption>
                           )}
-                        {memberOptions.map((member) => (
-                          <NativeSelectOption key={member.id} value={member.id}>
-                            {member.name
-                              ? `${member.name} · #${member.id}`
-                              : `#${member.id}`}
+                        {keyOptions.map((key) => (
+                          <NativeSelectOption key={key.id} value={key.id}>
+                            {key.name
+                              ? `${key.name} · #${key.id}`
+                              : `#${key.id}`}
                           </NativeSelectOption>
                         ))}
                       </NativeSelect>
-                    </div>
-                  )}
-                  <label className='grid min-w-0 gap-1 text-sm'>
-                    {t('API Key')}
-                    <NativeSelect
-                      value={draft.tokenId}
-                      disabled={loadingFilterOptions}
-                      onChange={(event) =>
-                        setSelection({
-                          scope: filterScope,
-                          linkedFilters,
-                          applied,
-                          draft: {
-                            ...draft,
-                            tokenId: Number(event.target.value),
-                          },
-                        })
-                      }
-                    >
-                      <NativeSelectOption value={0}>
-                        {t('All keys')}
-                      </NativeSelectOption>
-                      {draft.tokenId > 0 &&
-                        !keyOptions.some((key) => key.id === draft.tokenId) && (
-                          <NativeSelectOption value={draft.tokenId}>
-                            #{draft.tokenId}
-                          </NativeSelectOption>
-                        )}
-                      {keyOptions.map((key) => (
-                        <NativeSelectOption key={key.id} value={key.id}>
-                          {key.name ? `${key.name} · #${key.id}` : `#${key.id}`}
+                    </label>
+                    <label className='grid min-w-0 gap-1 text-sm'>
+                      {t('Model')}
+                      <NativeSelect
+                        value={draft.modelName}
+                        disabled={loadingFilterOptions}
+                        onChange={(event) =>
+                          setSelection({
+                            scope: filterScope,
+                            linkedFilters,
+                            applied,
+                            draft: { ...draft, modelName: event.target.value },
+                          })
+                        }
+                      >
+                        <NativeSelectOption value=''>
+                          {t('All models')}
                         </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </label>
-                  <label className='grid min-w-0 gap-1 text-sm'>
-                    {t('Model')}
-                    <NativeSelect
-                      value={draft.modelName}
-                      disabled={loadingFilterOptions}
-                      onChange={(event) =>
-                        setSelection({
-                          scope: filterScope,
-                          linkedFilters,
-                          applied,
-                          draft: { ...draft, modelName: event.target.value },
-                        })
-                      }
-                    >
-                      <NativeSelectOption value=''>
-                        {t('All models')}
-                      </NativeSelectOption>
-                      {draft.modelName &&
-                        !modelOptions.includes(draft.modelName) && (
-                          <NativeSelectOption value={draft.modelName}>
-                            {draft.modelName}
+                        {draft.modelName &&
+                          !modelOptions.includes(draft.modelName) && (
+                            <NativeSelectOption value={draft.modelName}>
+                              {draft.modelName}
+                            </NativeSelectOption>
+                          )}
+                        {modelOptions.map((model) => (
+                          <NativeSelectOption key={model} value={model}>
+                            {model}
                           </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                    {loadingFilterOptions && usage.isPending && result && (
+                      <p role='status'>{t('Loading…')}</p>
+                    )}
+                    {showMemberFilter && (
+                      <p
+                        id='usage-member-description'
+                        className='text-muted-foreground basis-full text-xs'
+                      >
+                        {t(
+                          'Filters by the creator of personal API keys. Shared project keys are included in the unfiltered view.'
                         )}
-                      {modelOptions.map((model) => (
-                        <NativeSelectOption key={model} value={model}>
-                          {model}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </label>
-                  {loadingFilterOptions && usage.isPending && result && (
-                    <p role='status'>{t('Loading…')}</p>
-                  )}
-                  {showMemberFilter && (
-                    <p
-                      id='usage-member-description'
-                      className='text-muted-foreground basis-full text-xs'
-                    >
-                      {t(
-                        'Filters by the creator of personal API keys. Shared project keys are included in the unfiltered view.'
-                      )}
-                    </p>
-                  )}
-                </div>
-                <UsageIdFilter
-                  id='usage-request-id'
-                  label={t('Request ID')}
-                  value={draft.requestId}
-                  maxBytes={requestIdMaxBytes}
-                  invalid={invalidRequestId}
-                  onChange={(requestId) =>
-                    setSelection({
-                      scope: filterScope,
-                      linkedFilters,
-                      applied,
-                      draft: { ...draft, requestId },
-                    })
-                  }
-                />
-                <UsageIdFilter
-                  id='usage-task-id'
-                  label={t('Task ID')}
-                  value={draft.taskId}
-                  maxBytes={taskIdMaxBytes}
-                  invalid={invalidTaskId}
-                  onChange={(taskId) =>
-                    setSelection({
-                      scope: filterScope,
-                      linkedFilters,
-                      applied,
-                      draft: { ...draft, taskId },
-                    })
-                  }
-                />
-                <Button
-                  type='submit'
-                  size='sm'
-                  disabled={
-                    !changed ||
-                    invalidRange ||
-                    invalidRequestId ||
-                    invalidTaskId
-                  }
-                >
-                  {t('Apply')}
-                </Button>
-                <Button
-                  type='button'
-                  size='sm'
-                  variant='ghost'
-                  disabled={!canClear}
-                  onClick={() => applyFilters(allUsageFilters)}
-                >
-                  {t('Clear filters')}
-                </Button>
-              </form>
-            )}
-            {invalidRange && (
-              <p role='alert'>{t('End time must be after start time.')}</p>
-            )}
-          </>
-        )}
+                      </p>
+                    )}
+                  </div>
+                  <UsageIdFilter
+                    id='usage-request-id'
+                    label={t('Request ID')}
+                    value={draft.requestId}
+                    maxBytes={requestIdMaxBytes}
+                    invalid={invalidRequestId}
+                    onChange={(requestId) =>
+                      setSelection({
+                        scope: filterScope,
+                        linkedFilters,
+                        applied,
+                        draft: { ...draft, requestId },
+                      })
+                    }
+                  />
+                  <UsageIdFilter
+                    id='usage-task-id'
+                    label={t('Task ID')}
+                    value={draft.taskId}
+                    maxBytes={taskIdMaxBytes}
+                    invalid={invalidTaskId}
+                    onChange={(taskId) =>
+                      setSelection({
+                        scope: filterScope,
+                        linkedFilters,
+                        applied,
+                        draft: { ...draft, taskId },
+                      })
+                    }
+                  />
+                  <Button
+                    type='submit'
+                    size='sm'
+                    disabled={
+                      !changed ||
+                      invalidRange ||
+                      invalidRequestId ||
+                      invalidTaskId
+                    }
+                  >
+                    {t('Apply')}
+                  </Button>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='ghost'
+                    disabled={!canClear}
+                    onClick={() => applyFilters(allUsageFilters)}
+                  >
+                    {t('Clear filters')}
+                  </Button>
+                </form>
+              )}
+              {invalidRange && (
+                <p role='alert'>{t('End time must be after start time.')}</p>
+              )}
+            </>
+          )}
+        </div>
       </Panel>
       {canRead && !invalidRange && (
         <>
@@ -960,7 +1057,6 @@ export function DomesticWorkspaceUsage(props: {
                 <>
                   <span className='sr-only'>{t('Loading…')}</span>
                   <div className='dc-usage-loading-metrics' aria-hidden='true'>
-                    <Skeleton />
                     <Skeleton />
                     <Skeleton />
                   </div>
@@ -992,22 +1088,39 @@ export function DomesticWorkspaceUsage(props: {
                   )}
                 </p>
               )}
-              <Metrics
-                items={[
-                  ...(usageMode ? [netCharges] : []),
-                  {
-                    label: t('Charges', { defaultValue: '扣费' }),
-                    value: formatLogQuota(result.charged_quota),
-                    icon: <ArrowUpRight size={16} />,
-                  },
-                  {
-                    label: t('Refunds', { defaultValue: '退款' }),
-                    value: formatLogQuota(result.refunded_quota),
-                    icon: <ArrowDownLeft size={16} />,
-                  },
-                  ...(!usageMode ? [netCharges] : []),
-                ]}
-              />
+              {usageMode ? (
+                <dl className='dc-usage-summary'>
+                  <div>
+                    <dt>{t('Net charges')}</dt>
+                    <dd>{formatLogQuota(result.net_quota)}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('Total Tokens')}</dt>
+                    <dd>
+                      {formatNumber(
+                        result.input_tokens + result.output_tokens,
+                        locale
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <Metrics
+                  items={[
+                    {
+                      label: t('Charges', { defaultValue: '扣费' }),
+                      value: formatLogQuota(result.charged_quota),
+                      icon: <ArrowUpRight size={16} />,
+                    },
+                    {
+                      label: t('Refunds', { defaultValue: '退款' }),
+                      value: formatLogQuota(result.refunded_quota),
+                      icon: <ArrowDownLeft size={16} />,
+                    },
+                    netCharges,
+                  ]}
+                />
+              )}
               {usageMode && !focusedReceipt && !showDailyTrend && (
                 <div className='dc-usage-trend-hint'>
                   <CalendarRange size={18} aria-hidden='true' />
@@ -1019,14 +1132,58 @@ export function DomesticWorkspaceUsage(props: {
                   )}
                 </div>
               )}
-              {result.daily && result.daily.length > 0 && (
+              {result.daily && (hasDailyCosts || !usageMode) && (
                 <WorkspaceUsageTrend
                   rows={result.daily}
                   onViewDate={(date) => {
                     setReport({ start: date, end: date })
-                    startInput.current?.focus()
+                    if (usageMode && !showControls) {
+                      setControlsOpen(true)
+                      requestAnimationFrame(() => startInput.current?.focus())
+                    } else {
+                      startInput.current?.focus()
+                    }
                   }}
                 />
+              )}
+              {usageMode &&
+              showDailyTrend &&
+              result.daily?.length &&
+              !hasDailyCosts ? (
+                <Panel className='dc-usage-trend'>
+                  <h2>{t('Daily cost trend')}</h2>
+                  <div className='dc-usage-chart-empty'>{t('No Data')}</div>
+                </Panel>
+              ) : null}
+              {usageMode && (
+                <div className='dc-usage-breakdowns'>
+                  <Panel>
+                    <h2>{t('Cost')}</h2>
+                    <dl>
+                      <div>
+                        <dt>{t('Charges')}</dt>
+                        <dd>{formatLogQuota(result.charged_quota)}</dd>
+                      </div>
+                      <div>
+                        <dt>{t('Refunds')}</dt>
+                        <dd>{formatLogQuota(result.refunded_quota)}</dd>
+                      </div>
+                    </dl>
+                  </Panel>
+                  <Panel>
+                    <h2>{t('Usage')}</h2>
+                    <dl>
+                      <div>
+                        <dt>{t('Input tokens')}</dt>
+                        <dd>{formatNumber(result.input_tokens, locale)}</dd>
+                      </div>
+                      <div>
+                        <dt>{t('Output tokens')}</dt>
+                        <dd>{formatNumber(result.output_tokens, locale)}</dd>
+                      </div>
+                    </dl>
+                  </Panel>
+                </div>
               )}
               {showProjectSummary &&
                 result.project_summary &&
@@ -1092,16 +1249,6 @@ export function DomesticWorkspaceUsage(props: {
                 {usageMode && (
                   <header className='dc-usage-records-header'>
                     <h2>{t('API usage records')}</h2>
-                    <dl>
-                      <div>
-                        <dt>{t('Input tokens')}</dt>
-                        <dd>{formatNumber(result.input_tokens, locale)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('Output tokens')}</dt>
-                        <dd>{formatNumber(result.output_tokens, locale)}</dd>
-                      </div>
-                    </dl>
                   </header>
                 )}
                 <div

@@ -93,8 +93,17 @@ export function DomesticWorkspaceProfile({ userId }: { userId: number }) {
   const membership = workspace.data?.membership
   const choice = choices.data?.find((item) => item.id === account?.id)
   return (
-    <section className='dc w-full max-w-5xl'>
-      <PageTitle title={t('Basic Information')} />
+    <section className='dc domestic-profile'>
+      <div>
+        <div className='dc-breadcrumb'>
+          {t('Account management')} <span aria-hidden='true'>›</span>
+          <b>{t('Basic Information')}</b>
+        </div>
+        <PageTitle
+          title={t('Basic Information')}
+          description={t('Manage the basic information for this account.')}
+        />
+      </div>
       {workspace.isPending && (
         <Panel>
           <p role='status'>{t('Loading…')}</p>
@@ -223,29 +232,23 @@ function AccountProfileForm({
   }
 
   return (
-    <Panel className='overflow-hidden !p-0'>
-      <header className='flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 sm:px-7 sm:py-5'>
-        <h2>{t('Account information')}</h2>
-        <span className='bg-secondary text-secondary-foreground inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium'>
-          <Icon className='size-3.5' aria-hidden='true' />
-          {account.kind === 'enterprise' ? t('Enterprise') : t('Individual')}
-        </span>
-      </header>
-      <form onSubmit={submit}>
-        <div className='grid gap-6 px-5 py-6 sm:px-7 sm:py-7'>
+    <Panel>
+      <h2>{t('Account information')}</h2>
+      <form className='domestic-profile-form' onSubmit={submit}>
+        <div className='grid gap-6'>
           <div className='grid gap-2'>
-            <span className='text-sm font-medium'>{t('Account avatar')}</span>
-            <div className='flex flex-wrap items-center gap-4'>
-              <Avatar className='domestic-account-avatar size-16 rounded-2xl'>
+            <span>{t('Avatar')}</span>
+            <div className='relative mt-1 w-fit'>
+              <Avatar className='domestic-account-avatar size-[60px] rounded-xl after:rounded-xl'>
                 {avatar && (
-                  <AvatarImage src={avatar} alt={t('Account avatar')} />
+                  <AvatarImage className='rounded-xl' src={avatar} alt={t('Account avatar')} />
                 )}
-                <AvatarFallback className='rounded-2xl'>
+                <AvatarFallback className='rounded-xl'>
                   <Icon aria-hidden='true' />
                 </AvatarFallback>
               </Avatar>
               {editable && (
-                <div className='grid min-w-0 gap-2'>
+                <>
                   <input
                     ref={avatarInput}
                     hidden
@@ -255,53 +258,38 @@ function AccountProfileForm({
                     disabled={avatarPending || save.isPending}
                     onChange={selectAvatar}
                   />
-                  <div className='flex flex-wrap items-center gap-2'>
-                    <Button
-                      type='button'
-                      variant='outline'
-                      aria-describedby={avatarFormatsId}
-                      onClick={() => avatarInput.current?.click()}
-                      disabled={avatarPending || save.isPending}
-                    >
-                      <ImagePlus aria-hidden='true' />
-                      {t('Upload account avatar')}
-                    </Button>
-                    {avatar && (
-                      <Button
-                        type='button'
-                        variant='ghost'
-                        disabled={avatarPending || save.isPending}
-                        onClick={() => {
-                          save.reset()
-                          setAvatarError(false)
-                          setDraftAvatar('')
-                        }}
-                      >
-                        {t('Remove')}
-                      </Button>
-                    )}
-                  </div>
-                  <p
-                    id={avatarFormatsId}
-                    className='text-muted-foreground text-xs'
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='icon-xs'
+                    className='absolute right-0 bottom-0 rounded-full'
+                    aria-label={t('Upload account avatar')}
+                    aria-describedby={avatarFormatsId}
+                    onClick={() => avatarInput.current?.click()}
+                    disabled={avatarPending || save.isPending}
                   >
-                    {t('JPG, PNG, WebP or SVG up to 10 MB.')}
-                  </p>
-                  {avatarPending && <p role='status'>{t('Loading…')}</p>}
-                  {avatarError && (
-                    <p className='text-destructive text-sm' role='alert'>
-                      {t('Failed to load image')}
-                    </p>
-                  )}
-                </div>
+                    <ImagePlus aria-hidden='true' />
+                  </Button>
+                </>
               )}
             </div>
+            {editable && (
+              <>
+                <p id={avatarFormatsId} className='text-muted-foreground text-xs'>
+                  {t('JPG, PNG, WebP or SVG up to 10 MB.')}
+                </p>
+                {avatarPending && <p role='status'>{t('Loading…')}</p>}
+                {avatarError && (
+                  <p className='text-destructive' role='alert'>{t('Failed to load image')}</p>
+                )}
+              </>
+            )}
           </div>
-          <div className='grid items-start gap-5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]'>
-            <label className='grid gap-2 text-sm font-medium'>
+          <div className='grid gap-5'>
+            <label className='grid gap-2'>
               {t('Account name')}
               <Input
-                className='h-10 font-normal'
+                className='h-9 rounded-md font-normal'
                 value={name}
                 readOnly={!editable}
                 required
@@ -313,9 +301,9 @@ function AccountProfileForm({
                 }}
               />
             </label>
-            <div className='grid gap-2 text-sm'>
-              <span className='font-medium'>{t('Account ID')}</span>
-              <div className='bg-muted flex min-h-10 items-center justify-between gap-2 rounded-lg border px-3'>
+            <div className='grid gap-2'>
+              <span>{t('Account ID')}</span>
+              <div className='bg-muted flex min-h-9 items-center justify-between gap-2 rounded-md border px-3'>
                 <code>{account.id}</code>
                 <CopyButton
                   value={String(account.id)}
@@ -334,21 +322,20 @@ function AccountProfileForm({
           )}
         </div>
         {editable && (
-          <footer className='bg-muted/60 flex flex-wrap items-center justify-end gap-3 border-t px-5 py-4 sm:px-7'>
+          <div className='mt-6 flex flex-wrap items-center gap-3'>
+            <Button
+              className='dc-primary'
+              type='submit'
+              disabled={!changed || !validName || avatarPending || save.isPending}
+            >
+              {save.isPending ? t('Saving…') : t('Save changes')}
+            </Button>
             {save.isSuccess && (
               <p className='text-success' role='status'>
                 {t('Saved successfully')}
               </p>
             )}
-            <Button
-              type='submit'
-              disabled={
-                !changed || !validName || avatarPending || save.isPending
-              }
-            >
-              {save.isPending ? t('Saving…') : t('Save changes')}
-            </Button>
-          </footer>
+          </div>
         )}
       </form>
     </Panel>

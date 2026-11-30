@@ -127,20 +127,21 @@ test.each(['member', 'admin'] as const)(
       target: { value: 'Integration' },
     })
     if (role === 'admin') {
-      const owner = dialog.getByRole('combobox', { name: 'Owner' })
-      expect(owner).toHaveValue('personal')
-      fireEvent.change(owner, {
-        target: { value: 'project' },
-      })
+      expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
+      fireEvent.click(dialog.getByRole('button', { name: 'Project' }))
+      expect(dialog.getByText('Service')).toBeVisible()
     } else {
       expect(
-        dialog.queryByRole('option', { name: 'Project key' })
+        dialog.queryByRole('button', { name: 'Project' })
       ).not.toBeInTheDocument()
-      expect(dialog.getByText('Personal key')).toBeVisible()
+      expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
     }
-    const project = dialog.getByRole('textbox', { name: 'Project' })
-    expect(project).toHaveValue('Service')
-    expect(project).toHaveAttribute('readonly')
     fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
     await waitFor(() =>
       expect(transport.post).toHaveBeenCalledWith(
@@ -159,9 +160,11 @@ test('a personal account owner can create a project-owned key', async () => {
   openScope('keys', 'admin', 9, undefined, true)
   fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
   const dialog = within(screen.getByRole('dialog'))
-  const owner = dialog.getByRole('combobox', { name: 'Owner' })
-  expect(owner).toHaveValue('personal')
-  fireEvent.change(owner, { target: { value: 'project' } })
+  expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  fireEvent.click(dialog.getByRole('button', { name: 'Project' }))
   fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
     target: { value: 'Integration' },
   })
@@ -183,7 +186,8 @@ test('a project member can delete their own key but has no action on a project k
   expect(
     within(shared).queryByRole('button', { name: 'Delete' })
   ).not.toBeInTheDocument()
-  fireEvent.click(within(own).getByRole('button', { name: 'Delete' }))
+  fireEvent.click(within(own).getByRole('button', { name: 'More actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
   const dialog = within(await screen.findByRole('alertdialog'))
   fireEvent.click(dialog.getByRole('button', { name: 'Delete' }))
   await waitFor(() =>

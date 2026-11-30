@@ -127,102 +127,121 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-test('account administrators can find and disable a key in its own project from All projects', async () => {
-  openKeys('admin', 'project_id=9')
-  await screen.findByText('Development key', { exact: true })
-  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
-  const project = screen.getByLabelText('Project')
-  expect(project).toHaveValue('9')
-
-  fireEvent.change(project, { target: { value: 'all' } })
+test('account key managers filter projects and owners then disable an authorized key', async () => {
+  openKeys('admin', 'key_scope=account')
+  const project = await screen.findByRole('combobox', { name: 'Project' })
+  expect(project).toHaveValue('all')
+  await screen.findByText('Development key')
   expect(
-    await screen.findByText('Service integration', { exact: true })
-  ).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
-  const search = screen.getByRole('textbox', { name: 'Search by owner' })
-  fireEvent.change(search, { target: { value: 'alex' } })
-  expect(
-    screen.queryByText('Service integration', { exact: true })
+    screen.queryByRole('button', { name: 'Create API key' })
   ).not.toBeInTheDocument()
-  expect(screen.getByText('Development key', { exact: true })).toBeVisible()
-  fireEvent.change(search, { target: { value: 'production' } })
+  const owner = screen.getByRole('combobox', { name: 'Owner' })
+  fireEvent.change(owner, { target: { value: 'personal-6' } })
+  expect(screen.queryByText('Service integration')).not.toBeInTheDocument()
+  expect(screen.getByText('Development key')).toBeVisible()
+
+  fireEvent.change(owner, { target: { value: 'project-12' } })
   const service = screen.getByRole('row', { name: /Service integration/ })
-  expect(within(service).getByText('Production', { exact: true })).toBeVisible()
   expect(
-    screen.queryByText('Development key', { exact: true })
-  ).not.toBeInTheDocument()
-
-  fireEvent.click(within(service).getByRole('button', { name: 'Disable' }))
+    within(service).getAllByRole('cell', { name: 'Production' })
+  ).toHaveLength(2)
+  fireEvent.click(within(service).getByRole('button', { name: 'More actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
   const dialog = await screen.findByRole('alertdialog')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Disable' }))
   expect(await within(service).findByText('Disabled')).toBeVisible()
   expect(
-    within(service).queryByRole('button', { name: 'Disable' })
-  ).not.toBeInTheDocument()
-  expect(within(service).getByRole('button', { name: 'Delete' })).toBeVisible()
-
-  fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
-    target: { value: '9' },
-  })
-  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
-  expect(await screen.findByText('No matching results')).toBeVisible()
-  fireEvent.change(search, { target: { value: '' } })
-  expect(
-    await screen.findByText('Development key', { exact: true })
+    within(service).getByRole('button', { name: 'More actions' })
   ).toBeVisible()
   expect(
-    screen.queryByText('Service integration', { exact: true })
-  ).not.toBeInTheDocument()
+    within(service).getByRole('button', { name: 'More actions' })
+  ).toBeVisible()
 })
 
-test('the account create dialog uses the active project filter and can create in another available project', async () => {
-  openKeys('admin', 'key_scope=account&project_id=9')
-  transport.post.mockResolvedValueOnce({
-    data: { success: true, data: { key: 'sk-new-project-key' } },
-  })
-  const filter = await screen.findByRole('combobox', { name: 'Project' })
-  fireEvent.change(filter, { target: { value: '12' } })
+test('the project key page keeps its create action in the selected project', async () => {
+  openKeys('admin', 'project_id=9')
+  expect(
+    await screen.findByRole('button', { name: 'Create API key' })
+  ).toBeVisible()
+  expect(await screen.findByText('Development key')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Create API key' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Create API key' }))
-  const project = dialog.getByRole('combobox', { name: 'Project' })
-  expect(project).toHaveValue('12')
-  fireEvent.change(dialog.getByRole('combobox', { name: 'Owner' }), {
-    target: { value: 'project' },
-  })
-  fireEvent.change(project, { target: { value: '9' } })
+  expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
   fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
     target: { value: 'New integration' },
   })
+  transport.post.mockResolvedValueOnce({
+    data: { success: true, data: { key: 'sk-new-project-key' } },
+  })
   fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
-  expect(
-    await screen.findByRole('dialog', { name: 'API Key created successfully' })
-  ).toBeVisible()
-  expect(transport.post).toHaveBeenCalledWith(
-    '/api/domestic/projects/9/keys',
-    { name: 'New integration', kind: 'project' },
-    { skipErrorHandler: true }
+  await waitFor(() =>
+    expect(transport.post).toHaveBeenCalledWith(
+      '/api/domestic/projects/9/keys',
+      { name: 'New integration', kind: 'personal' },
+      { skipErrorHandler: true }
+    )
   )
-  expect(filter).toHaveValue('12')
-})
-
-test('a single-project account opens a key form with its project already selected', async () => {
-  openKeys('admin', 'key_scope=account', true)
-  fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
-  const dialog = within(screen.getByRole('dialog', { name: 'Create API key' }))
-  const project = dialog.getByRole('textbox', { name: 'Project' })
-  expect(project).toHaveValue('Default project')
-  expect(project).toHaveAttribute('readonly')
 })
 
 test('deleting a key from the account list removes it from the project filter', async () => {
-  openKeys('admin', 'project_id=12')
-  await screen.findByRole('row', { name: /Service integration/ })
-  const project = screen.getByLabelText('Project')
-  fireEvent.change(project, { target: { value: 'all' } })
+  openKeys('admin', 'key_scope=account')
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Project' }), {
+    target: { value: '12' },
+  })
   const service = await screen.findByRole('row', {
     name: /Service integration/,
   })
-  fireEvent.click(within(service).getByRole('button', { name: 'Delete' }))
+  fireEvent.click(within(service).getByRole('button', { name: 'More actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  const dialog = screen.getByRole('alertdialog')
+  expect(within(dialog).getByText(/cannot be undone/)).toBeVisible()
+  expect(transport.delete).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(service).not.toBeInTheDocument())
+  expect(transport.delete).toHaveBeenCalledWith(
+    '/api/domestic/projects/12/keys/2',
+    { skipErrorHandler: true }
+  )
+  expect(transport.post).not.toHaveBeenCalled()
+  expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('12')
+})
+
+test('the account table filters by key name and keeps columns and pagination when empty', async () => {
+  openKeys('admin', 'key_scope=account')
+  await screen.findByRole('row', { name: /Development key/ })
+  expect(
+    screen.getAllByRole('columnheader').map((header) => header.textContent)
+  ).toEqual([
+    'Name / Key',
+    'Project',
+    'Owner',
+    'Expires at',
+    'Last used',
+    'Spent / Limit',
+    'Actions',
+  ])
+  const search = screen.getByRole('textbox', { name: 'Search API key names' })
+  fireEvent.change(search, { target: { value: 'service' } })
+  expect(screen.getByRole('row', { name: /Service integration/ })).toBeVisible()
+  expect(
+    screen.queryByRole('row', { name: /Development key/ })
+  ).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: 'does not match' } })
+  expect(screen.getByText('No matching API keys')).toBeVisible()
+  expect(screen.getByRole('columnheader', { name: 'Name / Key' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
+})
+
+test('deleting a key from the account list removes it from the project filter', async () => {
+  openKeys('admin', 'key_scope=account&project_id=12')
+  const service = await screen.findByRole('row', {
+    name: /Service integration/,
+  })
+  fireEvent.click(within(service).getByRole('button', { name: 'More actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
   const dialog = screen.getByRole('alertdialog')
   expect(within(dialog).getByText(/cannot be undone/)).toBeVisible()
   expect(transport.delete).not.toHaveBeenCalled()
@@ -237,7 +256,7 @@ test('deleting a key from the account list removes it from the project filter', 
   fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
     target: { value: '12' },
   })
-  expect(await screen.findByText('No matching results')).toBeVisible()
+  expect(await screen.findByText('No matching API keys')).toBeVisible()
 })
 
 test('a failed deletion keeps the key visible and reports the error in the confirmation', async () => {
@@ -248,7 +267,8 @@ test('a failed deletion keeps the key visible and reports the error in the confi
   const service = await screen.findByRole('row', {
     name: /Service integration/,
   })
-  fireEvent.click(within(service).getByRole('button', { name: 'Delete' }))
+  fireEvent.click(within(service).getByRole('button', { name: 'More actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
   const dialog = screen.getByRole('alertdialog')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -272,17 +292,12 @@ test('project administrators without account admin permission cannot request All
 })
 
 test('project and account tables show recorded usage and unused keys', async () => {
-  openKeys('admin', 'project_id=9')
+  openKeys('admin', 'key_scope=account')
   const used = await screen.findByRole('row', { name: /Development key/ })
-  expect(
-    screen.getByRole('columnheader', { name: 'Last recorded usage' })
-  ).toBeVisible()
+  expect(screen.getByRole('columnheader', { name: 'Last used' })).toBeVisible()
   const usedAt = new Date(1735732800 * 1000).toLocaleString()
   expect(within(used).getByText(usedAt)).toBeVisible()
 
-  fireEvent.change(screen.getByLabelText('Project'), {
-    target: { value: 'all' },
-  })
   const unused = await screen.findByRole('row', { name: /Service integration/ })
   expect(within(unused).getByText('No usage recorded')).toBeVisible()
   expect(

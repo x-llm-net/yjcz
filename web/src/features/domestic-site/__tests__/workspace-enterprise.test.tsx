@@ -79,15 +79,20 @@ test('submitting company information leaves ownership personal until the reviewe
       <DomesticWorkspaceEnterprise mode='identity' userId={4} />
     </QueryClientProvider>
   )
-  const company = await screen.findByRole('textbox', { name: '企业全称' })
   expect(
     screen.getByRole('heading', { name: 'Identity verification' })
   ).toBeVisible()
-  expect(
-    screen.getByRole('heading', { name: 'Personal verification' })
-  ).toBeVisible()
-  expect(screen.getByText('支付宝人脸核验暂未开通。')).toBeVisible()
+  expect(await screen.findByText('支付宝人脸核验暂未开通。')).toBeVisible()
+  expect(screen.getByRole('button', { name: /个人认证/ })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
+  fireEvent.click(
+    screen.getByRole('button', { name: /Enterprise verification/ })
+  )
   expect(screen.getByText('未提交申请')).toBeVisible()
+  const company = screen.getByRole('textbox', { name: '企业全称' })
   fireEvent.change(company, { target: { value: 'Company' } })
   const credit = screen.getByRole('textbox', { name: '统一社会信用代码' })
   fireEvent.change(credit, { target: { value: '91310000IETT000001' } })
@@ -96,8 +101,8 @@ test('submitting company information leaves ownership personal until the reviewe
     target: { value: '91310000tett000001' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
-  expect(await screen.findByText('待审核')).toBeVisible()
-  expect(screen.getByText('Individual')).toBeVisible()
+  expect(await screen.findByRole('status')).toHaveTextContent('待审核')
+  expect(screen.getByRole('button', { name: /个人认证/ })).toBeVisible()
   expect(transport.post).toHaveBeenCalledWith(
     '/api/domestic/enterprise/apply',
     { company_name: 'Company', credit_code: '91310000TETT000001' },
@@ -106,7 +111,7 @@ test('submitting company information leaves ownership personal until the reviewe
   status = 'approved'
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   expect(await screen.findByText('已通过')).toBeVisible()
-  expect(screen.getByText('Enterprise')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /个人认证/ })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
   for (const key of workspaceQueries) {
     expect(client.getQueryState(key)?.isInvalidated).toBe(true)

@@ -21,7 +21,6 @@ import {
   Activity,
   BookOpen,
   Building2,
-  ChevronLeft,
   ChevronRight,
   CircleUserRound,
   FileText,
@@ -55,7 +54,7 @@ import { DomesticConsolePages } from './console-pages'
 import { getDomesticPreview } from './demo-access'
 import { DomesticPlaygroundPage } from './playground-page'
 import { DomesticPublicPages } from './public-pages'
-import { useProjectScope } from './use-project-scope'
+import { useProjectScope, useProjectScopeLocation } from './use-project-scope'
 import { workspaceAccountName } from './workspace-account-name'
 import { DomesticCampaigns } from './workspace-campaigns'
 import { DomesticDiscounts } from './workspace-discounts'
@@ -90,6 +89,7 @@ const accountScopedSections = new Set([
   '',
   'overview',
   'profile',
+  'identity',
   'members',
   'projects',
   'keys',
@@ -117,9 +117,7 @@ function ConsoleAccountContext({
   const chosenId = scope.accountId ?? account?.id
   const choices = scope.choices.data ?? []
   const chosen = choices.find((choice) => choice.id === chosenId)
-  const kindNames = { personal: t('Individual'), enterprise: t('Enterprise') }
   const kind = chosen?.kind ?? account?.kind
-  const kindLabel = kind ? kindNames[kind] : undefined
   const unnamed = t('Unnamed account')
   const current = account
     ? { ...chosen, ...account, name: account.name || chosen?.name }
@@ -144,27 +142,35 @@ function ConsoleAccountContext({
   )
 
   if (sidebar) {
+    if (
+      section === 'keys' &&
+      scope.project &&
+      scope.searchParams.get('key_scope') !== 'account'
+    ) {
+      return (
+        <div className='domestic-account-label domestic-project-label'>
+          <FolderOpen size={16} aria-hidden='true' />
+          <strong>
+            {scope.project.is_default
+              ? t('Default project')
+              : scope.project.name}
+          </strong>
+        </div>
+      )
+    }
     return (
       <div className='domestic-account-label'>
         {avatar}
         <div className='domestic-account-identity'>
           <strong title={accountLabel}>{accountLabel}</strong>
-          {kindLabel && current && !scope.workspace.isError && (
-            <span>{kindLabel}</span>
+          {scope.isOwner && current && !scope.workspace.isError && (
+            <span>{t('Default account')}</span>
           )}
         </div>
       </div>
     )
   }
 
-  const canChooseAll =
-    (scope.isOwner || scope.workspace.data?.membership?.role === 'admin') &&
-    (section === 'keys' || section === 'usage' || section === 'bills')
-  const allProjects =
-    canChooseAll &&
-    (section === 'keys'
-      ? scope.searchParams.get('key_scope') === 'account'
-      : scope.projectId === undefined)
   return (
     <div className='domestic-scope'>
       <div className='domestic-scope-account'>
@@ -200,42 +206,24 @@ function ConsoleAccountContext({
           ))}
         </NativeSelect>
       </div>
-      {(section === 'projects' ||
-        section === 'keys' ||
-        section === 'usage' ||
-        section === 'bills') && (
+      {scope.projects.length > 0 && (
         <div className='domestic-scope-project'>
+          <span aria-hidden='true'>/</span>
           <FolderOpen aria-hidden='true' />
           <NativeSelect
             size='sm'
             aria-label={t('Project')}
             className='domestic-scope-select'
-            value={allProjects ? 'all' : (scope.project?.id ?? '')}
-            disabled={scope.projects.length === 0}
+            value={scope.project?.id ?? ''}
             onChange={(event) => {
-              if (event.target.value === 'all') {
-                scope.select(scope.accountId)
-                if (section === 'keys') {
-                  scope.replaceSearchParams({ key_scope: 'account' })
-                }
-                return
-              }
               scope.select(scope.accountId, Number(event.target.value))
-              if (scope.searchParams.has('key_scope')) {
-                scope.replaceSearchParams({ key_scope: '' })
-              }
             }}
           >
-            {!scope.project && !allProjects && (
+            {!scope.project && (
               <NativeSelectOption value='' disabled>
                 {scope.workspace.isPending
                   ? t('Loading…')
                   : t('No matching projects')}
-              </NativeSelectOption>
-            )}
-            {canChooseAll && (
-              <NativeSelectOption value='all'>
-                {t('All projects')}
               </NativeSelectOption>
             )}
             {scope.projects.map((project) => (
@@ -269,14 +257,14 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [signOutOpen, setSignOutOpen] = useState(false)
   const nav = [
-    { path: '/portal', label: t('Home') },
+    { path: '/portal', label: console ? t('Home page') : t('Home') },
     {
       path: '/portal/models',
-      label: t('Model catalog', { defaultValue: '模型广场' }),
+      label: console ? t('Models') : t('Model catalog'),
     },
     {
       path: '/portal/playground',
-      label: t('Model playground', { defaultValue: '模型体验' }),
+      label: console ? t('Try models') : t('Model playground'),
     },
     { path: '/portal/docs', label: t('Docs') },
   ]
@@ -312,7 +300,17 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
               ))}
           </nav>
           <div className='domestic-topbar-actions'>
-            {!auth && (
+            {console && (
+              <form className='domestic-header-search' action='/portal/models'>
+                <Search size={15} aria-hidden='true' />
+                <Input
+                  name='q'
+                  aria-label={t('Search models')}
+                  placeholder={t('Search models or providers…')}
+                />
+              </form>
+            )}
+            {!auth && !console && (
               <Button
                 type='button'
                 variant='ghost'
@@ -353,7 +351,7 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
             )}
             {console && user && (
               <Button
-                variant='outline'
+                variant='ghost'
                 className='domestic-sign-out'
                 aria-label={t('Sign out')}
                 onClick={() => setSignOutOpen(true)}
@@ -406,9 +404,14 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
 
 function ConsoleShell({ section }: { section: Section }) {
   const { t } = useTranslation()
+  const location = useProjectScopeLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const hasPreview = Boolean(getDomesticPreview())
   const user = useAuthStore((state) => state.auth.user)
+  const projectKeysView =
+    section === 'keys' &&
+    location.projectId !== undefined &&
+    location.searchParams.get('key_scope') !== 'account'
   let content
   if (section === 'reviews') {
     content = <DomesticEnterpriseReview />
@@ -466,7 +469,7 @@ function ConsoleShell({ section }: { section: Section }) {
   }
   const navigation = [
     {
-      label: t('Account management'),
+      label: t('Account'),
       items: [
         { id: 'overview', text: t('Basic Information'), icon: CircleUserRound },
         {
@@ -481,19 +484,23 @@ function ConsoleShell({ section }: { section: Section }) {
       items: [
         {
           id: 'members',
-          text: t('Members', { defaultValue: '成员' }),
+          text: t('Account members'),
           icon: UsersRound,
         },
         {
           id: 'projects',
-          text: t('Projects', { defaultValue: '项目管理' }),
+          text: t('Project management'),
           icon: FolderOpen,
         },
-        { id: 'keys', text: t('API Keys'), icon: KeyRound },
+        {
+          id: 'keys',
+          text: projectKeysView ? t('API Keys') : t('Key management'),
+          icon: KeyRound,
+        },
       ],
     },
     {
-      label: t('Observability'),
+      label: t('Observe'),
       items: [
         {
           id: 'usage',
@@ -512,7 +519,7 @@ function ConsoleShell({ section }: { section: Section }) {
         },
         {
           id: 'bills',
-          text: t('Billing', { defaultValue: '费用账单' }),
+          text: t('Billing statements'),
           icon: FileText,
         },
       ],
@@ -590,7 +597,10 @@ function ConsoleShell({ section }: { section: Section }) {
                     return {
                       account_id: current.account_id,
                       project_id: current.project_id,
-                      key_scope: id === 'keys' ? 'account' : undefined,
+                      key_scope:
+                        id === 'keys' && !projectKeysView
+                          ? 'account'
+                          : undefined,
                     }
                   }}
                   activeOptions={{ exact: true, includeSearch: false }}
@@ -604,10 +614,6 @@ function ConsoleShell({ section }: { section: Section }) {
             </div>
           ))}
         </nav>
-        <a className='domestic-sidebar-exit' href='/portal/models'>
-          <ChevronLeft aria-hidden='true' />
-          {t('Model catalog', { defaultValue: '模型广场' })}
-        </a>
       </aside>
       <main className='domestic-console-main'>{content}</main>
     </div>

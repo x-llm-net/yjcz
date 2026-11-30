@@ -19,11 +19,16 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Download,
-  KeyRound,
+  Folder,
+  Info,
   Plus,
   RefreshCw,
-  SearchX,
+  Search,
+  Settings2,
+  UserRound,
 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,30 +38,43 @@ import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
 import { api } from '@/lib/api'
+import { formatLogQuota } from '@/lib/format'
 import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
-import {
-  ConsoleDialog,
-  DataTable,
-  PageTitle,
-  Panel,
-  SearchBox,
-} from './console-ui'
+import { ConsoleDialog, PageTitle, Panel, SearchBox } from './console-ui'
 import { useProjectScope } from './use-project-scope'
-import { WorkspaceAccountPicker } from './workspace-account-picker'
 
 import './console-pages.css'
 import './workspace-keys.css'
@@ -79,11 +97,13 @@ type KeyRow = {
   expired_time?: number
   created_at: number
   last_recorded_usage_at?: number
+  used_quota?: number
 }
 
 export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   const { t } = useTranslation()
   const scope = useProjectScope(userId, false)
+  const accountChoices = scope.choices.data
   const { project, projects, workspace } = scope
   const [projectFilterId, setProjectFilterId] = useState<number>()
   const account = workspace.data?.account
@@ -153,20 +173,21 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
           key={`${userId}-${account.id}-${allProjects ? 'all' : project?.id}`}
           accountId={account.id}
           projectId={allProjects ? undefined : project?.id}
-          preferredProjectId={filteredProjectId ?? project?.id}
           filteredProjectId={filteredProjectId}
           projects={projects}
           userId={userId}
           canManage={canManage}
           quickstart={quickstart}
-          accountPicker={<WorkspaceAccountPicker scope={scope} />}
+          accountName={
+            account.name ||
+            accountChoices?.find((choice) => choice.id === account.id)?.name
+          }
           projectControl={projectControl}
         />
       ) : (
         <>
           <PageTitle title={t('API Keys')} />
           <Panel>
-            <WorkspaceAccountPicker scope={scope} />
             {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
             {workspace.isError && (
               <div role='alert'>
@@ -196,18 +217,16 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
 function ProjectKeys(props: {
   accountId: number
   projectId?: number
-  preferredProjectId?: number
   filteredProjectId?: number
   projects: { id: number; name: string; is_default: boolean }[]
   userId: number
   canManage: boolean
   quickstart?: string
-  accountPicker: ReactNode
+  accountName?: string
   projectControl: ReactNode
 }) {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
-  const [createProjectId, setCreateProjectId] = useState<number>()
   const [name, setName] = useState('')
   const [expirySeconds, setExpirySeconds] = useState(0)
   const [kind, setKind] = useState<KeyKind>('personal')
@@ -216,12 +235,14 @@ function ProjectKeys(props: {
     kind: 'disable' | 'delete'
     row: KeyRow
   }>()
-  const [ownerSearch, setOwnerSearch] = useState('')
+  const [nameSearch, setNameSearch] = useState('')
+  const [ownerFilter, setOwnerFilter] = useState('')
+  const [budgetEnabled, setBudgetEnabled] = useState(false)
+  const [pageSize, setPageSize] = useState(10)
+  const [page, setPage] = useState(1)
+  const user = useAuthStore((state) => state.auth.user)
   const cache = useQueryClient()
   const allProjects = props.projectId === undefined
-  const selectedProject = props.projects.find(
-    (project) => project.id === (props.projectId ?? createProjectId)
-  )
   const keyName = name.trim()
   const nameBytes = new TextEncoder().encode(keyName).length
   const nameTooLong = nameBytes > maxKeyNameBytes
@@ -318,9 +339,9 @@ function ProjectKeys(props: {
   })
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!selectedProject || !validName || create.isPending) return
+    if (props.projectId === undefined || !validName || create.isPending) return
     create.mutate({
-      projectId: selectedProject.id,
+      projectId: props.projectId,
       name: keyName,
       kind: props.canManage ? kind : 'personal',
       ...(expirySeconds > 0 && {
@@ -334,365 +355,547 @@ function ProjectKeys(props: {
       project.is_default ? t('Default project') : project.name,
     ])
   )
-  const ownerQuery = ownerSearch.trim().toLocaleLowerCase()
-  const rows = keys.data?.filter((row) => {
-    if (
-      props.filteredProjectId !== undefined &&
-      row.project_id !== props.filteredProjectId
-    ) {
-      return false
-    }
-    if (!allProjects || !ownerQuery) return true
-    const owner =
+  const ownerChoices = new Map<string, string>()
+  for (const row of keys.data ?? []) {
+    const ownerName =
       row.kind === 'project'
         ? projectNames.get(row.project_id)
         : row.creator_username
-    return owner?.toLocaleLowerCase().includes(ownerQuery)
+    if (ownerName) {
+      const ownerId =
+        row.kind === 'project' ? row.project_id : row.creator_user_id
+      ownerChoices.set(`${row.kind}-${ownerId}`, ownerName)
+    }
+  }
+  const activeOwner = ownerChoices.has(ownerFilter) ? ownerFilter : ''
+  const nameQuery = nameSearch.trim().toLocaleLowerCase()
+  const rows = (keys.data ?? []).filter((row) => {
+    const ownerId =
+      row.kind === 'project' ? row.project_id : row.creator_user_id
+    return (
+      (props.filteredProjectId === undefined ||
+        row.project_id === props.filteredProjectId) &&
+      (!activeOwner || `${row.kind}-${ownerId}` === activeOwner) &&
+      (!nameQuery || row.name.toLocaleLowerCase().includes(nameQuery))
+    )
   })
-  let empty = t('No API keys in this project')
-  if (allProjects) {
-    empty =
-      ownerQuery || props.filteredProjectId !== undefined
-        ? t('No matching results')
-        : t('No API keys in this account')
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const headers = [
+    t('Name / Key'),
+    ...(allProjects ? [t('Project')] : []),
+    t('Owner'),
+    t('Expires at'),
+    t('Last used'),
+    t('Spent / Limit'),
+    t('Actions'),
+  ]
+  const projectName =
+    props.projectId === undefined
+      ? undefined
+      : projectNames.get(props.projectId)
+  const personalName = user?.display_name || user?.username || t('Me')
+  let emptyText = t('No API keys')
+  if (!allProjects) emptyText = t('No API keys in this project')
+  if (
+    nameQuery ||
+    activeOwner ||
+    (allProjects && props.filteredProjectId !== undefined)
+  ) {
+    emptyText = t('No matching API keys')
   }
   return (
     <>
+      <div className='dc-breadcrumb'>
+        {allProjects ? (
+          t('Account management')
+        ) : (
+          <>
+            {props.accountName || t('Account management')}
+            <ChevronRight size={12} aria-hidden='true' />
+            {projectName}
+          </>
+        )}
+        <ChevronRight size={12} aria-hidden='true' />
+        <b>{t('API Keys')}</b>
+      </div>
       <PageTitle
         title={t('API Keys')}
         description={
           allProjects
-            ? undefined
+            ? t(
+                'View API keys across all projects in this account. You can disable or delete them here.'
+              )
             : t('Create and manage credentials for the current project.')
         }
       >
-        <Button
-          className='dc-primary'
-          disabled={props.projects.length === 0}
-          onClick={() => {
-            create.reset()
-            setName('')
-            setExpirySeconds(0)
-            setKind('personal')
-            setCreateProjectId(
-              props.preferredProjectId ?? props.projects[0]?.id
-            )
-            setCreating(true)
-          }}
-        >
-          <Plus aria-hidden='true' size={16} />
-          {t('Create API key')}
-        </Button>
-      </PageTitle>
-      <div className='domestic-keys-toolbar'>
-        {props.accountPicker}
-        {props.projectControl}
-        {allProjects && (
-          <SearchBox
-            value={ownerSearch}
-            onChange={setOwnerSearch}
-            placeholder={t('Search by owner')}
-          />
-        )}
-        <Button
-          variant='outline'
-          size='icon'
-          className='domestic-keys-refresh'
-          aria-label={t('Refresh')}
-          disabled={keys.isFetching}
-          onClick={() => void keys.refetch()}
-        >
-          <RefreshCw aria-hidden='true' size={15} />
-        </Button>
-      </div>
-      {keys.isPending && (
-        <Panel className='domestic-keys-pending'>
-          <span className='sr-only' role='status'>
-            {t('Loading…')}
-          </span>
-          <Skeleton className='h-10 w-full' />
-          <Skeleton className='h-10 w-full' />
-          <Skeleton className='h-10 w-full' />
-        </Panel>
-      )}
-      {keys.isError && (
-        <Panel>
-          <div
-            role='alert'
-            className='flex flex-wrap items-center justify-between gap-3'
+        {!allProjects && (
+          <Button
+            className='dc-primary'
+            onClick={() => {
+              create.reset()
+              setName('')
+              setExpirySeconds(0)
+              setKind('personal')
+              setCreating(true)
+            }}
           >
-            {getServerErrorMessage(keys.error)}
+            <Plus aria-hidden='true' size={16} />
+            {t('Create API key')}
+          </Button>
+        )}
+      </PageTitle>
+      <div className='dc-tablebox'>
+        <div className='domestic-keys-toolbar'>
+          <SearchBox
+            value={nameSearch}
+            onChange={(value) => {
+              setNameSearch(value)
+              setPage(1)
+            }}
+            placeholder={t('Search API key names')}
+          />
+          {allProjects && (
+            <div className='domestic-keys-filter' onChange={() => setPage(1)}>
+              <Folder aria-hidden='true' size={15} />
+              {props.projectControl}
+            </div>
+          )}
+          <div className='domestic-keys-filter'>
+            <UserRound aria-hidden='true' size={15} />
+            <NativeSelect
+              aria-label={t('Owner')}
+              value={activeOwner}
+              onChange={(event) => {
+                setOwnerFilter(event.target.value)
+                setPage(1)
+              }}
+            >
+              <NativeSelectOption value=''>{t('Owner')}</NativeSelectOption>
+              {Array.from(ownerChoices, ([value, label]) => (
+                <NativeSelectOption key={value} value={value}>
+                  {label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className='domestic-keys-count'>
+            <span>{t('{{count}} records', { count: rows.length })}</span>
             <Button
-              size='sm'
               variant='outline'
+              size='icon'
+              aria-label={t('Refresh')}
+              disabled={keys.isFetching}
               onClick={() => void keys.refetch()}
             >
-              {t('Retry')}
+              <RefreshCw aria-hidden='true' size={15} />
             </Button>
           </div>
-        </Panel>
-      )}
-      {keys.isSuccess && rows?.length === 0 && (
-        <Empty className='domestic-keys-empty'>
-          <EmptyHeader>
-            <EmptyMedia variant='icon'>
-              {ownerQuery || props.filteredProjectId !== undefined ? (
-                <SearchX aria-hidden='true' />
-              ) : (
-                <KeyRound aria-hidden='true' />
-              )}
-            </EmptyMedia>
-            <EmptyTitle>{empty}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      )}
-      {keys.isSuccess && rows && rows.length > 0 && (
-        <DataTable
-          headers={[
-            t('Name'),
-            t('API Key'),
-            ...(allProjects ? [t('Project')] : []),
-            t('Type'),
-            t('Status'),
-            t('Created at'),
-            t('Expires at'),
-            t('Last recorded usage'),
-            t('Actions'),
-          ]}
-          empty={empty}
-          paginationScope={`${props.filteredProjectId ?? ''}/${ownerQuery}`}
-          rows={rows.map((row) => {
-            let status = row.enabled ? t('Enabled') : t('Disabled')
-            let statusVariant: 'outline' | 'secondary' | 'warning' = row.enabled
-              ? 'secondary'
-              : 'outline'
-            if (row.expired) {
-              status = t('Expired')
-              statusVariant = 'warning'
-            }
-            const projectName =
-              projectNames.get(props.projectId ?? row.project_id) ?? '—'
-            const owner =
-              row.kind === 'project' ? projectName : row.creator_username || '—'
-            const canManageKey =
-              props.canManage ||
-              (row.kind === 'personal' && row.creator_user_id === props.userId)
-            let lastRecordedUsage = '—'
-            if (row.last_recorded_usage_at !== undefined) {
-              lastRecordedUsage =
-                row.last_recorded_usage_at > 0
-                  ? new Date(row.last_recorded_usage_at * 1000).toLocaleString()
-                  : t('No usage recorded')
-            }
-            return {
-              id: String(row.id),
-              cells: [
-                <div key='name' className='domestic-key-name'>
-                  {row.name}
-                  <small className='text-muted-foreground block max-w-44 text-xs leading-snug wrap-anywhere whitespace-normal'>
-                    {t('Owner')} · {owner}
-                  </small>
-                </div>,
-                <code key='key' className='domestic-key-mask'>
-                  {row.masked_key}
-                </code>,
-                ...(allProjects ? [projectName] : []),
-                row.kind === 'personal' ? t('Personal key') : t('Project key'),
-                <Badge
-                  key='status'
-                  variant={statusVariant}
-                  className={
-                    row.enabled && !row.expired
-                      ? 'domestic-key-status-enabled'
-                      : undefined
-                  }
-                >
-                  {status}
-                </Badge>,
-                new Date(row.created_at * 1000).toLocaleString(),
-                row.expired_time && row.expired_time > 0
-                  ? new Date(row.expired_time * 1000).toLocaleString()
-                  : t('Never expires'),
-                lastRecordedUsage,
-                canManageKey ? (
-                  <div key='actions' className='flex gap-1'>
-                    {row.enabled && (
-                      <Button
-                        size='sm'
-                        variant='ghost'
-                        onClick={() => {
-                          manageKey.reset()
-                          setKeyAction({ kind: 'disable', row })
-                        }}
-                      >
-                        {t('Disable')}
-                      </Button>
-                    )}
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              {headers.map((header) => (
+                <TableHead key={header}>{header}</TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {keys.isPending && (
+              <TableRow>
+                <TableCell colSpan={headers.length}>
+                  <div className='domestic-keys-pending'>
+                    <span className='sr-only' role='status'>
+                      {t('Loading…')}
+                    </span>
+                    <Skeleton className='h-7 w-full' />
+                    <Skeleton className='h-7 w-full' />
+                    <Skeleton className='h-7 w-full' />
+                  </div>
+                </TableCell>
+              </TableRow>
+            )}
+            {keys.isError && (
+              <TableRow>
+                <TableCell colSpan={headers.length}>
+                  <div
+                    role='alert'
+                    className='flex flex-wrap items-center justify-between gap-3'
+                  >
+                    {getServerErrorMessage(keys.error)}
                     <Button
                       size='sm'
-                      variant='ghost'
-                      onClick={() => {
-                        manageKey.reset()
-                        setKeyAction({ kind: 'delete', row })
-                      }}
+                      variant='outline'
+                      onClick={() => void keys.refetch()}
                     >
-                      {t('Delete')}
+                      {t('Retry')}
                     </Button>
                   </div>
-                ) : (
-                  '—'
-                ),
-              ],
-            }
-          })}
-        />
-      )}
-      <ConsoleDialog
-        open={creating}
-        close={() => {
-          if (!create.isPending) setCreating(false)
-        }}
-        title={t('Create API key')}
-        description={t(
-          'The new token will only be shown once. Copy it and store it securely.'
-        )}
-      >
-        <form onSubmit={submit}>
-          {allProjects && props.projects.length > 1 ? (
+                </TableCell>
+              </TableRow>
+            )}
+            {keys.isSuccess && rows.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={headers.length}
+                  className='domestic-keys-empty'
+                >
+                  <span>
+                    <Search aria-hidden='true' size={17} />
+                  </span>
+                  {emptyText}
+                </TableCell>
+              </TableRow>
+            )}
+            {keys.isSuccess &&
+              rows
+                .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                .map((row) => {
+                  const rowProject =
+                    projectNames.get(props.projectId ?? row.project_id) ?? '—'
+                  const owner =
+                    row.kind === 'project'
+                      ? rowProject
+                      : row.creator_username || '—'
+                  const canManageKey =
+                    props.canManage ||
+                    (row.kind === 'personal' &&
+                      row.creator_user_id === props.userId)
+                  const status = row.expired ? t('Expired') : t('Disabled')
+                  let lastUsage = '—'
+                  if (row.last_recorded_usage_at !== undefined) {
+                    lastUsage =
+                      row.last_recorded_usage_at > 0
+                        ? new Date(
+                            row.last_recorded_usage_at * 1000
+                          ).toLocaleString()
+                        : t('No usage recorded')
+                  }
+                  return (
+                    <TableRow key={row.id}>
+                      <TableCell>
+                        <div className='domestic-key-name'>{row.name}</div>
+                        <code className='domestic-key-mask'>
+                          {row.masked_key}
+                        </code>
+                        {(!row.enabled || row.expired) && (
+                          <Badge variant={row.expired ? 'warning' : 'outline'}>
+                            {status}
+                          </Badge>
+                        )}
+                      </TableCell>
+                      {allProjects && <TableCell>{rowProject}</TableCell>}
+                      <TableCell>{owner}</TableCell>
+                      <TableCell>
+                        {row.expired_time && row.expired_time > 0
+                          ? new Date(row.expired_time * 1000).toLocaleString()
+                          : t('Never expires')}
+                      </TableCell>
+                      <TableCell>{lastUsage}</TableCell>
+                      <TableCell>
+                        {row.used_quota === undefined
+                          ? '—'
+                          : formatLogQuota(row.used_quota)}{' '}
+                        / {t('Unlimited')}
+                      </TableCell>
+                      <TableCell>
+                        {canManageKey ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={
+                                <Button
+                                  variant='ghost'
+                                  size='sm'
+                                  aria-label={t('More actions')}
+                                />
+                              }
+                            >
+                              ···
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align='end'>
+                              {row.enabled && (
+                                <DropdownMenuItem
+                                  onSelect={() => {
+                                    manageKey.reset()
+                                    setKeyAction({ kind: 'disable', row })
+                                  }}
+                                >
+                                  {t('Disable')}
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuItem
+                                variant='destructive'
+                                onSelect={() => {
+                                  manageKey.reset()
+                                  setKeyAction({ kind: 'delete', row })
+                                }}
+                              >
+                                {t('Delete')}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : (
+                          '—'
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+          </TableBody>
+        </Table>
+        {(allProjects || rows.length > 0) && (
+          <nav
+            aria-label={t('Per page')}
+            className='dc-pagination domestic-keys-pagination'
+          >
             <label>
-              {t('Project')}
+              {t('Per page')}
               <NativeSelect
-                className='w-full'
-                value={selectedProject?.id ?? ''}
-                onChange={(event) =>
-                  setCreateProjectId(Number(event.target.value))
-                }
+                size='sm'
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value))
+                  setPage(1)
+                }}
               >
-                {!selectedProject && (
-                  <NativeSelectOption value='' disabled>
-                    {t('Choose a project')}
-                  </NativeSelectOption>
-                )}
-                {props.projects.map((project) => (
-                  <NativeSelectOption key={project.id} value={project.id}>
-                    {projectNames.get(project.id)}
+                {[10, 20, 50].map((size) => (
+                  <NativeSelectOption key={size} value={size}>
+                    {size}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </label>
-          ) : (
-            <label>
-              {t('Project')}
-              <Input
-                readOnly
-                value={
-                  selectedProject
-                    ? (projectNames.get(selectedProject.id) ?? '')
-                    : ''
-                }
-              />
-            </label>
-          )}
-          {props.canManage ? (
-            <label>
-              {t('Owner')}
-              <NativeSelect
-                className='w-full'
-                value={kind}
-                onChange={(event) =>
-                  setKind(
-                    event.target.value === 'project' ? 'project' : 'personal'
-                  )
+            <span>· {t('{{count}} records', { count: rows.length })}</span>
+            <div className='dc-page-actions'>
+              <Button
+                variant='ghost'
+                size='sm'
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                <ChevronLeft aria-hidden='true' />
+                {t('Previous page')}
+              </Button>
+              <b aria-current='page'>{currentPage}</b>
+              <Button
+                variant='ghost'
+                size='sm'
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                {t('Next page')}
+                <ChevronRight aria-hidden='true' />
+              </Button>
+            </div>
+          </nav>
+        )}
+      </div>
+      <aside className='domestic-keys-hint'>
+        <Info aria-hidden='true' size={15} />
+        <div>
+          <strong>{t('Usage tips')}</strong>
+          <p>
+            {allProjects
+              ? t(
+                  'API keys from every project in this account appear here. To create an API key, open the API Keys page in its project.'
+                )
+              : t(
+                  'Keep API keys secure. Sharing them may lead to unauthorized usage and charges.'
+                )}
+          </p>
+        </div>
+      </aside>
+      <Dialog
+        open={creating}
+        onOpenChange={(open) => {
+          if (!open && !create.isPending) setCreating(false)
+        }}
+      >
+        <DialogContent className='domestic-key-create-dialog'>
+          <DialogHeader className='domestic-key-create-header'>
+            <DialogTitle>{t('Create API key')}</DialogTitle>
+            <DialogDescription>
+              {t(
+                'The new token will only be shown once. Copy it and store it securely.'
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submit}>
+            <div className='domestic-key-create-fields'>
+              <fieldset className='domestic-key-owner'>
+                <legend>{t('Owner')}</legend>
+                <ToggleGroup
+                  value={[kind]}
+                  aria-label={t('Owner')}
+                  spacing={1}
+                  onValueChange={(value) => {
+                    if (value[0] === 'personal') setKind('personal')
+                    if (value[0] === 'project' && props.canManage) {
+                      setKind('project')
+                    }
+                  }}
+                >
+                  <ToggleGroupItem type='button' value='personal'>
+                    {t('Me')}
+                  </ToggleGroupItem>
+                  {props.canManage && (
+                    <ToggleGroupItem type='button' value='project'>
+                      {t('Project')}
+                    </ToggleGroupItem>
+                  )}
+                </ToggleGroup>
+                <p className='domestic-key-owner-name'>
+                  {kind === 'project' ? projectName : personalName}
+                </p>
+              </fieldset>
+              <label>
+                <span>
+                  {t('Name')}{' '}
+                  <span aria-hidden='true' className='text-destructive'>
+                    *
+                  </span>
+                </span>
+                <Input
+                  required
+                  aria-label={t('Name')}
+                  value={name}
+                  placeholder={t('Example: {{value}}', {
+                    value: 'production-key',
+                  })}
+                  onChange={(event) => setName(event.target.value)}
+                  autoComplete='off'
+                  aria-describedby='domestic-key-name-length'
+                  aria-invalid={nameTooLong || undefined}
+                />
+              </label>
+              <small
+                hidden={!name}
+                id='domestic-key-name-length'
+                className={
+                  nameTooLong ? 'text-destructive' : 'text-muted-foreground'
                 }
               >
-                <NativeSelectOption value='personal'>
-                  {t('Personal key')}
-                </NativeSelectOption>
-                <NativeSelectOption value='project'>
-                  {t('Project key')}
-                </NativeSelectOption>
-              </NativeSelect>
-            </label>
-          ) : (
-            <p className='text-sm'>
-              <span className='text-muted-foreground mr-2'>{t('Owner')}</span>
-              {t('Personal key')}
-            </p>
-          )}
-          <label>
-            {t('Name')}
-            <Input
-              required
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              autoComplete='off'
-              aria-describedby='domestic-key-name-length'
-              aria-invalid={nameTooLong || undefined}
-            />
-          </label>
-          <small
-            id='domestic-key-name-length'
-            className={
-              nameTooLong ? 'text-destructive' : 'text-muted-foreground'
-            }
-          >
-            {nameBytes}/{t('{{bytes}} bytes', { bytes: maxKeyNameBytes })}
-          </small>
-          <label>
-            {t('Expires at')}
-            <NativeSelect
-              className='w-full'
-              value={expirySeconds}
-              onChange={(event) => setExpirySeconds(Number(event.target.value))}
-            >
-              <NativeSelectOption value={0}>
-                {t('Never expires')}
-              </NativeSelectOption>
-              <NativeSelectOption value={hourSeconds}>
-                {t('1 hour')}
-              </NativeSelectOption>
-              <NativeSelectOption value={daySeconds}>
-                {t('1 Day')}
-              </NativeSelectOption>
-              <NativeSelectOption value={7 * daySeconds}>
-                {t('7 Days')}
-              </NativeSelectOption>
-              <NativeSelectOption value={30 * daySeconds}>
-                {t('30 days')}
-              </NativeSelectOption>
-              <NativeSelectOption value={90 * daySeconds}>
-                {t('90 days')}
-              </NativeSelectOption>
-              <NativeSelectOption value={180 * daySeconds}>
-                {t('180 days')}
-              </NativeSelectOption>
-              <NativeSelectOption value={365 * daySeconds}>
-                {t('1 year')}
-              </NativeSelectOption>
-            </NativeSelect>
-          </label>
-          {create.isError && (
-            <p role='alert'>{getServerErrorMessage(create.error)}</p>
-          )}
-          <div className='flex justify-end gap-2'>
-            <Button
-              type='button'
-              variant='outline'
-              disabled={create.isPending}
-              onClick={() => setCreating(false)}
-            >
-              {t('Cancel')}
-            </Button>
-            <Button
-              type='submit'
-              className='dc-primary'
-              disabled={!selectedProject || !validName || create.isPending}
-            >
-              {t('Create')}
-            </Button>
-          </div>
-        </form>
-      </ConsoleDialog>
+                {nameBytes}/{t('{{bytes}} bytes', { bytes: maxKeyNameBytes })}
+              </small>
+              <section className='domestic-key-budget'>
+                <div className='domestic-key-budget-heading'>
+                  <Settings2 size={17} aria-hidden='true' />
+                  <div>
+                    <h3>{t('Enable key budget')}</h3>
+                    <p>
+                      {t('Turn off to allow unlimited spending for this key')}
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label={t('Enable key budget')}
+                    checked={budgetEnabled}
+                    onCheckedChange={setBudgetEnabled}
+                    disabled
+                  />
+                </div>
+                <fieldset
+                  disabled
+                  aria-describedby='domestic-key-budget-unavailable'
+                >
+                  <label>
+                    {t('Budget amount')}
+                    <span className='domestic-key-budget-amount'>
+                      <span aria-hidden='true'>¥</span>
+                      <Input
+                        type='number'
+                        inputMode='decimal'
+                        placeholder={t('Enter amount')}
+                      />
+                    </span>
+                  </label>
+                  <label>
+                    {t('Reset cycle')}
+                    <NativeSelect>
+                      <NativeSelectOption value='never'>
+                        {t('Never reset')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value='daily'>
+                        {t('Daily')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value='weekly'>
+                        {t('Weekly')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value='monthly'>
+                        {t('Monthly')}
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </label>
+                  <label>
+                    {t('Over limit policy')}
+                    <NativeSelect>
+                      <NativeSelectOption value='reject'>
+                        {t('Reject requests')}
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </label>
+                </fieldset>
+                <p
+                  id='domestic-key-budget-unavailable'
+                  className='domestic-key-budget-note'
+                >
+                  {t('Key budget controls are not available yet.')}
+                </p>
+              </section>
+              <label>
+                {t('Expires at')}
+                <NativeSelect
+                  className='w-full'
+                  value={expirySeconds}
+                  onChange={(event) =>
+                    setExpirySeconds(Number(event.target.value))
+                  }
+                >
+                  <NativeSelectOption value={0}>
+                    {t('Never expires')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value={hourSeconds}>
+                    {t('1 hour')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value={daySeconds}>
+                    {t('1 Day')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value={7 * daySeconds}>
+                    {t('7 Days')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value={30 * daySeconds}>
+                    {t('30 days')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value={90 * daySeconds}>
+                    {t('90 days')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value={180 * daySeconds}>
+                    {t('180 days')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value={365 * daySeconds}>
+                    {t('1 year')}
+                  </NativeSelectOption>
+                </NativeSelect>
+              </label>
+              {create.isError && (
+                <p role='alert'>{getServerErrorMessage(create.error)}</p>
+              )}
+            </div>
+            <DialogFooter className='domestic-key-create-footer'>
+              <Button
+                type='button'
+                variant='ghost'
+                disabled={create.isPending}
+                onClick={() => setCreating(false)}
+              >
+                {t('Cancel')}
+              </Button>
+              <Button type='submit' disabled={!validName || create.isPending}>
+                {t('Create')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <ConsoleDialog
         open={Boolean(secret)}
         close={() => setSecret('')}

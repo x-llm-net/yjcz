@@ -45,14 +45,17 @@ func TestDomesticKeysLatestRecordedUsageUsesAuthorizedKeysAndSeparateLogs(t *tes
 		{UserId: 1, TokenId: other.ID, Type: LogTypeConsume, CreatedAt: 150},
 	}).Error)
 	require.NoError(t, mainDB.Model(&Token{}).Where("id = ?", unused.ID).Update("accessed_time", 160).Error)
+	require.NoError(t, mainDB.Model(&Token{}).Where("id = ?", used.ID).Update("used_quota", 125).Error)
 
 	projectRows, err := ListDomesticKeys(mainDB, 1, projectID)
 	require.NoError(t, err)
 	require.NoError(t, FillDomesticKeyRecordedUsage(logDB, projectRows))
 	require.Len(t, projectRows, 2)
 	assert.Equal(t, unused.ID, projectRows[0].ID)
+	assert.Zero(t, projectRows[0].UsedQuota)
 	assert.Equal(t, common.GetPointer(int64(0)), projectRows[0].LastRecordedUsageAt)
 	assert.Equal(t, used.ID, projectRows[1].ID)
+	assert.Equal(t, 125, projectRows[1].UsedQuota)
 	assert.Equal(t, common.GetPointer(int64(110)), projectRows[1].LastRecordedUsageAt)
 
 	accountRows, err := ListDomesticAccountKeys(mainDB, 1, workspace.Account.ID)

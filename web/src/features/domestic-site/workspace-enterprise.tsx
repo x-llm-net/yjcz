@@ -19,10 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
-  Fingerprint,
+  ChevronRight,
   Plus,
   RefreshCw,
-  ShieldCheck,
+  UserRound,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import {
   getServerErrorMessage,
@@ -133,27 +134,47 @@ export function DomesticWorkspaceEnterprise(props: {
   }, [cache, props.userId, verifiedAccountId])
   if (props.mode === 'members') return <ManagedMembers userId={props.userId} />
   return (
-    <section className='dc w-full max-w-5xl'>
-      <PageTitle title={t('Identity verification')}>
-        <Button
-          variant='outline'
-          size='sm'
-          disabled={status.isFetching}
-          onClick={() => void status.refetch()}
-        >
-          <RefreshCw aria-hidden='true' />
-          {t('Refresh')}
-        </Button>
-      </PageTitle>
+    <section className='dc mx-auto w-full max-w-[820px] gap-3'>
+      <header>
+        <p className='dc-breadcrumb mb-2 text-xs'>
+          <span>{t('Account management')}</span>
+          <ChevronRight className='size-3 text-slate-400' aria-hidden='true' />
+          <b>{t('Identity verification')}</b>
+        </p>
+        <h1 className='text-xl leading-tight font-semibold'>
+          {t('Identity verification')}
+        </h1>
+        <p className='text-muted-foreground mt-1.5 text-[13px]'>
+          {t(
+            'Complete identity verification to unlock higher limits and enterprise features.',
+            {
+              defaultValue: '完成实名认证以解锁更高额度与企业能力。',
+            }
+          )}
+        </p>
+      </header>
       {status.isPending && <p role='status'>{t('Loading…')}</p>}
       {status.isError && (
-        <p role='alert'>{getServerErrorMessage(status.error)}</p>
+        <Panel>
+          <div className='flex items-center justify-between gap-3'>
+            <p role='alert'>{getServerErrorMessage(status.error)}</p>
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => void status.refetch()}
+            >
+              {t('Refresh')}
+            </Button>
+          </div>
+        </Panel>
       )}
       {status.isSuccess && (
         <Verification
           key={props.userId}
           userId={props.userId}
           info={status.data}
+          refresh={() => void status.refetch()}
+          refreshing={status.isFetching}
         />
       )}
     </section>
@@ -199,12 +220,20 @@ function ManagedMembers({ userId }: { userId: number }) {
   )
 }
 
-function Verification(props: { userId: number; info: Enterprise }) {
-  const { t } = useTranslation()
+function Verification(props: {
+  userId: number
+  info: Enterprise
+  refresh: () => void
+  refreshing: boolean
+}) {
+  const { t, i18n } = useTranslation()
   const cache = useQueryClient()
   const [company, setCompany] = useState('')
   const [credit, setCredit] = useState('')
   const current = props.info.application
+  const [selectedMethod, setSelectedMethod] = useState<
+    'personal' | 'enterprise'
+  >()
   const apply = useMutation({
     retry: false,
     mutationFn: async () => {
@@ -232,6 +261,9 @@ function Verification(props: { userId: number; info: Enterprise }) {
     rejected: t('Rejected', { defaultValue: '已驳回' }),
   }
   const enterprise = props.info.kind === 'enterprise'
+  const method = enterprise
+    ? 'enterprise'
+    : (selectedMethod ?? (current ? 'enterprise' : 'personal'))
   const canApply = !enterprise && (!current || current.status === 'rejected')
   const validApplication =
     !!company.trim() && /^[0-9A-HJ-NPQRTUWXY]{18}$/.test(credit)
@@ -240,147 +272,216 @@ function Verification(props: { userId: number; info: Enterprise }) {
     approved: 'secondary',
     rejected: 'destructive',
   } as const
+  const methods = [
+    {
+      id: 'personal' as const,
+      icon: UserRound,
+      title: t('Individual verification', { defaultValue: '个人认证' }),
+      description: t(
+        'Verify your identity with your legal name and ID number.',
+        {
+          defaultValue: '使用真实姓名和证件号码完成个人身份认证',
+        }
+      ),
+    },
+    {
+      id: 'enterprise' as const,
+      icon: Building2,
+      title: t('Enterprise verification'),
+      description: t(
+        'Submit your registered company name and unified social credit code for review.'
+      ),
+    },
+  ]
+  const timestamp =
+    current?.status === 'approved' ? current.reviewed_at : current?.published_at
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   return (
-    <>
-      <div className='grid gap-4 rounded-xl border border-teal-900/15 bg-teal-50 px-5 py-4 text-slate-900 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center'>
-        <ShieldCheck className='size-7 text-teal-800' aria-hidden='true' />
-        <dl className='grid grid-cols-2 gap-4 sm:max-w-sm'>
-          <div className='min-w-0'>
-            <dt className='text-xs opacity-80'>{t('Account type')}</dt>
-            <dd className='mt-1 font-semibold'>
-              {enterprise ? t('Enterprise') : t('Individual')}
-            </dd>
-          </div>
-          <div className='min-w-0'>
-            <dt className='text-xs opacity-80'>{t('Account ID')}</dt>
-            <dd className='mt-1 font-mono font-semibold'>
-              {props.info.account_id}
-            </dd>
-          </div>
-        </dl>
-      </div>
-      <div className='grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'>
-        <Panel>
-          <div className='flex items-center gap-3'>
-            <span className='grid size-10 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-800'>
-              <Fingerprint className='size-5' aria-hidden='true' />
-            </span>
-            <h2>{t('Personal verification')}</h2>
-          </div>
-          <p className='text-muted-foreground mt-4 leading-6'>
-            {t('Alipay face verification is pending integration.', {
-              defaultValue: '支付宝人脸核验暂未开通。',
-            })}
-          </p>
-        </Panel>
-        <Panel>
-          <div className='flex flex-wrap items-center justify-between gap-3'>
-            <div className='flex items-center gap-3'>
-              <span className='grid size-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-700'>
-                <Building2 className='size-5' aria-hidden='true' />
+    <div className='grid gap-6'>
+      <div className='grid gap-2'>
+        {methods
+          .filter((item) => !enterprise || item.id === 'enterprise')
+          .map((item) => (
+            <Button
+              key={item.id}
+              type='button'
+              variant='outline'
+              aria-pressed={method === item.id}
+              onClick={() => setSelectedMethod(item.id)}
+              className='h-auto min-h-[87px] w-full justify-start gap-3 rounded border-[var(--dc-line)] bg-white p-5 text-left whitespace-normal aria-pressed:border-[#6e29f6] aria-pressed:bg-[#fbf9fe]'
+            >
+              <span className='grid size-10 shrink-0 place-items-center rounded-lg bg-[#f0e9ff] text-[#6e29f6]'>
+                <item.icon className='size-5' aria-hidden='true' />
               </span>
-              <h2>{t('Enterprise verification')}</h2>
-            </div>
-            {current && (
+              <span className='min-w-0 flex-1'>
+                <span className='block text-[15px] font-semibold'>
+                  {item.title}
+                </span>
+                <span className='text-muted-foreground mt-1 block text-[13px] font-normal'>
+                  {item.description}
+                </span>
+              </span>
+              {item.id === 'personal' && (
+                <Badge variant='outline'>
+                  {t('Unverified', { defaultValue: '未认证' })}
+                </Badge>
+              )}
+              {item.id === 'enterprise' && current && (
+                <Badge variant={statusLabelVariant[current.status]}>
+                  {current.status === 'approved'
+                    ? t('Verified', { defaultValue: '已认证' })
+                    : statusLabel[current.status]}
+                </Badge>
+              )}
+            </Button>
+          ))}
+      </div>
+      <Panel className='rounded-md'>
+        <div className='flex flex-wrap items-center justify-between gap-3'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <h2 className='text-[14px]!'>
+              {t('Verification information', { defaultValue: '认证信息' })}
+            </h2>
+            {method === 'enterprise' && current && (
               <Badge variant={statusLabelVariant[current.status]} role='status'>
                 {statusLabel[current.status]}
               </Badge>
             )}
-            {!current && !enterprise && (
+            {method === 'enterprise' && !current && (
               <Badge variant='outline'>
                 {t('No application submitted', { defaultValue: '未提交申请' })}
               </Badge>
             )}
           </div>
-          {current && (
-            <dl className='mt-4 grid gap-3 rounded-lg bg-slate-50 p-4'>
-              <div className='grid gap-1 sm:grid-cols-[minmax(9rem,1fr)_minmax(0,1.4fr)]'>
-                <dt className='text-muted-foreground'>
-                  {t('Company name', { defaultValue: '企业全称' })}
-                </dt>
-                <dd className='font-medium wrap-anywhere'>
-                  {current.company_name}
-                </dd>
-              </div>
-              <div className='grid gap-1 sm:grid-cols-[minmax(9rem,1fr)_minmax(0,1.4fr)]'>
-                <dt className='text-muted-foreground'>
-                  {t('Unified social credit code', {
-                    defaultValue: '统一社会信用代码',
-                  })}
-                </dt>
-                <dd className='font-mono wrap-anywhere'>
-                  {current.credit_code}
-                </dd>
-              </div>
-              {current.status === 'rejected' && current.reject_reason && (
-                <div className='grid gap-1 sm:grid-cols-[minmax(9rem,1fr)_minmax(0,1.4fr)]'>
-                  <dt className='text-muted-foreground'>{t('Reason')}</dt>
-                  <dd className='wrap-anywhere'>{current.reject_reason}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-          {canApply && (
-            <form
-              className='mt-4 grid max-w-md gap-4'
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (!apply.isPending && validApplication) {
-                  apply.mutate()
-                }
-              }}
+          {method === 'enterprise' && current?.status === 'pending' && (
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={props.refresh}
+              disabled={props.refreshing}
             >
-              <p className='text-muted-foreground leading-6'>
-                {t(
-                  'Submit your registered company name and unified social credit code for review.',
-                  {
-                    defaultValue:
-                      '请提交登记的企业全称和统一社会信用代码，供平台审核。',
-                  }
-                )}
-              </p>
-              <label className='grid gap-2 font-medium'>
+              <RefreshCw aria-hidden='true' />
+              {t('Refresh')}
+            </Button>
+          )}
+        </div>
+        {method === 'personal' && (
+          <p className='text-muted-foreground mt-4 text-[13px] leading-6'>
+            {t('Alipay face verification is pending integration.', {
+              defaultValue: '支付宝人脸核验暂未开通。',
+            })}
+          </p>
+        )}
+        {method === 'enterprise' && current && (
+          <dl className='mt-4 grid gap-x-8 gap-y-4 text-[13px] sm:grid-cols-2'>
+            <div className='min-w-0'>
+              <dt className='text-muted-foreground'>
                 {t('Company name', { defaultValue: '企业全称' })}
-                <Input
-                  className='h-10 font-normal'
-                  required
-                  autoComplete='organization'
-                  maxLength={128}
-                  value={company}
-                  onChange={(e) => setCompany(e.target.value)}
-                />
-              </label>
-              <label className='grid gap-2 font-medium'>
+              </dt>
+              <dd className='mt-1 wrap-anywhere'>{current.company_name}</dd>
+            </div>
+            <div className='min-w-0'>
+              <dt className='text-muted-foreground'>
                 {t('Unified social credit code', {
                   defaultValue: '统一社会信用代码',
                 })}
-                <Input
-                  className='h-10 font-mono font-normal'
-                  required
-                  minLength={18}
-                  maxLength={18}
-                  pattern='[0-9A-HJ-NPQRTUWXY]{18}'
-                  spellCheck={false}
-                  autoComplete='off'
-                  value={credit}
-                  onChange={(e) => setCredit(e.target.value.toUpperCase())}
-                />
-              </label>
-              {apply.isError && (
-                <p role='alert'>{getServerErrorMessage(apply.error)}</p>
-              )}
-              <Button
-                type='submit'
-                className='dc-primary justify-self-start'
-                disabled={apply.isPending || !validApplication}
-              >
-                {t('Submit')}
-              </Button>
-            </form>
-          )}
-        </Panel>
-      </div>
-    </>
+              </dt>
+              <dd className='mt-1 font-mono wrap-anywhere'>
+                {current.credit_code}
+              </dd>
+            </div>
+            {timestamp != null && timestamp > 0 && (
+              <div className='min-w-0'>
+                <dt className='text-muted-foreground'>
+                  {current.status === 'approved'
+                    ? t('Verified at', { defaultValue: '认证时间' })
+                    : t('Submitted at')}
+                </dt>
+                <dd className='mt-1'>
+                  {new Intl.DateTimeFormat(locale, {
+                    timeZone: 'Asia/Shanghai',
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                  }).format(timestamp * 1000)}
+                </dd>
+              </div>
+            )}
+            {current.status === 'rejected' && current.reject_reason && (
+              <div className='min-w-0'>
+                <dt className='text-muted-foreground'>{t('Reason')}</dt>
+                <dd className='mt-1 wrap-anywhere'>{current.reject_reason}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+        {method === 'enterprise' && canApply && (
+          <form
+            className='mt-4 grid gap-4 sm:grid-cols-2'
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!apply.isPending && validApplication) {
+                apply.mutate()
+              }
+            }}
+          >
+            <label className='grid gap-2 font-medium'>
+              {t('Company name', { defaultValue: '企业全称' })}
+              <Input
+                className='h-10 font-normal'
+                required
+                autoComplete='organization'
+                maxLength={128}
+                value={company}
+                onChange={(e) => setCompany(e.target.value)}
+              />
+            </label>
+            <label className='grid gap-2 font-medium'>
+              {t('Unified social credit code', {
+                defaultValue: '统一社会信用代码',
+              })}
+              <Input
+                className='h-10 font-mono font-normal'
+                required
+                minLength={18}
+                maxLength={18}
+                pattern='[0-9A-HJ-NPQRTUWXY]{18}'
+                spellCheck={false}
+                autoComplete='off'
+                value={credit}
+                onChange={(e) => setCredit(e.target.value.toUpperCase())}
+              />
+            </label>
+            {apply.isError && (
+              <p role='alert' className='sm:col-span-2'>
+                {getServerErrorMessage(apply.error)}
+              </p>
+            )}
+            <Button
+              type='submit'
+              className='dc-primary justify-self-start sm:col-span-2'
+              disabled={apply.isPending || !validApplication}
+            >
+              {t('Submit')}
+            </Button>
+          </form>
+        )}
+      </Panel>
+      <Panel className='rounded-md'>
+        <h2 className='text-[14px]!'>
+          {t('About identity verification', { defaultValue: '关于实名认证' })}
+        </h2>
+        <ul className='text-muted-foreground mt-2 list-disc space-y-1 pl-5 text-[13px] leading-5'>
+          <li>
+            {t(
+              'Enterprise verification takes effect on your existing account after approval.',
+              {
+                defaultValue: '企业认证通过后在原账户即时生效。',
+              }
+            )}
+          </li>
+        </ul>
+      </Panel>
+    </div>
   )
 }
 

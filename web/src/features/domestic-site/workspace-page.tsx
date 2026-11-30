@@ -21,6 +21,7 @@ import { FolderOpen, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { toIntlLocale } from '@/i18n/languages'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -53,6 +54,7 @@ type Project = {
   id: number
   name: string
   description: string
+  created_at?: number
   is_default: boolean
   project_role?: 'owner' | 'admin' | 'member'
 }
@@ -102,7 +104,11 @@ function WorkspacePage({
   userId: number
   scope: ReturnType<typeof useProjectScopeLocation>
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const projectDate = new Intl.DateTimeFormat(
+    toIntlLocale(i18n.resolvedLanguage || i18n.language),
+    { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }
+  )
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -143,7 +149,11 @@ function WorkspacePage({
   const searchQuery = search.trim().toLowerCase()
   const visibleProjects = (workspace.data?.projects ?? []).filter((project) => {
     const projectName = project.is_default ? defaultProjectName : project.name
-    return !searchQuery || projectName.toLowerCase().includes(searchQuery)
+    return (
+      !searchQuery ||
+      projectName.toLowerCase().includes(searchQuery) ||
+      project.description?.toLowerCase().includes(searchQuery)
+    )
   })
   const isEnterpriseAdmin =
     selected?.role === 'admin' && workspace.data?.membership?.role === 'admin'
@@ -224,8 +234,12 @@ function WorkspacePage({
   }
 
   return (
-    <section className='dc'>
-      <PageTitle title={t('Projects')}>
+    <section className='dc domestic-projects'>
+      <div className='dc-breadcrumb'>
+        {t('Account management')} <span aria-hidden='true'>›</span>
+        <b>{t('Project list')}</b>
+      </div>
+      <PageTitle title={t('Project list')} description={t('Manage all projects in this account.')}>
         {canCreate && (
           <Button
             className='dc-primary'
@@ -304,7 +318,7 @@ function WorkspacePage({
           <SearchBox
             value={search}
             onChange={setSearch}
-            placeholder={t('Search projects')}
+            placeholder={t('Search by project name or description')}
           />
           {visibleProjects.length === 0 && (
             <p className='dc-empty' role='status'>
@@ -321,11 +335,11 @@ function WorkspacePage({
                 <span className='dc-icon'>
                   <FolderOpen aria-hidden='true' />
                 </span>
-                <strong>
-                  {project.is_default ? defaultProjectName : project.name}
-                </strong>
+                <div className='min-w-0'>
+                  <strong>{project.is_default ? defaultProjectName : project.name}</strong>
+                  <p>{project.description || t('No description')}</p>
+                </div>
               </div>
-              {project.description && <p>{project.description}</p>}
               {project.is_default && selected.kind === 'enterprise' && (
                 <p>
                   {t('All enterprise members have access to this project.', {
@@ -333,9 +347,9 @@ function WorkspacePage({
                   })}
                 </p>
               )}
-              <div className='mt-3 flex flex-wrap gap-2'>
+              <div className='mt-3 flex flex-wrap gap-1'>
                 <Button
-                  variant='outline'
+                  variant='ghost'
                   size='sm'
                   render={
                     <a
@@ -346,7 +360,7 @@ function WorkspacePage({
                   {t('API Keys')}
                 </Button>
                 <Button
-                  variant='outline'
+                  variant='ghost'
                   size='sm'
                   render={
                     <a
@@ -395,6 +409,10 @@ function WorkspacePage({
                       }
                     />
                   )}
+              </div>
+              <div className='dc-project-foot'>
+                <code>#{project.id}</code>
+                {project.created_at ? <time>{projectDate.format(project.created_at * 1000)}</time> : null}
               </div>
             </article>
           ))}

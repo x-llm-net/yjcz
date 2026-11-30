@@ -111,7 +111,9 @@ afterEach(() => {
 test('a workspace member follows the sidebar key link to their selected project', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   const router = await openUsagePage(undefined, 'member')
-  const keys = await screen.findByRole('link', { name: 'API Keys' })
+  const keys = await screen.findByRole('link', {
+    name: /Key management|密钥管理/,
+  })
   expect(keys).toHaveAttribute(
     'href',
     '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
@@ -130,15 +132,18 @@ test('a workspace member follows the sidebar key link to their selected project'
     'href',
     '/portal/account/usage?account_id=28&project_id=9'
   )
-  expect(screen.getByRole('link', { name: '费用账单' })).toHaveAttribute(
-    'href',
-    '/portal/account/bills?account_id=28&project_id=9'
-  )
-  expect(screen.getByRole('link', { name: '成员' })).toHaveAttribute(
+  expect(
+    screen.getByRole('link', { name: /Billing statements|费用账单/ })
+  ).toHaveAttribute('href', '/portal/account/bills?account_id=28&project_id=9')
+  expect(
+    screen.getByRole('link', { name: /Account members|账户成员/ })
+  ).toHaveAttribute(
     'href',
     '/portal/account/members?account_id=28&project_id=9'
   )
-  expect(screen.getByRole('link', { name: '项目管理' })).toHaveAttribute(
+  expect(
+    screen.getByRole('link', { name: /Project management|项目管理/ })
+  ).toHaveAttribute(
     'href',
     '/portal/account/projects?account_id=28&project_id=9'
   )
@@ -151,17 +156,21 @@ test('a workspace member follows the sidebar key link to their selected project'
 test('the sidebar sends an account manager to all keys while preserving project context', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage()
-  const keys = await screen.findByRole('link', { name: 'API Keys' })
+  const keys = await screen.findByRole('link', {
+    name: /Key management|密钥管理/,
+  })
   expect(keys).toHaveAttribute(
     'href',
     '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
   )
   fireEvent.click(keys)
-  expect(await screen.findByText('No API keys in this account')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
-  for (const selector of screen.getAllByRole('combobox', { name: 'Project' })) {
-    expect(selector).toHaveValue('all')
-  }
+  expect(await screen.findByText('No API keys')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Create API key' })
+  ).not.toBeInTheDocument()
+  expect(
+    within(screen.getByRole('main')).getByRole('combobox', { name: 'Project' })
+  ).toHaveValue('all')
   expect(screen.getByRole('link', { name: '用量分析' })).toHaveAttribute(
     'href',
     '/portal/account/usage?account_id=28&project_id=9'
@@ -180,11 +189,33 @@ test('an explicit project keys URL still opens project key creation for an accou
   )
 })
 
+test('a project-scoped key page keeps project navigation distinct from the account key aggregate', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  const router = await openUsagePage(
+    '/portal/account/keys?account_id=28&project_id=11'
+  )
+  const keys = await screen.findByRole('link', { name: 'API Keys' })
+  expect(keys).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=28&project_id=11'
+  )
+  fireEvent.click(keys)
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      account_id: 28,
+      project_id: 11,
+    })
+  )
+  expect(
+    await screen.findByRole('button', { name: 'Create API key' })
+  ).toBeVisible()
+})
+
 test('changing the header project updates account navigation links', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage()
   const header = within(await screen.findByRole('banner'))
-  const project = header.getByRole('combobox', { name: 'Project' })
+  const project = await header.findByRole('combobox', { name: 'Project' })
   await waitFor(() => expect(project).toHaveValue('9'))
   fireEvent.change(project, { target: { value: '11' } })
   await waitFor(() => expect(project).toHaveValue('11'))
@@ -206,17 +237,14 @@ test('changing the header account replaces the previous project with the new def
   fireEvent.change(account, { target: { value: '5' } })
   await waitFor(() => expect(account).toHaveValue('5'))
   expect(header.getByRole('combobox', { name: 'Project' })).toHaveValue('12')
-  expect(
-    within(screen.getByRole('complementary')).getByText('Own account')
-  ).toBeVisible()
+  expect(header.getByRole('option', { name: 'Own account' })).toBeVisible()
 })
 
 test('guest navigation opens the unscoped account pages', async () => {
   await openUsagePage()
-  expect(await screen.findByRole('link', { name: 'API Keys' })).toHaveAttribute(
-    'href',
-    '/portal/account/keys'
-  )
+  expect(
+    await screen.findByRole('link', { name: /Key management|密钥管理/ })
+  ).toHaveAttribute('href', '/portal/account/keys')
 })
 
 test('guest navigation highlights the account profile alias', async () => {
@@ -239,7 +267,9 @@ test.each([
       .getState()
       .auth.setUser({ id: 3, username: 'operator', role: 1 })
     const router = await openUsagePage(source)
-    const keys = await screen.findByRole('link', { name: 'API Keys' })
+    const keys = await screen.findByRole('link', {
+      name: /Key management|密钥管理/,
+    })
     expect(keys).toHaveAttribute('href', target)
     fireEvent.click(keys)
     await waitFor(() =>
