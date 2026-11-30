@@ -259,6 +259,7 @@ export function FAQSection({ enabled, data }: FAQSectionProps) {
             </Button>
           </div>
           <SettingsSwitchField
+            controlId='faq-enabled'
             checked={isEnabled}
             onCheckedChange={handleToggleEnabled}
             label={t('Enabled')}
