@@ -48,6 +48,8 @@ import './console-pages.css'
 type Result<T> = { success: boolean; data?: T; message?: string }
 type KeyKind = 'personal' | 'project'
 const maxKeyNameBytes = 50
+const hourSeconds = 3_600
+const daySeconds = 24 * hourSeconds
 type KeyRow = {
   kind: KeyKind
   creator_user_id: number
@@ -67,13 +69,15 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   const { t } = useTranslation()
   const scope = useProjectScope(userId, false)
   const { project, projects, workspace } = scope
+  const [projectFilterId, setProjectFilterId] = useState<number>()
   const account = workspace.data?.account
   const canBrowseAll =
     scope.isOwner || workspace.data?.membership?.role === 'admin'
   const allProjects =
-    canBrowseAll &&
-    scope.projectId === undefined &&
-    scope.searchParams.get('key_scope') === 'account'
+    canBrowseAll && scope.searchParams.get('key_scope') === 'account'
+  const filteredProjectId = allProjects
+    ? projects.find((item) => item.id === projectFilterId)?.id
+    : undefined
   const canManage =
     allProjects || scope.isOwner || project?.project_role === 'admin'
   const returnTarget = sanitizeAuthRedirect(
@@ -125,9 +129,22 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
                 <label htmlFor='domestic-key-project'>{t('Project')}</label>
                 <NativeSelect
                   id='domestic-key-project'
-                  value={allProjects ? 'all' : (project?.id ?? '')}
+                  value={
+                    allProjects
+                      ? (filteredProjectId ?? 'all')
+                      : (project?.id ?? '')
+                  }
                   onChange={(event) => {
+                    if (allProjects) {
+                      setProjectFilterId(
+                        event.target.value === 'all'
+                          ? undefined
+                          : Number(event.target.value)
+                      )
+                      return
+                    }
                     if (event.target.value === 'all') {
+                      setProjectFilterId(undefined)
                       scope.replaceSearchParams({
                         project_id: '',
                         key_scope: 'account',
@@ -162,6 +179,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
                   key={`${userId}-${account.id}-${allProjects ? 'all' : project?.id}`}
                   accountId={account.id}
                   projectId={allProjects ? undefined : project?.id}
+                  filteredProjectId={filteredProjectId}
                   projects={projects}
                   userId={userId}
                   canManage={canManage}
@@ -178,6 +196,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
 function ProjectKeys(props: {
   accountId: number
   projectId?: number
+  filteredProjectId?: number
   projects: { id: number; name: string; is_default: boolean }[]
   userId: number
   canManage: boolean
@@ -186,9 +205,7 @@ function ProjectKeys(props: {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
-  const [hasExpiry, setHasExpiry] = useState(false)
-  const [expiry, setExpiry] = useState('')
-  const [invalidExpiry, setInvalidExpiry] = useState(false)
+  const [expirySeconds, setExpirySeconds] = useState(0)
   const [kind, setKind] = useState<KeyKind>('personal')
   const [secret, setSecret] = useState('')
   const [keyAction, setKeyAction] = useState<{
@@ -291,21 +308,12 @@ function ProjectKeys(props: {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (allProjects || !validName || create.isPending) return
-    const expiredTime = hasExpiry
-      ? Math.floor(Date.parse(expiry) / 1000)
-      : undefined
-    if (
-      expiredTime !== undefined &&
-      (!Number.isFinite(expiredTime) ||
-        expiredTime <= Math.floor(Date.now() / 1000))
-    ) {
-      setInvalidExpiry(true)
-      return
-    }
     create.mutate({
       name: keyName,
       kind: props.canManage ? kind : 'personal',
-      ...(expiredTime !== undefined && { expired_time: expiredTime }),
+      ...(expirySeconds > 0 && {
+        expired_time: Math.floor(Date.now() / 1000) + expirySeconds,
+      }),
     })
   }
   const projectNames = new Map(
@@ -316,6 +324,12 @@ function ProjectKeys(props: {
   )
   const ownerQuery = ownerSearch.trim().toLocaleLowerCase()
   const rows = keys.data?.filter((row) => {
+    if (
+      props.filteredProjectId !== undefined &&
+      row.project_id !== props.filteredProjectId
+    ) {
+      return false
+    }
     if (!allProjects || !ownerQuery) return true
     const owner =
       row.kind === 'project'
@@ -325,9 +339,10 @@ function ProjectKeys(props: {
   })
   let empty = t('No API keys in this project')
   if (allProjects) {
-    empty = ownerQuery
-      ? t('No matching results')
-      : t('No API keys in this account')
+    empty =
+      ownerQuery || props.filteredProjectId !== undefined
+        ? t('No matching results')
+        : t('No API keys in this account')
   }
   return (
     <>
@@ -343,9 +358,7 @@ function ProjectKeys(props: {
             onClick={() => {
               create.reset()
               setName('')
-              setHasExpiry(false)
-              setExpiry('')
-              setInvalidExpiry(false)
+              setExpirySeconds(0)
               setKind('personal')
               setCreating(true)
             }}
@@ -516,40 +529,35 @@ function ProjectKeys(props: {
             {t('Expires at')}
             <NativeSelect
               className='w-full'
-              value={hasExpiry ? 'custom' : 'never'}
-              onChange={(event) => {
-                setHasExpiry(event.target.value === 'custom')
-                setInvalidExpiry(false)
-              }}
+              value={expirySeconds}
+              onChange={(event) => setExpirySeconds(Number(event.target.value))}
             >
-              <NativeSelectOption value='never'>
+              <NativeSelectOption value={0}>
                 {t('Never expires')}
               </NativeSelectOption>
-              <NativeSelectOption value='custom'>
-                {t('Custom')}
+              <NativeSelectOption value={hourSeconds}>
+                {t('1 hour')}
+              </NativeSelectOption>
+              <NativeSelectOption value={daySeconds}>
+                {t('1 Day')}
+              </NativeSelectOption>
+              <NativeSelectOption value={7 * daySeconds}>
+                {t('7 Days')}
+              </NativeSelectOption>
+              <NativeSelectOption value={30 * daySeconds}>
+                {t('30 days')}
+              </NativeSelectOption>
+              <NativeSelectOption value={90 * daySeconds}>
+                {t('90 days')}
+              </NativeSelectOption>
+              <NativeSelectOption value={180 * daySeconds}>
+                {t('180 days')}
+              </NativeSelectOption>
+              <NativeSelectOption value={365 * daySeconds}>
+                {t('1 year')}
               </NativeSelectOption>
             </NativeSelect>
           </label>
-          {hasExpiry && (
-            <label>
-              {t('Expiration')}
-              <Input
-                required
-                type='datetime-local'
-                value={expiry}
-                onChange={(event) => {
-                  setExpiry(event.target.value)
-                  setInvalidExpiry(false)
-                }}
-                aria-invalid={invalidExpiry}
-              />
-            </label>
-          )}
-          {invalidExpiry && (
-            <p role='alert'>
-              {t('Expiration time cannot be earlier than current time')}
-            </p>
-          )}
           {create.isError && (
             <p role='alert'>{getServerErrorMessage(create.error)}</p>
           )}

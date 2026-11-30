@@ -156,11 +156,19 @@ test('account administrators can find and disable a key in its own project from 
 
   fireEvent.change(project, { target: { value: '9' } })
   expect(
-    await screen.findByRole('button', { name: 'Create API key' })
+    screen.queryByRole('button', { name: 'Create API key' })
+  ).not.toBeInTheDocument()
+  expect(await screen.findByText('No matching results')).toBeVisible()
+  fireEvent.change(search, { target: { value: '' } })
+  expect(
+    await screen.findByText('Development key', { exact: true })
   ).toBeVisible()
+  expect(
+    screen.queryByText('Service integration', { exact: true })
+  ).not.toBeInTheDocument()
 })
 
-test('deleting a key from the account list removes it from the project list', async () => {
+test('deleting a key from the account list removes it from the project filter', async () => {
   openKeys('admin', 'project_id=12')
   await screen.findByRole('row', { name: /Service integration/ })
   const project = screen.getByLabelText('Project')
@@ -181,7 +189,7 @@ test('deleting a key from the account list removes it from the project list', as
   expect(transport.post).not.toHaveBeenCalled()
 
   fireEvent.change(project, { target: { value: '12' } })
-  expect(await screen.findByText('No API keys in this project')).toBeVisible()
+  expect(await screen.findByText('No matching results')).toBeVisible()
 })
 
 test('a failed deletion keeps the key visible and reports the error in the confirmation', async () => {

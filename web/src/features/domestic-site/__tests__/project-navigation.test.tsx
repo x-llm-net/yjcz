@@ -23,11 +23,11 @@ import { DomesticPortalLayout, DomesticPortalPage } from '../portal-shell'
 const transport = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: transport }))
 
-vi.mock('../workspace-keys', () => ({ DomesticWorkspaceKeys: () => null }))
 vi.mock('../workspace-usage', () => ({ DomesticWorkspaceUsage: () => null }))
 
 async function openUsagePage(
-  initialEntry = '/portal/account/usage?account_id=28&project_id=9&token_id=7'
+  initialEntry = '/portal/account/usage?account_id=28&project_id=9&token_id=7',
+  enterpriseRole: 'admin' | 'member' = 'admin'
 ) {
   const personal = {
     id: 5,
@@ -38,7 +38,7 @@ async function openUsagePage(
   const enterprise = {
     id: 28,
     kind: 'enterprise',
-    role: 'admin',
+    role: enterpriseRole,
     name: 'Research account',
     company_name: 'Research Company',
   }
@@ -61,6 +61,12 @@ async function openUsagePage(
           { id: 11, name: 'Production', is_default: false },
         ],
       }
+    } else if (
+      /^\/api\/domestic\/(?:workspaces\/28|projects\/(?:9|11|12))\/keys$/.test(
+        path
+      )
+    ) {
+      data = []
     } else {
       throw new Error(`Unexpected path: ${path}`)
     }
@@ -102,17 +108,23 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-test('project navigation keeps the selected enterprise project and scopes account links', async () => {
+test('a workspace member follows the sidebar key link to their selected project', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
-  const router = await openUsagePage()
+  const router = await openUsagePage(undefined, 'member')
   const keys = await screen.findByRole('link', { name: 'API Keys' })
   expect(keys).toHaveAttribute(
     'href',
-    '/portal/account/keys?account_id=28&project_id=9'
+    '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
   )
   fireEvent.click(keys)
   await waitFor(() =>
     expect(router.state.location.pathname).toBe('/portal/account/keys')
+  )
+  expect(
+    await screen.findByRole('button', { name: 'Create API key' })
+  ).toBeVisible()
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/workspaces/28/keys'
   )
   expect(screen.getByRole('link', { name: '用量分析' })).toHaveAttribute(
     'href',
@@ -136,6 +148,40 @@ test('project navigation keeps the selected enterprise project and scopes accoun
   )
 })
 
+test('the sidebar sends an account manager to all keys while preserving project context', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  await openUsagePage()
+  const keys = await screen.findByRole('link', { name: 'API Keys' })
+  expect(keys).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
+  )
+  fireEvent.click(keys)
+  expect(await screen.findByText('No API keys in this account')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Create API key' })
+  ).not.toBeInTheDocument()
+  for (const selector of screen.getAllByRole('combobox', { name: 'Project' })) {
+    expect(selector).toHaveValue('all')
+  }
+  expect(screen.getByRole('link', { name: '用量分析' })).toHaveAttribute(
+    'href',
+    '/portal/account/usage?account_id=28&project_id=9'
+  )
+})
+
+test('an explicit project keys URL still opens project key creation for an account manager', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  await openUsagePage('/portal/account/keys?account_id=28&project_id=11')
+  expect(
+    await screen.findByRole('button', { name: 'Create API key' })
+  ).toBeVisible()
+  expect(await screen.findByText('No API keys in this project')).toBeVisible()
+  expect(transport.get.mock.calls.map(([path]) => path)).toContain(
+    '/api/domestic/projects/11/keys'
+  )
+})
+
 test('changing the header project updates account navigation links', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage()
@@ -155,7 +201,7 @@ test('changing the header project updates account navigation links', async () =>
 test('changing the header account replaces the previous project with the new default', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage('/portal/account/keys?account_id=28&project_id=9')
-  const header = within(await screen.findByRole('banner'))
+  const header = within(screen.getAllByRole('banner')[0])
   const account = header.getByRole('combobox', { name: 'Workspaces' })
   await waitFor(() => expect(account).toHaveValue('28'))
   expect(header.getByRole('option', { name: 'Research account' })).toBeVisible()

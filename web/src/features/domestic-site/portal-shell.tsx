@@ -157,8 +157,9 @@ function ConsoleAccountContext({
     (section === 'keys' || section === 'usage' || section === 'bills')
   const allProjects =
     canChooseAll &&
-    scope.projectId === undefined &&
-    (section !== 'keys' || scope.searchParams.get('key_scope') === 'account')
+    (section === 'keys'
+      ? scope.searchParams.get('key_scope') === 'account'
+      : scope.projectId === undefined)
   return (
     <div className='domestic-scope'>
       <div className='domestic-scope-account'>
@@ -561,10 +562,7 @@ function ConsoleShell({ section }: { section: Section }) {
                     return {
                       account_id: current.account_id,
                       project_id: current.project_id,
-                      key_scope:
-                        id === 'keys' && current.project_id === undefined
-                          ? 'account'
-                          : undefined,
+                      key_scope: id === 'keys' ? 'account' : undefined,
                     }
                   }}
                   activeOptions={{ exact: true, includeSearch: false }}

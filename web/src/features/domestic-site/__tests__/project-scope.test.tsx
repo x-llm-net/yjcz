@@ -340,7 +340,7 @@ test('identically named enterprise keys show their member or project owner', asy
   expect(within(project).getByText(/Service/)).toBeVisible()
 })
 
-test('project keys show permanent and expired states and accept an optional future expiry', async () => {
+test('project keys show permanent and stored expiry dates and default to never expiring', async () => {
   openScope('keys', 'admin', 9)
   const permanent = await screen.findByRole('row', { name: /1111/ })
   const expired = screen.getByRole('row', { name: /2222/ })
@@ -358,27 +358,61 @@ test('project keys show permanent and expired states and accept an optional futu
     target: { value: 'Trial' },
   })
   const expiry = dialog.getByRole('combobox', { name: 'Expires at' })
-  expect(expiry).toHaveValue('never')
-  expect(dialog.queryByLabelText('Expiration')).not.toBeInTheDocument()
-  fireEvent.change(expiry, { target: { value: 'custom' } })
-  const date = dialog.getByLabelText('Expiration')
-  fireEvent.change(date, { target: { value: '2000-01-01T12:00' } })
-  fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
-  expect(dialog.getByRole('alert')).toHaveTextContent(
-    'Expiration time cannot be earlier than current time'
-  )
-  expect(transport.post).not.toHaveBeenCalled()
-  const future = '2099-03-02T12:30'
-  fireEvent.change(date, { target: { value: future } })
+  expect(expiry).toHaveDisplayValue('Never expires')
+  expect(
+    within(expiry)
+      .getAllByRole('option')
+      .map((option) => option.textContent)
+  ).toEqual([
+    'Never expires',
+    '1 hour',
+    '1 Day',
+    '7 Days',
+    '30 days',
+    '90 days',
+    '180 days',
+    '1 year',
+  ])
   fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
       '/api/domestic/projects/9/keys',
-      {
-        name: 'Trial',
-        kind: 'personal',
-        expired_time: Date.parse(future) / 1000,
-      },
+      { name: 'Trial', kind: 'personal' },
+      expect.anything()
+    )
+  )
+})
+
+test.each([
+  ['1 hour', 1_900_003_600],
+  ['1 Day', 1_900_086_400],
+  ['7 Days', 1_900_604_800],
+  ['30 days', 1_902_592_000],
+  ['90 days', 1_907_776_000],
+  ['180 days', 1_915_552_000],
+  ['1 year', 1_931_536_000],
+] as const)('submits the absolute expiry for %s', async (preset, expiry) => {
+  openScope('keys', 'admin', 9)
+  fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.change(dialog.getByLabelText('Name'), {
+    target: { value: 'Temporary' },
+  })
+  const select = dialog.getByRole('combobox', { name: 'Expires at' })
+  const option = within(select).getByRole<HTMLOptionElement>('option', {
+    name: preset,
+  })
+  fireEvent.change(select, { target: { value: option.value } })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_900_000_000_456)
+  try {
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+  } finally {
+    now.mockRestore()
+  }
+  await waitFor(() =>
+    expect(transport.post).toHaveBeenCalledWith(
+      '/api/domestic/projects/9/keys',
+      { name: 'Temporary', kind: 'personal', expired_time: expiry },
       expect.anything()
     )
   )
