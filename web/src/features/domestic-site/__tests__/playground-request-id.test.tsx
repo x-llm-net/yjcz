@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -85,6 +85,10 @@ test('a dual-protocol model uses Chat Completions and copies only the gateway re
   const link = await screen.findByRole('link', { name: 'View usage' })
   const firstAnswer = screen.getByText('First answer').closest('article')
   expect(firstAnswer).toContainElement(link)
+  expect(firstAnswer).toContainElement(screen.getByText('AI-generated'))
+  expect(
+    screen.getByText('private prompt').closest('article')
+  ).not.toContainElement(screen.getByText('AI-generated'))
   expect(screen.getByText(requestId)).toBeVisible()
   expect(link).toHaveAttribute(
     'href',
@@ -152,6 +156,9 @@ test('a Responses-only model keeps text history and links to the gateway usage r
   const firstAnswer = await screen.findByText('First answer')
   const usage = screen.getByRole('link', { name: 'View usage' })
   expect(firstAnswer.closest('article')).toContainElement(usage)
+  expect(firstAnswer.closest('article')).toContainElement(
+    screen.getByText('AI-generated')
+  )
   expect(usage).toHaveAttribute(
     'href',
     '/portal/account/usage?request_id=responses%2Fid%2B1&locate_receipt=1'
@@ -204,8 +211,41 @@ test.each([
     expect(
       screen.queryByRole('link', { name: 'View usage' })
     ).not.toBeInTheDocument()
+    expect(screen.queryByText('AI-generated')).not.toBeInTheDocument()
   }
 )
+
+test('pending and failed requests do not display an AI-generated label', async () => {
+  let finishRequest: (response: Response) => void = () => {}
+  const pending = new Promise<Response>((resolve) => {
+    finishRequest = resolve
+  })
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending))
+  openLivePlayground(['openai'])
+
+  send('Question')
+  expect(screen.getByRole('status')).toHaveTextContent('等待模型回复')
+  expect(screen.queryByText('AI-generated')).not.toBeInTheDocument()
+
+  finishRequest(Response.json({}, { status: 500 }))
+  expect(await screen.findByText(/请求失败（HTTP 500）/)).toBeVisible()
+  expect(screen.queryByText('AI-generated')).not.toBeInTheDocument()
+})
+
+test('the local demo reply is explicitly identified as a simulation', () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  openLivePlayground(['openai'])
+  fireEvent.change(screen.getByRole('combobox', { name: 'Connection mode' }), {
+    target: { value: 'demo' },
+  })
+
+  send('Question')
+  const log = within(screen.getByRole('log'))
+  expect(log.getByText(/本地演示回复/)).toBeVisible()
+  expect(log.queryByText('AI-generated')).not.toBeInTheDocument()
+  expect(fetcher).not.toHaveBeenCalled()
+})
 
 test.each([
   [' \t', undefined],

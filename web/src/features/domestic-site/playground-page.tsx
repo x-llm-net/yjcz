@@ -20,6 +20,7 @@ import { ArrowUp, MessageSquare, RotateCcw, Square } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -473,11 +474,16 @@ function ChatSession(props: {
             className='domestic-play-message'
             data-role={message.role}
           >
-            <strong>
-              {message.role === 'user'
-                ? t('You', { defaultValue: '你' })
-                : props.model?.name}
-            </strong>
+            <div className='flex flex-wrap items-baseline gap-x-2'>
+              <strong>
+                {message.role === 'user'
+                  ? t('You', { defaultValue: '你' })
+                  : props.model?.name}
+              </strong>
+              {props.mode === 'live' && message.role === 'assistant' && (
+                <Badge variant='secondary'>{t('AI-generated')}</Badge>
+              )}
+            </div>
             <p>{message.content}</p>
             {message.requestId && (
               <PlaygroundRequestDetails requestId={message.requestId} />

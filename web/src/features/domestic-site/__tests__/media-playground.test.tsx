@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { MediaPlayground } from '../media-playground'
@@ -52,6 +58,9 @@ test('Seedream requests inlined images and prefers the image bytes to a CDN URL'
     'src',
     'data:image/png;base64,iVBORw0KGgoAAA=='
   )
+  const imageResult = screen.getByRole('figure')
+  expect(within(imageResult).getByText('AI-generated')).toBeVisible()
+  expect(within(imageResult).getByRole('img')).toBeVisible()
   expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute(
     'href',
     '/portal/account/usage?request_id=image-request%2B1&locate_receipt=1'
@@ -94,6 +103,7 @@ test('a rejected image result does not expose the gateway response ID', async ()
   })
   fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
   expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByText('AI-generated')).not.toBeInTheDocument()
   expect(
     screen.queryByRole('link', { name: 'View usage' })
   ).not.toBeInTheDocument()
@@ -168,6 +178,9 @@ test('resuming an interrupted H3 task downloads the original video without submi
       'blob:test-playback'
     )
   )
+  const videoResult = screen.getByRole('figure')
+  expect(within(videoResult).getByText('AI-generated')).toBeVisible()
+  expect(within(videoResult).getByLabelText('Video')).toBeVisible()
   expect(fetcher.mock.calls.map(([url, { method }]) => [method, url])).toEqual([
     ['POST', '/v1/videos'],
     ['GET', '/v1/videos/task_original%2BCase'],

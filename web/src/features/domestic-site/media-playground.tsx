@@ -20,6 +20,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Collapsible,
@@ -376,27 +377,38 @@ export function MediaPlayground(props: {
           </p>
         )}
         {imageResult?.sources.map((src) => (
-          <img
-            key={src}
-            src={src}
-            alt={t('Generated image')}
-            referrerPolicy='no-referrer'
-            className='my-2 max-h-96 max-w-full object-contain'
-            onError={() => setError('result')}
-          />
+          <figure key={src} className='relative w-fit max-w-full'>
+            <img
+              src={src}
+              alt={t('Generated image')}
+              referrerPolicy='no-referrer'
+              className='block h-auto max-h-96 w-auto max-w-full'
+              onError={() => setError('result')}
+            />
+            <figcaption className='pointer-events-none absolute start-2 bottom-2'>
+              <Badge className='bg-black/90 text-white'>
+                {t('AI-generated')}
+              </Badge>
+            </figcaption>
+          </figure>
         ))}
         {imageResult?.requestId && (
           <PlaygroundRequestDetails requestId={imageResult.requestId} />
         )}
         {video && (
-          <video
-            controls
-            playsInline
-            src={video}
-            aria-label={t('Video')}
-            className='my-2 max-h-96 max-w-full'
-            onError={() => setError('result')}
-          />
+          <figure className='flex w-fit max-w-full flex-col gap-2'>
+            <figcaption>
+              <Badge variant='secondary'>{t('AI-generated')}</Badge>
+            </figcaption>
+            <video
+              controls
+              playsInline
+              src={video}
+              aria-label={t('Video')}
+              className='max-h-96 max-w-full'
+              onError={() => setError('result')}
+            />
+          </figure>
         )}
         {error && (
           <p className='domestic-play-notice' role='alert'>
