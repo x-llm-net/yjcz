@@ -80,6 +80,7 @@ function useCampaignPage<T>(
     queryKey: ['domestic-campaign-admin', userId, url, page, size, campaignId],
     retry: false,
     gcTime: 0,
+    refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {
       const { data } = await api.get<Result<Page<T>>>(url, {
         params: { page, page_size: size, campaign_id: campaignId },
@@ -194,7 +195,7 @@ function CampaignWorkspace({ userId }: { userId: number }) {
   const [selected, setSelected] = useState<Pick<Campaign, 'id' | 'code'>>()
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState('')
-  const [now, setNow] = useState(() => Date.now() / 1000)
+  const [lastTick, setLastTick] = useState(() => Date.now())
   const {
     register,
     handleSubmit,
@@ -209,6 +210,7 @@ function CampaignWorkspace({ userId }: { userId: number }) {
     campaignPage.size
   )
   const campaignItems = campaigns.data?.items
+  const now = Math.max(lastTick, campaigns.dataUpdatedAt) / 1000
   useEffect(() => {
     const boundaries = campaignItems?.flatMap((campaign) => [
       campaign.starts_at,
@@ -218,7 +220,7 @@ function CampaignWorkspace({ userId }: { userId: number }) {
       ...(boundaries ?? []).filter((boundary) => boundary > now)
     )
     if (!Number.isFinite(next)) return
-    const updateTime = () => setNow(Date.now() / 1000)
+    const updateTime = () => setLastTick(Date.now())
     const delay = Math.min(Math.max(0, next * 1000 - Date.now()), 2 ** 31 - 1)
     const timer = window.setTimeout(updateTime, delay)
     document.addEventListener('visibilitychange', updateTime)

@@ -158,12 +158,12 @@ func SetDomesticCampaignEnabled(db *gorm.DB, id int, enabled bool) error {
 
 func (campaign DomesticCampaign) activeAt(now int64) error {
 	switch {
+	case now >= campaign.EndsAt:
+		return ErrDomesticCampaignExpired
 	case !campaign.Enabled:
 		return ErrDomesticCampaignPaused
 	case now < campaign.StartsAt:
 		return ErrDomesticCampaignNotStarted
-	case now >= campaign.EndsAt:
-		return ErrDomesticCampaignExpired
 	default:
 		return nil
 	}

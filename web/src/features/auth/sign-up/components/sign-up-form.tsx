@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -90,6 +90,7 @@ export function SignUpForm({
   initialCampaignCode?: string
 }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
   const [campaignCode, setCampaignCode] = useState(() =>
@@ -97,8 +98,12 @@ export function SignUpForm({
       ? initialCampaignCode.toUpperCase()
       : ''
   )
-  const [campaignSubmissionError, setCampaignSubmissionError] =
-    useState<ReturnType<typeof campaignErrorMessage>>()
+  const [campaignSubmissionError, setCampaignSubmissionError] = useState<{
+    message: NonNullable<ReturnType<typeof campaignErrorMessage>>
+    previewState:
+      | { dataUpdateCount: number; errorUpdateCount: number }
+      | undefined
+  }>()
   const [expiredCampaignEndsAt, setExpiredCampaignEndsAt] = useState<number>()
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
@@ -107,8 +112,9 @@ export function SignUpForm({
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
   const validCampaignCode = /^[A-Z0-9]{4}$/.test(campaignCode)
+  const campaignQueryKey = ['domestic-campaign-preview', campaignCode] as const
   const campaign = useQuery({
-    queryKey: ['domestic-campaign-preview', campaignCode],
+    queryKey: campaignQueryKey,
     enabled: validCampaignCode,
     gcTime: 0,
     retry: false,
@@ -150,10 +156,18 @@ export function SignUpForm({
   }, [campaignEndsAt])
   const campaignExpired =
     campaignEndsAt !== undefined && campaignEndsAt === expiredCampaignEndsAt
+  const previewState = queryClient.getQueryState(campaignQueryKey)
+  const currentSubmissionError =
+    campaignSubmissionError &&
+    campaignSubmissionError.previewState?.dataUpdateCount ===
+      previewState?.dataUpdateCount &&
+    campaignSubmissionError.previewState?.errorUpdateCount ===
+      previewState?.errorUpdateCount
+      ? campaignSubmissionError.message
+      : undefined
   const campaignMessage =
-    campaignSubmissionError ??
-    campaignErrorMessage(campaign.error) ??
-    (campaignExpired ? 'This campaign has ended.' : undefined)
+    (campaignExpired ? 'This campaign has ended.' : currentSubmissionError) ??
+    campaignErrorMessage(campaign.error)
 
   const { status } = useStatus()
   const {
@@ -273,8 +287,18 @@ export function SignUpForm({
         redirectToLogin(redirectTo)
       } else {
         const message = campaignErrorMessage(res)
-        setCampaignSubmissionError(message)
-        if (!message) {
+        if (message) {
+          // Discard any preview that started before the registration was rejected.
+          await queryClient.cancelQueries({
+            queryKey: campaignQueryKey,
+            exact: true,
+          })
+          setCampaignSubmissionError({
+            message,
+            previewState: queryClient.getQueryState(campaignQueryKey),
+          })
+        } else {
+          setCampaignSubmissionError(undefined)
           handleServerError(
             createServerError(res, t('Failed to create account'))
           )

@@ -353,3 +353,49 @@ test('returning to registration refreshes a recently paused campaign', async () 
     screen.getByRole('textbox', { name: /Campaign invitation code/ })
   ).toHaveValue('PAU4')
 })
+
+test('the next preview supersedes an earlier registration rejection for the same code', async () => {
+  const offer = {
+    success: true,
+    data: { title: 'Launch', amount_fen: 300 },
+  }
+  http.post
+    .mockResolvedValueOnce({ data: offer })
+    .mockResolvedValueOnce({
+      data: { success: false, message_key: 'This campaign is paused.' },
+    })
+    .mockResolvedValueOnce({ data: offer })
+    .mockResolvedValueOnce({
+      data: { success: false, message_key: 'This campaign has ended.' },
+    })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignUpForm initialCampaignCode='BACK' />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText(/Launch.*3\.00/)).toBeVisible()
+  fireEvent.change(screen.getByLabelText('Username'), {
+    target: { value: 'customer' },
+  })
+  for (const label of ['Password', 'Confirm password']) {
+    fireEvent.change(screen.getByLabelText(label, { exact: true }), {
+      target: { value: 'Correct-Horse-A9' },
+    })
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  expect(await screen.findByText('This campaign is paused.')).toBeVisible()
+  expect(screen.queryByText(/Launch.*3\.00/)).not.toBeInTheDocument()
+
+  act(() => focusManager.setFocused(false))
+  act(() => focusManager.setFocused(true))
+  expect(await screen.findByText(/Launch.*3\.00/)).toBeVisible()
+  expect(screen.getByLabelText('Username')).toHaveValue('customer')
+  expect(
+    screen.getByRole('textbox', { name: /Campaign invitation code/ })
+  ).toHaveValue('BACK')
+
+  act(() => focusManager.setFocused(false))
+  act(() => focusManager.setFocused(true))
+  expect(await screen.findByText('This campaign has ended.')).toBeVisible()
+  expect(screen.queryByText('This campaign is paused.')).not.toBeInTheDocument()
+})

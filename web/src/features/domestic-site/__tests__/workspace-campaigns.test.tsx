@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import {
   act,
   fireEvent,
@@ -28,7 +32,11 @@ function show(role: number) {
   render(
     <QueryClientProvider
       client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        new QueryClient({
+          defaultOptions: {
+            queries: { retry: false, refetchOnWindowFocus: false },
+          },
+        })
       }
     >
       <DomesticCampaigns />
@@ -37,6 +45,7 @@ function show(role: number) {
 }
 
 afterEach(() => {
+  focusManager.setFocused(undefined)
   vi.useRealTimers()
   vi.clearAllMocks()
 })
@@ -202,6 +211,52 @@ test('selected campaign filters the server ledger and pausing persists before di
     { enabled: false },
     expect.anything()
   )
+})
+
+test('returning to activity management refreshes both totals and the award ledger', async () => {
+  let issued = false
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === url) {
+      return ok({
+        page: 1,
+        page_size: 20,
+        total: 1,
+        items: [
+          {
+            id: 3,
+            title: 'Offer',
+            code: 'BACK',
+            starts_at: 1,
+            ends_at: 4102444800,
+            amount_fen: 300,
+            issued_count: issued ? 1 : 0,
+            issued_amount_fen: issued ? 300 : 0,
+            enabled: true,
+          },
+        ],
+      })
+    }
+    const recipient = {
+      id: 4,
+      account_id: 9987,
+      user_id: 146,
+      created_at: 1856000000,
+      amount_fen: 300,
+      code: 'BACK',
+    }
+    const items = issued ? [recipient] : []
+    return ok({ page: 1, page_size: 20, total: items.length, items })
+  })
+  show(ROLE.SUPER_ADMIN)
+  const row = within(await screen.findByRole('row', { name: /Offer/ }))
+  expect(row.getByRole('cell', { name: '0' })).toBeVisible()
+  expect(await screen.findByText('No awards issued yet')).toBeVisible()
+
+  act(() => focusManager.setFocused(false))
+  issued = true
+  act(() => focusManager.setFocused(true))
+  expect(await row.findByRole('cell', { name: '1' })).toBeVisible()
+  expect(await screen.findByRole('cell', { name: '9987' })).toBeVisible()
 })
 
 test('copies a registration link for the selected activity using the current origin', async () => {

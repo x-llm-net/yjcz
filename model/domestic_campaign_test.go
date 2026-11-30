@@ -40,6 +40,10 @@ func TestDomesticCampaignLifecycle(t *testing.T) {
 	require.NoError(t, SetDomesticCampaignEnabled(db, campaign.ID, false))
 	_, err = PreviewDomesticCampaign(db, input.Code)
 	assert.ErrorIs(t, err, ErrDomesticCampaignPaused)
+	require.NoError(t, db.Model(&campaign).Update("ends_at", now).Error)
+	_, err = PreviewDomesticCampaign(db, input.Code)
+	assert.ErrorIs(t, err, ErrDomesticCampaignExpired)
+	require.NoError(t, db.Model(&campaign).Update("ends_at", input.EndsAt).Error)
 	var userID int
 	err = db.Transaction(func(tx *gorm.DB) error {
 		user := User{Username: "cancel-signup", AffCode: "canc", Password: "unused"}
