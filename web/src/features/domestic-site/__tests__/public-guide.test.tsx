@@ -1,13 +1,26 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { PublicGuide } from '../public-guide'
 import { publicPreview, type PublicModel } from '../public-models'
 
-vi.mock('@/hooks/use-status', () => ({
-  useStatus: () => ({ status: { server_address: 'https://api.example.test' } }),
+const { statusFields } = vi.hoisted(() => ({
+  statusFields: { current: {} as Record<string, unknown> },
 }))
+
+vi.mock('@/hooks/use-status', () => ({
+  useStatus: () => ({
+    status: {
+      server_address: 'https://api.example.test',
+      ...statusFields.current,
+    },
+  }),
+}))
+
+afterEach(() => {
+  statusFields.current = {}
+})
 
 function guideModel(id: string, endpoints: string[]): PublicModel {
   return {
@@ -56,6 +69,42 @@ test('the FAQ reveals authentication guidance with the keyboard', async () => {
   await user.keyboard('{Enter}')
   expect(trigger).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByText(/complete active project key/)).toBeVisible()
+})
+
+test('the public guide shows published FAQs and falls back when they are disabled', async () => {
+  const user = userEvent.setup()
+  const question = 'Where do I request billing help?'
+  const answer =
+    'Send the request ID to [Billing support](https://support.example.test/billing).'
+  statusFields.current = {
+    faq_enabled: true,
+    faq: [{ question, answer }],
+  }
+  const { rerender } = render(<PublicGuide models={[]} preview={false} />)
+  const trigger = screen.getByRole('button', { name: question })
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  trigger.focus()
+  await user.keyboard('{Enter}')
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  const link = screen.getByRole('link', { name: 'Billing support' })
+  expect(link).toHaveAttribute('href', 'https://support.example.test/billing')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(screen.queryByRole('button', { name: /return 401/ })).toBeNull()
+
+  statusFields.current.faq_enabled = false
+  rerender(<PublicGuide models={[]} preview={false} />)
+  expect(screen.queryByRole('button', { name: question })).toBeNull()
+  expect(screen.getByRole('button', { name: /return 401/ })).toBeVisible()
+
+  statusFields.current.faq_enabled = true
+  rerender(
+    <PublicGuide
+      model={guideModel('deepseek-chat', ['openai'])}
+      models={[]}
+      preview={false}
+    />
+  )
+  expect(screen.queryByRole('heading', { name: 'FAQ' })).toBeNull()
 })
 
 test('the general quickstart starts with text and respects a media selection with a Responses bridge', () => {

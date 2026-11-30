@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Markdown } from '@/components/ui/markdown'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
@@ -81,6 +82,24 @@ export function PublicGuide(props: {
 }) {
   const { t } = useTranslation()
   const { status } = useStatus()
+  const publishedFaq = new Map<string, { question: string; answer: string }>()
+  if (
+    !props.model &&
+    status?.faq_enabled !== false &&
+    Array.isArray(status?.faq)
+  ) {
+    for (const item of status.faq) {
+      const question =
+        typeof item?.question === 'string' ? item.question.trim() : ''
+      const answer = typeof item?.answer === 'string' ? item.answer : ''
+      if (question && answer.trim()) {
+        publishedFaq.set(JSON.stringify([question, answer]), {
+          question,
+          answer,
+        })
+      }
+    }
+  }
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const search = new URLSearchParams(window.location.search)
   const [language, setLanguage] = useState(
@@ -503,26 +522,41 @@ export function PublicGuide(props: {
           </GuideStep>
           <h2 className='mt-8'>{t('FAQ')}</h2>
           <Accordion>
-            <AccordionItem>
-              <AccordionTrigger>
-                {t('Why did my request return 401?')}
-              </AccordionTrigger>
-              <AccordionContent>
-                {t(
-                  'Check that MODEL_API_KEY contains the complete active project key and that your request uses the authentication headers shown in the selected example.'
-                )}
-              </AccordionContent>
-            </AccordionItem>
-            <AccordionItem>
-              <AccordionTrigger>
-                {t('How do I check a video task?')}
-              </AccordionTrigger>
-              <AccordionContent>
-                {t(
-                  'Send a status request to GET /v1/videos/{id} with the ID returned when you submitted the video and the same project key.'
-                )}
-              </AccordionContent>
-            </AccordionItem>
+            {publishedFaq.size > 0 ? (
+              Array.from(publishedFaq, ([key, item]) => (
+                <AccordionItem key={key}>
+                  <AccordionTrigger className='wrap-anywhere'>
+                    {item.question}
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    <Markdown className='wrap-anywhere'>{item.answer}</Markdown>
+                  </AccordionContent>
+                </AccordionItem>
+              ))
+            ) : (
+              <>
+                <AccordionItem>
+                  <AccordionTrigger>
+                    {t('Why did my request return 401?')}
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    {t(
+                      'Check that MODEL_API_KEY contains the complete active project key and that your request uses the authentication headers shown in the selected example.'
+                    )}
+                  </AccordionContent>
+                </AccordionItem>
+                <AccordionItem>
+                  <AccordionTrigger>
+                    {t('How do I check a video task?')}
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    {t(
+                      'Send a status request to GET /v1/videos/{id} with the ID returned when you submitted the video and the same project key.'
+                    )}
+                  </AccordionContent>
+                </AccordionItem>
+              </>
+            )}
           </Accordion>
         </>
       )}
