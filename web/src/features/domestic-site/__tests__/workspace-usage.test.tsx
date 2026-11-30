@@ -100,6 +100,9 @@ test('the account ledger keeps its server totals across pages and filters by pro
   expect(await screen.findByRole('cell', { name: 'request-1' })).toBeVisible()
   expect(reads[0].path).toBe('/api/domestic/usage')
   expect(reads[0].params).not.toHaveProperty('daily')
+  expect(
+    screen.queryByRole('combobox', { name: 'Member' })
+  ).not.toBeInTheDocument()
   expect(screen.getByRole('cell', { name: 'Lab' })).toBeVisible()
   expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
@@ -230,6 +233,8 @@ test('the project summary drills into a bill while retaining the accounting mont
           data: {
             success: true,
             data: {
+              account: { id: 28, kind: 'enterprise' },
+              membership: { role: 'owner' },
               projects: [
                 { id: 7, name: 'Lab', is_default: false },
                 { id: 9, name: 'Production', is_default: false },
@@ -237,6 +242,9 @@ test('the project summary drills into a bill while retaining the accounting mont
             },
           },
         }
+      }
+      if (path === '/api/domestic/workspaces') {
+        return { data: { success: true, data: [] } }
       }
       return {
         data: {
@@ -252,6 +260,7 @@ test('the project summary drills into a bill while retaining the accounting mont
             filters: {
               keys: [{ id: 19, name: 'media' }],
               models: ['seedream'],
+              members: [{ id: 17, name: 'Former member' }],
             },
             ...(config.params.project_summary
               ? {
@@ -290,6 +299,9 @@ test('the project summary drills into a bill while retaining the accounting mont
     ).toBeVisible()
   }
 
+  fireEvent.change(screen.getByRole('combobox', { name: 'Member' }), {
+    target: { value: '17' },
+  })
   fireEvent.change(screen.getByLabelText('API Key'), {
     target: { value: '19' },
   })
@@ -303,6 +315,7 @@ test('the project summary drills into a bill while retaining the accounting mont
   const activeFilters = {
     start_timestamp: Date.parse('2028-01-31T16:00:00Z') / 1000,
     end_timestamp: Date.parse('2028-02-29T16:00:00Z') / 1000,
+    member_id: 17,
     token_id: 19,
     model_name: 'seedream',
     task_id: 'task_A',
@@ -473,7 +486,7 @@ test('the Beijing seven-day trend drills into a refund day with the same filters
   ).not.toBeInTheDocument()
 })
 
-test('applied key, model, Request ID and Task ID filter totals, rows and CSV for the selected project and month', async () => {
+test('applied member, key, model and receipt filters constrain totals, rows and CSV', async () => {
   const file = new Blob(['request_id,quota\r\n'], {
     type: 'text/csv;charset=utf-8',
   })
@@ -498,9 +511,16 @@ test('applied key, model, Request ID and Task ID filter totals, rows and CSV for
           return {
             data: {
               success: true,
-              data: { projects: [{ id: 21, name: 'App', is_default: false }] },
+              data: {
+                account: { id: 29, kind: 'enterprise' },
+                membership: { role: 'owner' },
+                projects: [{ id: 21, name: 'App', is_default: false }],
+              },
             },
           }
+        }
+        if (path === '/api/domestic/workspaces') {
+          return { data: { success: true, data: [] } }
         }
         if (path.endsWith('/export')) {
           await new Promise<void>((resolve) => {
@@ -509,6 +529,7 @@ test('applied key, model, Request ID and Task ID filter totals, rows and CSV for
           return { data: file }
         }
         const filtered =
+          config?.params?.member_id === 17 &&
           config?.params?.token_id === 9 &&
           config?.params?.model_name === 'deepseek-chat' &&
           config?.params?.request_id === 'Request-42' &&
@@ -536,6 +557,7 @@ test('applied key, model, Request ID and Task ID filter totals, rows and CSV for
               filters: {
                 keys: [{ id: 9, name: 'service' }],
                 models: ['deepseek-chat'],
+                members: [{ id: 17, name: 'Former member' }],
               },
               total: filtered ? 1 : 0,
               page: 1,
@@ -570,6 +592,9 @@ test('applied key, model, Request ID and Task ID filter totals, rows and CSV for
     expect(screen.getByText(formatLogQuota(100000))).toBeVisible()
     const apply = screen.getByRole('button', { name: 'Apply' })
     expect(apply).toBeDisabled()
+    const member = screen.getByRole('combobox', { name: 'Member' })
+    expect(member).toHaveAccessibleDescription(/creator of personal API keys/)
+    fireEvent.change(member, { target: { value: '17' } })
     fireEvent.change(screen.getByRole('combobox', { name: 'API Key' }), {
       target: { value: '9' },
     })
@@ -608,6 +633,7 @@ test('applied key, model, Request ID and Task ID filter totals, rows and CSV for
       expect.objectContaining({
         responseType: 'blob',
         params: {
+          member_id: 17,
           token_id: 9,
           model_name: 'deepseek-chat',
           request_id: 'Request-42',
@@ -630,6 +656,7 @@ test('applied key, model, Request ID and Task ID filter totals, rows and CSV for
     expect(await screen.findByText(formatLogQuota(100000))).toBeVisible()
     expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('21')
     expect(screen.getByLabelText('Billing month')).toHaveValue('2028-02')
+    expect(screen.getByRole('combobox', { name: 'Member' })).toHaveValue('0')
     expect(screen.getByRole('combobox', { name: 'API Key' })).toHaveValue('0')
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('')
     expect(request).toHaveValue('')

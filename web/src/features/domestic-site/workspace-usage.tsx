@@ -98,7 +98,11 @@ type Usage = {
     refunded_quota: number
     net_quota: number
   }[]
-  filters?: { keys: { id: number; name: string }[]; models: string[] }
+  filters?: {
+    keys: { id: number; name: string }[]
+    models: string[]
+    members?: { id: number; name: string }[]
+  }
   has_recorded_error?: boolean
 }
 
@@ -108,7 +112,13 @@ type UsageReport = {
   pagination?: { scope: string; page: number }
 }
 
-const allUsageFilters = { tokenId: 0, modelName: '', requestId: '', taskId: '' }
+const allUsageFilters = {
+  memberId: 0,
+  tokenId: 0,
+  modelName: '',
+  requestId: '',
+  taskId: '',
+}
 const daySeconds = 86_400
 const maxDailyTrendDays = 93
 const beijingDate = new Intl.DateTimeFormat('sv-SE', {
@@ -313,17 +323,24 @@ export function DomesticWorkspaceUsage(props: {
     selection.scope === filterScope && selection.linkedFilters === linkedFilters
   const applied = sameScope ? selection.applied : initialFilters
   const draft = sameScope ? selection.draft : initialFilters
+  const canFilterByMember =
+    workspace.data?.account?.kind === 'enterprise' &&
+    (scope.showAll || project?.project_role === 'admin')
+  const memberId = canFilterByMember ? applied.memberId : 0
+  const draftMemberId = canFilterByMember ? draft.memberId : 0
   const requestId = draft.requestId.trim()
   const taskId = draft.taskId.trim()
   const invalidRequestId = Boolean(requestId && !normalizeRequestId(requestId))
   const invalidTaskId = Boolean(taskId && !normalizeTaskId(taskId))
   const changed =
+    memberId !== draftMemberId ||
     applied.tokenId !== draft.tokenId ||
     applied.modelName !== draft.modelName ||
     applied.requestId !== requestId ||
     applied.taskId !== taskId
   const canClear =
     changed ||
+    memberId > 0 ||
     applied.tokenId > 0 ||
     Boolean(
       applied.modelName ||
@@ -354,6 +371,7 @@ export function DomesticWorkspaceUsage(props: {
     }
   }
   const filters = {
+    ...(memberId ? { member_id: memberId } : {}),
     ...(applied.tokenId ? { token_id: applied.tokenId } : {}),
     ...(applied.modelName ? { model_name: applied.modelName } : {}),
     ...(applied.requestId ? { request_id: applied.requestId } : {}),
@@ -419,6 +437,7 @@ export function DomesticWorkspaceUsage(props: {
     project?.project_role,
     start,
     end,
+    memberId,
     applied.tokenId,
     applied.modelName,
     applied.requestId,
@@ -457,6 +476,9 @@ export function DomesticWorkspaceUsage(props: {
       ? queryClient.getQueryData<Usage>([...usageKey, true])
       : undefined
   const result = usage.data ?? compactResult
+  const memberOptions = usage.data?.filters?.members ?? []
+  const showMemberFilter =
+    canFilterByMember && (memberOptions.length > 0 || draftMemberId > 0)
   const keyOptions = usage.data?.filters?.keys ?? []
   const modelOptions = usage.data?.filters?.models ?? []
   const loadingFilterOptions =
@@ -632,7 +654,12 @@ export function DomesticWorkspaceUsage(props: {
                     !invalidTaskId &&
                     changed
                   ) {
-                    applyFilters({ ...draft, requestId, taskId })
+                    applyFilters({
+                      ...draft,
+                      memberId: draftMemberId,
+                      requestId,
+                      taskId,
+                    })
                   }
                 }}
               >
@@ -658,6 +685,48 @@ export function DomesticWorkspaceUsage(props: {
                       : 'flex flex-wrap items-end gap-2'
                   }
                 >
+                  {showMemberFilter && (
+                    <div className='grid max-w-full min-w-0 gap-1 text-sm'>
+                      <label htmlFor='usage-member'>{t('Member')}</label>
+                      <NativeSelect
+                        id='usage-member'
+                        className='max-w-full'
+                        value={draftMemberId}
+                        disabled={usage.isPending}
+                        aria-describedby='usage-member-description'
+                        onChange={(event) =>
+                          setSelection({
+                            scope: filterScope,
+                            linkedFilters,
+                            applied,
+                            draft: {
+                              ...draft,
+                              memberId: Number(event.target.value),
+                            },
+                          })
+                        }
+                      >
+                        <NativeSelectOption value={0}>
+                          {t('All members and project keys')}
+                        </NativeSelectOption>
+                        {draftMemberId > 0 &&
+                          !memberOptions.some(
+                            (member) => member.id === draftMemberId
+                          ) && (
+                            <NativeSelectOption value={draftMemberId}>
+                              #{draftMemberId}
+                            </NativeSelectOption>
+                          )}
+                        {memberOptions.map((member) => (
+                          <NativeSelectOption key={member.id} value={member.id}>
+                            {member.name
+                              ? `${member.name} · #${member.id}`
+                              : `#${member.id}`}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                  )}
                   <label className='grid min-w-0 gap-1 text-sm'>
                     {t('API Key')}
                     <NativeSelect
@@ -723,6 +792,16 @@ export function DomesticWorkspaceUsage(props: {
                   </label>
                   {loadingFilterOptions && usage.isPending && result && (
                     <p role='status'>{t('Loading…')}</p>
+                  )}
+                  {showMemberFilter && (
+                    <p
+                      id='usage-member-description'
+                      className='text-muted-foreground basis-full text-xs'
+                    >
+                      {t(
+                        'Filters by the creator of personal API keys. Shared project keys are included in the unfiltered view.'
+                      )}
+                    </p>
                   )}
                 </div>
                 <UsageIdFilter
