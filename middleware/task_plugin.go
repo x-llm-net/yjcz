@@ -1541,16 +1541,8 @@ func renderTaskPluginQuery(
 		return
 	}
 	if !multiple && pinned.Plugin.Meta.Key == "hailuo" && renderer == "h3TaskStatus" &&
-		tasksByID[taskIDs[0]].Status == model.TaskStatusFailure &&
 		common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
-		if reply, ok := result.(map[string]any); ok {
-			message := i18n.T(c, i18n.MsgDomesticVideoGenerationFailed)
-			if task, ok := reply["task"].(map[string]any); ok {
-				task["error"] = map[string]any{"message": message}
-			} else if _, exists := reply["error"]; exists {
-				reply["error"] = map[string]any{"type": "server_error", "message": message}
-			}
-		}
+		projectDomesticH3Status(c, result, tasksByID[taskIDs[0]].Status, artifacts)
 	}
 	logger.LogDebug(
 		c,
@@ -1565,6 +1557,29 @@ func renderTaskPluginQuery(
 	if replyErr := WriteNativeReply(c, http.StatusOK, result); replyErr != nil {
 		logger.LogWarn(c, common.LogText("task_plugin subsystem=query event=render_failed generation=%d plugin=%q renderer=%q err=%q", generation, pinned.Plugin.Meta.Key, renderer, replyErr.Error()))
 		abortTaskPluginRouteError(c, http.StatusInternalServerError)
+	}
+}
+
+func projectDomesticH3Status(c *gin.Context, result any, status model.TaskStatus, artifacts map[string]any) {
+	reply, ok := result.(map[string]any)
+	if !ok {
+		return
+	}
+	task, _ := reply["task"].(map[string]any)
+	if status == model.TaskStatusFailure {
+		message := i18n.T(c, i18n.MsgDomesticVideoGenerationFailed)
+		if task != nil {
+			task["error"] = map[string]any{"message": message}
+		} else if _, exists := reply["error"]; exists {
+			reply["error"] = map[string]any{"type": "server_error", "message": message}
+		}
+	}
+	if content, ok := task["content"].(map[string]any); ok {
+		if video, ok := artifacts["video"].(map[string]any); ok {
+			content["url"] = video["url"]
+		} else {
+			delete(content, "url")
+		}
 	}
 }
 
