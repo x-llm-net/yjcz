@@ -61,7 +61,7 @@ function Chat2LinkPage() {
           ? keyError.message
           : t('No enabled tokens available')
       handleServerError(keyError, message)
-      navigate({ to: '/keys' })
+      navigate({ to: '/admin/gateway-keys' })
       return
     }
 

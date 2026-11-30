@@ -168,7 +168,11 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
                 className='domestic-enter'
                 render={
                   <a
-                    href={user || hasPreview ? '/portal/account' : '/sign-in'}
+                    href={
+                      user || hasPreview
+                        ? '/portal/account'
+                        : '/sign-in?redirect=%2Fportal%2Faccount'
+                    }
                   />
                 }
               >

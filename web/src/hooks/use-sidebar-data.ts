@@ -134,6 +134,13 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         title: t('Admin'),
         items: [
           {
+            title: t('Token Management'),
+            url: '/admin/gateway-keys',
+            configUrls: ['/keys'],
+            icon: Key,
+            requiredRole: ROLE.ADMIN,
+          },
+          {
             title: t('Channels'),
             url: '/channels',
             icon: Radio,

@@ -51,7 +51,14 @@ export function DomesticAuthPage() {
         <header className='domestic-auth-heading'>
           <h1>{t('Sign in or register')}</h1>
         </header>
-        <Button className='domestic-auth-submit' render={<a href='/sign-in' />}>
+        <Button
+          className='domestic-auth-submit'
+          render={
+            <a
+              href={`/sign-in?redirect=${encodeURIComponent(domesticPreviewPath)}`}
+            />
+          }
+        >
           {t('Sign In')}
         </Button>
         <footer className='domestic-auth-account'>

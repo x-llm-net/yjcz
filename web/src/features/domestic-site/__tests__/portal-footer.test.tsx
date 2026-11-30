@@ -15,6 +15,22 @@ afterEach(() =>
   useSystemConfigStore.getState().setConfig({ footerHtml: undefined })
 )
 
+test('the portal entry returns users to the customer console after sign-in', async () => {
+  const root = createRootRoute({
+    component: () => <DomesticPortalLayout>Portal</DomesticPortalLayout>,
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+
+  expect(
+    await screen.findByRole('button', { name: /Get started|立即开始/ })
+  ).toHaveAttribute('href', '/sign-in?redirect=%2Fportal%2Faccount')
+})
+
 test('the public portal appends sanitized footer disclosures to its existing links', async () => {
   const root = createRootRoute({
     component: () => <DomesticPortalLayout>Portal</DomesticPortalLayout>,
