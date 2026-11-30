@@ -3,6 +3,9 @@ package model
 import (
 	"database/sql/driver"
 	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 )
@@ -33,6 +36,28 @@ func (modalities *ModelInputModalities) Scan(value any) error {
 	default:
 		return fmt.Errorf("unexpected model input modalities column type %T", value)
 	}
+}
+
+func (mi *Model) normalizePublicDisplayName() error {
+	if mi.PublicDisplayName == nil {
+		return nil
+	}
+	raw := *mi.PublicDisplayName
+	for _, char := range raw {
+		if unicode.IsControl(char) || unicode.Is(unicode.Zl, char) || unicode.Is(unicode.Zp, char) {
+			return common.NewMessage("Invalid request parameter format")
+		}
+	}
+	name := strings.TrimSpace(raw)
+	if name != "" && mi.NameRule != NameRuleExact {
+		return common.NewMessage("Invalid request parameter format")
+	}
+	const limit = 80
+	if utf8.RuneCountInString(name) > limit {
+		return common.NewMessage("Enter at most {{count}} characters", map[string]any{"count": limit})
+	}
+	mi.PublicDisplayName = &name
+	return nil
 }
 
 func (mi *Model) validPublicSpecs() bool {

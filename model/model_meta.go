@@ -36,6 +36,7 @@ type Model struct {
 	Id                 int            `json:"id"`
 	ModelName          string         `json:"model_name" gorm:"size:128;not null;uniqueIndex:uk_model_name_delete_at,priority:1"`
 	Description        string         `json:"description,omitempty" gorm:"type:text"`
+	PublicDisplayName  *string        `json:"public_display_name,omitempty" gorm:"size:80"`
 	PublicDescription  *string        `json:"public_description,omitempty" gorm:"type:text"`
 	Icon               string         `json:"icon,omitempty" gorm:"type:varchar(128)"`
 	Tags               string         `json:"tags,omitempty" gorm:"type:varchar(255)"`
@@ -239,6 +240,9 @@ func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offs
 }
 
 func (mi *Model) Insert() error {
+	if err := mi.normalizePublicDisplayName(); err != nil {
+		return err
+	}
 	if !mi.validPublicSpecs() {
 		return common.NewMessage("Invalid request parameter format")
 	}
@@ -267,6 +271,9 @@ func IsModelNameDuplicated(id int, name string) (bool, error) {
 }
 
 func (mi *Model) Update() error {
+	if err := mi.normalizePublicDisplayName(); err != nil {
+		return err
+	}
 	if !mi.validPublicSpecs() {
 		return common.NewMessage("Invalid request parameter format")
 	}
@@ -276,7 +283,10 @@ func (mi *Model) Update() error {
 		}
 		mi.UpdatedTime = common.GetTimestamp()
 		fields := []string{"model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "name_rule", "updated_time"}
-		// Older clients omit the field. An explicit empty string clears it.
+		// Older clients omit the public text fields. An explicit empty string clears them.
+		if mi.PublicDisplayName != nil {
+			fields = append(fields, "public_display_name")
+		}
 		if mi.PublicDescription != nil {
 			fields = append(fields, "public_description")
 		}

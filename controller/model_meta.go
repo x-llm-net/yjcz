@@ -173,6 +173,7 @@ func UpdateModelMeta(c *gin.Context) {
 	}
 
 	if statusOnly {
+		m.PublicDisplayName = nil
 		m.PublicDescription = nil
 		m.ContextLength = nil
 		m.MaxOutputTokens = nil

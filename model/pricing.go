@@ -30,6 +30,7 @@ type Pricing struct {
 	BillingPluginVariants  []PricingPluginVariant               `json:"billing_plugin_variants,omitempty"`
 	ModelName              string                               `json:"model_name"`
 	Description            string                               `json:"description,omitempty"`
+	PublicDisplayName      string                               `json:"-"`
 	PublicDescription      string                               `json:"-"`
 	ContextLength          *int32                               `json:"-"`
 	MaxOutputTokens        *int32                               `json:"-"`
@@ -381,6 +382,9 @@ func updatePricing() {
 			}
 			pricing.Description = meta.Description
 			if meta.NameRule == NameRuleExact {
+				if meta.PublicDisplayName != nil {
+					pricing.PublicDisplayName = *meta.PublicDisplayName
+				}
 				if meta.PublicDescription != nil {
 					pricing.PublicDescription = *meta.PublicDescription
 				}
