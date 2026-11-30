@@ -99,6 +99,7 @@ export function SignUpForm({
   )
   const [campaignSubmissionError, setCampaignSubmissionError] =
     useState<ReturnType<typeof campaignErrorMessage>>()
+  const [expiredCampaignEndsAt, setExpiredCampaignEndsAt] = useState<number>()
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
@@ -111,11 +112,11 @@ export function SignUpForm({
     enabled: validCampaignCode,
     gcTime: 0,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: 'always',
     meta: { errorToast: false },
     queryFn: async ({ signal }) => {
       const response = await api.post<
-        ApiResponse<{ title: string; amount_fen: number }>
+        ApiResponse<{ title: string; amount_fen: number; ends_at?: number }>
       >(
         '/api/domestic/campaigns/preview',
         { code: campaignCode },
@@ -126,8 +127,33 @@ export function SignUpForm({
       return preview
     },
   })
+  const campaignEndsAt = campaign.data?.ends_at
+  useEffect(() => {
+    if (
+      typeof campaignEndsAt !== 'number' ||
+      !Number.isFinite(campaignEndsAt)
+    ) {
+      return
+    }
+    const deadline = campaignEndsAt * 1000
+    let timer: number
+    const checkExpiry = () => {
+      const delay = deadline - Date.now()
+      if (delay <= 0) {
+        setExpiredCampaignEndsAt(campaignEndsAt)
+      } else {
+        timer = window.setTimeout(checkExpiry, Math.min(delay, 2 ** 31 - 1))
+      }
+    }
+    checkExpiry()
+    return () => window.clearTimeout(timer)
+  }, [campaignEndsAt])
+  const campaignExpired =
+    campaignEndsAt !== undefined && campaignEndsAt === expiredCampaignEndsAt
   const campaignMessage =
-    campaignSubmissionError ?? campaignErrorMessage(campaign.error)
+    campaignSubmissionError ??
+    campaignErrorMessage(campaign.error) ??
+    (campaignExpired ? 'This campaign has ended.' : undefined)
 
   const { status } = useStatus()
   const {
@@ -486,7 +512,10 @@ export function SignUpForm({
             {campaignCode &&
               !validCampaignCode &&
               t('Enter four letters or digits.')}
-            {validCampaignCode && campaign.isLoading && t('Loading…')}
+            {validCampaignCode &&
+              campaign.isFetching &&
+              !campaignMessage &&
+              t('Loading…')}
             {validCampaignCode && campaignMessage && t(campaignMessage)}
             {validCampaignCode &&
               campaign.isError &&
@@ -494,6 +523,7 @@ export function SignUpForm({
               t('Edit or clear the campaign code to continue.')}
             {validCampaignCode &&
               campaign.isSuccess &&
+              !campaign.isFetching &&
               !campaignMessage &&
               t('{{name}} · ¥{{credit}} registration credit', {
                 name: campaign.data.title,

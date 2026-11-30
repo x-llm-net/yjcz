@@ -16,10 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { SignUpForm } from './sign-up-form'
 
@@ -54,6 +58,11 @@ beforeEach(() => {
   http.post.mockReset()
   useStatus.mockReturnValue({ status: { oauth_register_enabled: false } })
   nextToken.mockReset().mockReturnValueOnce('first').mockReturnValueOnce('next')
+})
+
+afterEach(() => {
+  focusManager.setFocused(undefined)
+  vi.useRealTimers()
 })
 
 test('renews human verification after a campaign ends during signup and preserves the form on retry', async () => {
@@ -279,4 +288,68 @@ test('opens ordinary registration when a link contains a malformed code', () => 
     screen.getByRole('textbox', { name: /Campaign invitation code/ })
   ).toHaveValue('')
   expect(http.post).not.toHaveBeenCalled()
+})
+
+test('a preview shows the campaign ending at its deadline without another request', async () => {
+  vi.useFakeTimers()
+  const now = new Date('2027-01-01T00:00:00Z')
+  vi.setSystemTime(now)
+  http.post.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        title: 'Launch',
+        amount_fen: 300,
+        ends_at: now.getTime() / 1000 + 5,
+      },
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignUpForm initialCampaignCode='END4' />
+    </QueryClientProvider>
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20)
+  })
+  expect(screen.getByText(/Launch.*3\.00/)).toBeVisible()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(4980)
+  })
+  expect(screen.getByText('This campaign has ended.')).toBeVisible()
+  expect(screen.queryByText(/Launch.*3\.00/)).not.toBeInTheDocument()
+  expect(http.post).toHaveBeenCalledTimes(1)
+})
+
+test('returning to registration refreshes a recently paused campaign', async () => {
+  let finishPreview: (value: unknown) => void = () => {}
+  http.post
+    .mockResolvedValueOnce({
+      data: { success: true, data: { title: 'Launch', amount_fen: 300 } },
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPreview = resolve
+        })
+    )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignUpForm initialCampaignCode='PAU4' />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText(/Launch.*3\.00/)).toBeVisible()
+  act(() => focusManager.setFocused(false))
+  act(() => focusManager.setFocused(true))
+  await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2))
+  await waitFor(() =>
+    expect(screen.queryByText(/Launch.*3\.00/)).not.toBeInTheDocument()
+  )
+  finishPreview({
+    data: { success: false, message_key: 'This campaign is paused.' },
+  })
+  expect(await screen.findByText('This campaign is paused.')).toBeVisible()
+  expect(
+    screen.getByRole('textbox', { name: /Campaign invitation code/ })
+  ).toHaveValue('PAU4')
 })

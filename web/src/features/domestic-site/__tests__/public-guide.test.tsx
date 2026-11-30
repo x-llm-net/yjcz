@@ -156,6 +156,47 @@ test('the general guide includes models that only support Messages', () => {
   expect(screen.getByText('POST /v1/messages')).toBeVisible()
 })
 
+test('the API Keys link carries the selected example and the guide restores it', () => {
+  const home = window.location.href
+  const defaultModel = guideModel('deepseek-chat', ['openai'])
+  const selectedModel = guideModel('kimi-native', ['openai', 'anthropic'])
+  const models = [defaultModel, selectedModel]
+  const target =
+    '/portal/docs?model=kimi-native&endpoint=%2Fv1%2Fmessages&stream=1&language=Python#quickstart'
+  const { unmount } = render(<PublicGuide models={models} preview={false} />)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
+    target: { value: 'kimi-native' },
+  })
+  fireEvent.change(screen.getByRole('combobox', { name: 'API endpoint' }), {
+    target: { value: '/v1/messages' },
+  })
+  fireEvent.click(screen.getByRole('switch', { name: 'Streaming' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Python' }))
+  const keys = new URL(
+    (screen.getByRole('link', { name: 'API Keys' }) as HTMLAnchorElement).href
+  )
+  expect(keys.pathname).toBe('/portal/account/keys')
+  expect(keys.searchParams.get('return_to')).toBe(target)
+  unmount()
+
+  try {
+    window.history.replaceState(null, '', target)
+    render(<PublicGuide models={models} preview={false} />)
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+      'kimi-native'
+    )
+    expect(screen.getByRole('combobox', { name: 'API endpoint' })).toHaveValue(
+      '/v1/messages'
+    )
+    expect(screen.getByRole('switch', { name: 'Streaming' })).toBeChecked()
+    expect(
+      screen.getByRole('button', { name: 'Python', pressed: true })
+    ).toBeVisible()
+  } finally {
+    window.history.replaceState(null, '', home)
+  }
+})
+
 test.each([
   ['openai', '/v1/chat/completions', 'Authorization'],
   ['anthropic', '/v1/messages', 'x-api-key'],

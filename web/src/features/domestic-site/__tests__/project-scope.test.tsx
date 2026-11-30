@@ -17,13 +17,15 @@ vi.mock('@/lib/api', () => ({ api: transport }))
 function openScope(
   section: 'keys' | 'bills',
   role: 'admin' | 'member',
-  projectId: number
+  projectId: number,
+  returnTo?: string
 ) {
-  window.history.replaceState(
-    null,
-    '',
-    `/portal/account/${section}?account_id=28&project_id=${projectId}`
-  )
+  const search = new URLSearchParams({
+    account_id: '28',
+    project_id: String(projectId),
+  })
+  if (returnTo) search.set('return_to', returnTo)
+  window.history.replaceState(null, '', `/portal/account/${section}?${search}`)
   transport.get.mockImplementation(async (path: string) => {
     let data: unknown
     if (path === '/api/domestic/workspaces/28') {
@@ -236,6 +238,45 @@ test('downloads the newly created key only while the success dialog is open', as
     vi.unstubAllGlobals()
   }
 })
+
+test.each([
+  [
+    '/portal/models/kimi-native?endpoint=%2Fv1%2Fmessages&stream=1&language=Python#quickstart',
+    true,
+  ],
+  ['/portal/docs?model=deepseek-chat&language=cURL#quickstart', true],
+  ['https://example.test/portal/docs#quickstart', false],
+  ['/portal/account/keys#quickstart', false],
+  ['/portal/models#quickstart', false],
+  [undefined, false],
+] as const)(
+  'key creation gives a quickstart action only for an approved return location (%s)',
+  async (returnTo, allowed) => {
+    openScope('keys', 'member', 9, returnTo)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Create API key' })
+    )
+    const create = within(screen.getByRole('dialog'))
+    fireEvent.change(create.getByLabelText('Name'), {
+      target: { value: 'Trial' },
+    })
+    fireEvent.click(create.getByRole('button', { name: 'Create' }))
+    const success = within(
+      await screen.findByRole('dialog', {
+        name: 'API Key created successfully',
+      })
+    )
+    expect(
+      success.getByRole('button', { name: 'Copy secret key' })
+    ).toBeVisible()
+    const action = success.queryByRole('link', { name: 'Quick start' })
+    if (allowed) {
+      expect(action).toHaveAttribute('href', returnTo)
+    } else {
+      expect(action).not.toBeInTheDocument()
+    }
+  }
+)
 
 test('identically named enterprise keys show their member or project owner', async () => {
   openScope('keys', 'admin', 9)

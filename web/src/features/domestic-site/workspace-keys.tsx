@@ -17,15 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Plus } from 'lucide-react'
+import { ArrowLeft, Download, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CopyButton } from '@/components/copy-button'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
 import { api } from '@/lib/api'
 import {
   getServerErrorMessage,
@@ -75,6 +76,19 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
     scope.searchParams.get('key_scope') === 'account'
   const canManage =
     allProjects || scope.isOwner || project?.project_role === 'admin'
+  const returnTarget = sanitizeAuthRedirect(
+    scope.searchParams.get('return_to'),
+    window.location.origin
+  )
+  const quickstartURL = returnTarget
+    ? new URL(returnTarget, window.location.origin)
+    : undefined
+  const quickstart =
+    quickstartURL?.hash === '#quickstart' &&
+    (quickstartURL.pathname === '/portal/docs' ||
+      /^\/portal\/models\/[^/]+$/.test(quickstartURL.pathname))
+      ? (returnTarget ?? undefined)
+      : undefined
   return (
     <section className='dc'>
       <PageTitle
@@ -152,6 +166,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
                   userId={userId}
                   canManage={canManage}
                   enterprise={account.kind === 'enterprise'}
+                  quickstart={quickstart}
                 />
               )}
             </>
@@ -168,6 +183,7 @@ function ProjectKeys(props: {
   userId: number
   canManage: boolean
   enterprise: boolean
+  quickstart?: string
 }) {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
@@ -542,7 +558,18 @@ function ProjectKeys(props: {
             </Button>
           </div>
         )}
-        <Button onClick={() => setSecret('')}>{t('Close')}</Button>
+        <div className='flex flex-wrap gap-2'>
+          <Button onClick={() => setSecret('')}>{t('Close')}</Button>
+          {props.quickstart && (
+            <a
+              className={buttonVariants({ variant: 'outline' })}
+              href={props.quickstart}
+            >
+              <ArrowLeft aria-hidden='true' />
+              {t('Quick start')}
+            </a>
+          )}
+        </div>
       </ConsoleDialog>
       <ConfirmDialog
         open={Boolean(toDisable)}

@@ -47,8 +47,16 @@ type domesticCatalogModel struct {
 
 func GetDomesticCatalog(c *gin.Context) {
 	group := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	if group == "" {
+		// A new account's project key inherits the registration group.
+		group = "default"
+	}
 	prices := model.DomesticListedPricing(slices.Collect(maps.Keys(service.GetUserUsableGroups(group))))
-	if err := model.CompleteDomesticMediaEndpoints(c.Request.Context(), prices); err != nil {
+	var endpointGroups []string
+	if c.GetInt("role") < common.RoleRootUser {
+		endpointGroups = []string{group}
+	}
+	if err := model.CompleteDomesticMediaEndpoints(c.Request.Context(), prices, endpointGroups...); err != nil {
 		common.SysError("domestic catalog endpoints: " + err.Error())
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false})
 		return

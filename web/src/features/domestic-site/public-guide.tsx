@@ -15,10 +15,11 @@ import { Switch } from '@/components/ui/switch'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useStatus } from '@/hooks/use-status'
 
-import type { PublicModel } from './public-models'
+import { modelHref, type PublicModel } from './public-models'
 
 const geminiPath = '/v1beta/models/{model}:generateContent'
 const geminiStreamPath = '/v1beta/models/{model}:streamGenerateContent'
+const exampleLanguages = ['cURL', 'Python', 'JavaScript'] as const
 
 const guideProtocols = [
   { type: 'openai-video', path: '/v1/videos' },
@@ -81,10 +82,17 @@ export function PublicGuide(props: {
   const { t } = useTranslation()
   const { status } = useStatus()
   const { copiedText, copyToClipboard } = useCopyToClipboard()
-  const [language, setLanguage] = useState('cURL')
-  const [selected, setSelected] = useState('')
-  const [selectedProtocol, setSelectedProtocol] = useState('')
-  const [streaming, setStreaming] = useState(false)
+  const search = new URLSearchParams(window.location.search)
+  const [language, setLanguage] = useState(
+    () =>
+      exampleLanguages.find((value) => value === search.get('language')) ??
+      'cURL'
+  )
+  const [selected, setSelected] = useState(() => search.get('model') ?? '')
+  const [selectedProtocol, setSelectedProtocol] = useState(
+    () => search.get('endpoint') ?? ''
+  )
+  const [streaming, setStreaming] = useState(() => search.get('stream') === '1')
   const streamingId = useId()
   const guideModels = props.models.filter((m) => guideEndpoints(m).length > 0)
   const model =
@@ -272,6 +280,17 @@ export function PublicGuide(props: {
   }
   const statusCode = statusLines[language].join('\n')
   const code = lines[language].join('\n')
+  let keysHref = '/portal/account/keys'
+  if (model) {
+    const guidePath = props.model ? modelHref(props.model.id) : '/portal/docs'
+    const selection = new URLSearchParams()
+    if (!props.model) selection.set('model', model.id)
+    selection.set('endpoint', endpoint)
+    if (textStream) selection.set('stream', '1')
+    selection.set('language', language)
+    const quickstart = `${guidePath}?${selection}#quickstart`
+    keysHref += `?${new URLSearchParams({ return_to: quickstart })}`
+  }
   return (
     <section className='dp-guide dp-panel' id='quickstart'>
       <h2>{t('Quick start', { defaultValue: '快速开始' })}</h2>
@@ -318,7 +337,7 @@ export function PublicGuide(props: {
             'Copy the new key when it appears and save it as MODEL_API_KEY on your server.'
           )}
         </p>
-        <GuideLink href='/portal/account/keys'>{t('API Keys')}</GuideLink>
+        <GuideLink href={keysHref}>{t('API Keys')}</GuideLink>
       </GuideStep>
       {!props.model && (
         <GuideStep number={5} title={t('Check your balance')}>
@@ -401,7 +420,7 @@ export function PublicGuide(props: {
             </Button>
           </div>
           <div className='dp-code-tabs'>
-            {Object.keys(lines).map((l) => (
+            {exampleLanguages.map((l) => (
               <button
                 type='button'
                 aria-pressed={language === l}

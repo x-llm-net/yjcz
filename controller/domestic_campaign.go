@@ -62,7 +62,7 @@ func PreviewDomesticCampaign(c *gin.Context) {
 		writeDomesticCampaignError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"title": campaign.Title, "amount_fen": campaign.AmountFen})
+	common.ApiSuccess(c, gin.H{"title": campaign.Title, "amount_fen": campaign.AmountFen, "ends_at": campaign.EndsAt})
 }
 
 func CreateDomesticCampaign(c *gin.Context) {

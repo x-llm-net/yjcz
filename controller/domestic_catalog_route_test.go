@@ -10,11 +10,83 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDomesticCatalogMatchesCustomerProjectGroups(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	db := setupModelListControllerTestDB(t)
+	originalGroups := setting.UserUsableGroups2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
+
+	const shared, exclusive = "deepseek-chat", "qwen-vip-only"
+	for _, fixture := range []struct {
+		group, name, path string
+	}{
+		{"default", shared, "/v1/chat/completions"},
+		{"vip", shared, "/v1/responses"},
+		{"vip", exclusive, "/v1/responses"},
+	} {
+		row := model.Channel{Type: constant.ChannelTypeAdvancedCustom, Group: fixture.group, Models: fixture.name, Status: common.ChannelStatusEnabled}
+		row.SetOtherSettings(dto.ChannelOtherSettings{AdvancedCustom: &dto.AdvancedCustomConfig{
+			Routes: []dto.AdvancedCustomRoute{{IncomingPath: fixture.path, UpstreamPath: fixture.path}},
+		}})
+		require.NoError(t, db.Create(&row).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: fixture.group, Model: fixture.name, ChannelId: row.Id, Enabled: true}).Error)
+	}
+	model.InvalidatePricingCache()
+
+	for _, tc := range []struct {
+		name, group string
+		role        int
+		want        map[string][]constant.EndpointType
+	}{
+		{"visitor", "", 0, map[string][]constant.EndpointType{shared: {constant.EndpointTypeOpenAI}}},
+		{"new account", "default", common.RoleCommonUser, map[string][]constant.EndpointType{shared: {constant.EndpointTypeOpenAI}}},
+		{"VIP customer", "vip", common.RoleCommonUser, map[string][]constant.EndpointType{shared: {constant.EndpointTypeOpenAIResponse}, exclusive: {constant.EndpointTypeOpenAIResponse}}},
+		{"discount operator", "default", common.RoleRootUser, map[string][]constant.EndpointType{shared: {constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse}, exclusive: {constant.EndpointTypeOpenAIResponse}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/domestic/catalog", nil)
+			c.Set("role", tc.role)
+			common.SetContextKey(c, constant.ContextKeyUserGroup, tc.group)
+			GetDomesticCatalog(c)
+			require.Equal(t, http.StatusOK, recorder.Code)
+			var payload struct {
+				Data []domesticCatalogModel `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+			require.Len(t, payload.Data, len(tc.want))
+			for _, row := range payload.Data {
+				assert.ElementsMatch(t, tc.want[row.ModelName], row.SupportedEndpointTypes, row.ModelName)
+			}
+			if tc.role != common.RoleCommonUser {
+				return
+			}
+			keyRecorder := httptest.NewRecorder()
+			keyContext, _ := gin.CreateTestContext(keyRecorder)
+			keyContext.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+			common.SetContextKey(keyContext, constant.ContextKeyDomesticProjectKey, true)
+			common.SetContextKey(keyContext, constant.ContextKeyUserGroup, tc.group)
+			ListModels(keyContext, constant.ChannelTypeOpenAI)
+			models := decodeListModelsPayload(t, keyRecorder).Data
+			require.Len(t, models, len(tc.want))
+			for _, row := range models {
+				assert.ElementsMatch(t, tc.want[row.Id], row.SupportedEndpointTypes, row.Id)
+			}
+		})
+	}
+}
 
 func TestDomesticModelDiscoveryScopesProtocolsToUsableChannels(t *testing.T) {
 	withSelfUseModeEnabled(t)
@@ -249,6 +321,9 @@ func TestDomesticMediaDiscoveryKeepsNewAPIRelayAndBoundTaskProtocols(t *testing.
 func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	withSelfUseModeDisabled(t)
 	db := setupModelListControllerTestDB(t)
+	originalGroups := setting.UserUsableGroups2JSONString()
+	t.Cleanup(func() { require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups)) })
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
 	const alias, source = "MiniMax-Hailuo-promo", "MiniMax-H3"
 	const standardPrice = `u("seconds") * 0.01`
 	const overridePrice = `u("seconds") * 0.04`
@@ -335,6 +410,12 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	addChannel("unlisted-catalog-group", mappedEndpoint)
 	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
 	require.Nil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
+	addChannel("vip", mappedEndpoint)
+	sharedQuote := readCatalog()
+	assert.False(t, sharedQuote.PricingAvailable)
+	assert.Empty(t, sharedQuote.MediaPrices)
+	assert.Contains(t, sharedQuote.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+	require.NotNil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
 	addChannel("default", mappedEndpoint)
 	conflicting := readCatalog()
 	assert.False(t, conflicting.PricingAvailable)

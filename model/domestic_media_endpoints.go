@@ -18,7 +18,9 @@ import (
 // CompleteDomesticMediaEndpoints scopes the catalog to enabled channels in the
 // caller's groups. It also resolves media prices for those exact channels using
 // the same public model and mapped model precedence as task submission.
-func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error {
+// When endpointGroups is set, only those groups contribute callable endpoints.
+// Price variants still use all eligible groups to enforce the shared quote.
+func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing, endpointGroups ...string) error {
 	type route struct {
 		endpoint constant.EndpointType
 		path     string
@@ -109,6 +111,7 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 		if entry == nil || !slices.Contains(prices[entry.index].EnableGroup, row.Group) {
 			continue
 		}
+		advertise := len(endpointGroups) == 0 || slices.Contains(endpointGroups, row.Group)
 		channel := Channel{Type: row.ChannelType, Setting: row.Setting, OtherSettings: row.Settings, ModelMapping: row.ModelMapping}
 		mappingJSON := channel.GetModelMapping()
 		if !DomesticChannelModelAllowed(mappingJSON, row.Model) {
@@ -172,7 +175,7 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 			case strings.Contains(row.Model, ":"):
 				relayEndpoints = slices.Delete(relayEndpoints, index, index+1)
 			case relayConfig == nil || relayConfig.SupportsPathForModel(path+":generateContent", row.Model):
-				entry.geminiSync = true
+				entry.geminiSync = entry.geminiSync || advertise
 			case !relayConfig.SupportsPathForModel(path+":streamGenerateContent", row.Model):
 				relayEndpoints = slices.Delete(relayEndpoints, index, index+1)
 			}
@@ -183,9 +186,11 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 				entry.ordinaryMedia = true
 			}
 		}
-		for _, endpoint := range append(relayEndpoints, taskEndpoints...) {
-			if !slices.Contains(price.SupportedEndpointTypes, endpoint) {
-				price.SupportedEndpointTypes = append(price.SupportedEndpointTypes, endpoint)
+		if advertise {
+			for _, endpoint := range append(relayEndpoints, taskEndpoints...) {
+				if !slices.Contains(price.SupportedEndpointTypes, endpoint) {
+					price.SupportedEndpointTypes = append(price.SupportedEndpointTypes, endpoint)
+				}
 			}
 		}
 		if len(pricePlugins) == 0 {
