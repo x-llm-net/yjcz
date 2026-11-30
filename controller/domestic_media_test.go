@@ -98,6 +98,11 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 			request: `{"model":"MiniMax-H3","prompt":"scene","seconds":10,"resolution":"768P"}`,
 			submit:  `{"task_id":"vendor-h3"}`, poll: `{"task":{"id":"vendor-h3","status":"failed","error":{"message":"render failed"}}}`, channelType: constant.ChannelTypeMiniMax, reservation: 50000, charge: 0,
 		},
+		{
+			name: "hailuo-equal-charge", model: hailuo, plugin: "hailuo", path: "/v1/videos", vendorPath: "/v2/video_generation",
+			request: `{"model":"MiniMax-H3","prompt":"scene","seconds":10,"resolution":"768P"}`,
+			submit:  `{"task_id":"vendor-h3"}`, poll: `{"task":{"id":"vendor-h3","status":"succeeded","usage":{"output_seconds":10}}}`, channelType: constant.ChannelTypeMiniMax, reservation: 50000, charge: 50000,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +192,9 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 				for _, rate := range prices {
 					if rate.Kind == "output_video" && rate.Resolution == "768P" {
 						reservationUSD = 10 * rate.USDPerUnit
-						if tc.charge > 0 {
+						if tc.name == "hailuo-equal-charge" {
+							actualUSD = 10 * rate.USDPerUnit
+						} else if tc.charge > 0 {
 							actualUSD = 6.5 * rate.USDPerUnit
 						}
 					}
@@ -200,6 +207,7 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.request))
 			c.Request.Header.Set("Content-Type", "application/json")
 			c.Set("username", user.Username)
+			c.Set(common.RequestIdKey, tc.name)
 			common.SetContextKey(c, constant.ContextKeyUserId, user.Id)
 			common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
 			common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
@@ -248,7 +256,7 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 			assert.Equal(t, initialQuota-tc.charge, user.Quota)
 			var logs []model.Log
 			require.NoError(t, db.Where("user_id = ? AND type IN ?", user.Id, []int{model.LogTypeConsume, model.LogTypeRefund}).Order("id ASC").Find(&logs).Error)
-			if tc.poll == "" {
+			if tc.poll == "" || tc.charge == tc.reservation {
 				require.Len(t, logs, 1)
 				assert.Equal(t, model.LogTypeConsume, logs[0].Type)
 				assert.Equal(t, tc.charge, logs[0].Quota)
@@ -289,6 +297,13 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 				assert.Nil(t, ledger.Items[0].MediaUsage)
 				assert.Empty(t, ledger.Items[0].MediaUsageStage)
 				assert.Equal(t, "estimated", ledger.Items[1].MediaUsageStage)
+			case "hailuo-equal-charge":
+				require.NotNil(t, ledger.Items[0].MediaUsage)
+				require.NotNil(t, ledger.Items[0].MediaUsage.Seconds)
+				assert.Equal(t, "settled", ledger.Items[0].MediaUsageStage)
+				assert.Equal(t, 10.0, *ledger.Items[0].MediaUsage.Seconds)
+				assert.Empty(t, ledger.Items[0].MediaUsage.Resolution)
+				assert.Zero(t, ledger.RefundedQuota)
 			}
 			byRequest, err := model.GetDomesticUsage(db, db, user.Id, 0, model.DomesticUsageQuery{RequestID: ledger.Items[0].RequestID, Page: 1, PageSize: 20})
 			require.NoError(t, err)

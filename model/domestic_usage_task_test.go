@@ -13,7 +13,7 @@ import (
 func TestDomesticUsageTaskMatchesAuthorizedLedgerEvents(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, MigrateDomesticKeys(db))
-	require.NoError(t, db.AutoMigrate(&Log{}))
+	require.NoError(t, db.AutoMigrate(&Log{}, &Task{}))
 	owner, err := GetDomesticWorkspace(db, 1)
 	require.NoError(t, err)
 	foreign, err := GetDomesticWorkspace(db, 2)
@@ -90,6 +90,7 @@ func TestDomesticUsageTaskMatchesAuthorizedLedgerEvents(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, legacy.Items, 1)
 	assert.Equal(t, q.TaskID, legacy.Items[0].TaskID)
+	assert.Nil(t, legacy.Items[0].MediaUsage)
 	q.TaskID = strings.Repeat("例", 64)
 	_, err = GetDomesticUsage(db, db, 1, projectID, q)
 	assert.ErrorIs(t, err, ErrDomesticUsageQuery)

@@ -16,6 +16,7 @@ import (
 	taskdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -441,6 +442,10 @@ func pollTaskBatch(ctx context.Context, adaptor BatchTaskPollingAdaptor, channel
 
 		isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
 		terminalTransition := isDone && snap.Status != task.Status
+		var usage *polledTaskUsage
+		if terminalTransition {
+			usage = preparePolledTaskUsage(task, &responseItem.TaskInfo)
+		}
 		won, updateErr := task.UpdateWithStatus(snap.Status)
 		if updateErr != nil {
 			common.SysLog(common.LogText("UpdateSunoTask task error: %s", updateErr.Error()))
@@ -451,7 +456,7 @@ func pollTaskBatch(ctx context.Context, adaptor BatchTaskPollingAdaptor, channel
 			continue
 		}
 		if terminalTransition {
-			finalizeTerminalTask(ctx, adaptor, task, &responseItem.TaskInfo)
+			finalizeTerminalTask(ctx, adaptor, task, &responseItem.TaskInfo, usage)
 		}
 	}
 	return nil
@@ -679,7 +684,9 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
+	var usage *polledTaskUsage
 	if isDone && snap.Status != task.Status {
+		usage = preparePolledTaskUsage(task, taskResult)
 		won, err := task.UpdateWithStatus(snap.Status)
 		if err != nil {
 			logger.LogError(ctx, common.LogText("UpdateWithStatus failed for task %s: %s", task.TaskID, err.Error()))
@@ -698,20 +705,51 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	if shouldFinalizeBilling {
-		finalizeTerminalTask(ctx, adaptor, task, taskResult)
+		finalizeTerminalTask(ctx, adaptor, task, taskResult, usage)
 	}
 
 	return nil
 }
 
 // finalizeTerminalTask 终态统一收尾（状态 CAS 赢家调用，恰好一次）：采样 + 结算 + 失败兜底退款。
-func finalizeTerminalTask(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo) {
+func finalizeTerminalTask(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo, usage *polledTaskUsage) {
 	perfmetrics.RecordTaskResult(task, taskResult)
-	billingSettled := settleTaskBillingOnComplete(ctx, adaptor, task, taskResult)
+	billingSettled := true
+	if usage != nil {
+		applyPolledTaskUsage(ctx, task, usage.result, usage.facts, usage.err)
+	} else {
+		billingSettled = settleTaskBillingOnComplete(ctx, adaptor, task, taskResult)
+	}
 	if task.Status == model.TaskStatusFailure && !billingSettled && task.Quota != 0 {
 		RefundTaskQuota(ctx, task, task.FailReason)
 	}
 	reportFinalTask(task)
+}
+
+type polledTaskUsage struct {
+	result billingexpr.TieredResult
+	facts  map[string]any
+	err    error
+}
+
+// preparePolledTaskUsage records confirmed measurements for equal-charge
+// domestic tasks in the same guarded write as the terminal status. The
+// winning poll reuses this evaluation for settlement.
+func preparePolledTaskUsage(task *model.Task, taskResult *relaycommon.TaskInfo) *polledTaskUsage {
+	billing := task.PrivateData.BillingContext
+	if task.Status != model.TaskStatusSuccess || billing == nil || billing.DomesticDiscountBasisPoints <= 0 ||
+		billing.TieredSnapshot == nil || !billing.TieredSnapshot.TaskUsageBilling {
+		return nil
+	}
+	measured := model.DomesticMediaUsageFromFacts(taskResult.UsageFacts)
+	if measured == nil {
+		return nil
+	}
+	result, facts, err := EvaluateTaskCompletionUsage(billing.TieredSnapshot, taskResult.UsageFacts)
+	if err == nil && result.Clamp == nil && result.ActualQuotaAfterGroup == task.Quota {
+		billing.EqualChargeMediaUsage = measured
+	}
+	return &polledTaskUsage{result: result, facts: facts, err: err}
 }
 
 // bulkFailedTasks are the tasks of upstream ids a bulk update failed.
@@ -778,16 +816,7 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 			return false
 		}
 		result, usageFacts, err := EvaluateTaskCompletionUsage(bc.TieredSnapshot, taskResult.UsageFacts)
-		if err != nil {
-			logger.LogWarn(ctx, common.LogText("task %s expression settlement failed, keeping the pre-consumed quota: %v", task.TaskID, err))
-			return true
-		}
-		if result.Clamp != nil {
-			logger.LogWarn(ctx, common.LogText("task %s expression settlement quota was clamped: %+v", task.TaskID, result.Clamp))
-		}
-		bc.TieredSnapshot.UsageFacts = usageFacts
-		bc.TieredSnapshot.EstimatedTier = result.MatchedTier
-		RecalculateTaskQuota(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), result.Clamp)
+		applyPolledTaskUsage(ctx, task, result, usageFacts, err)
 		return true
 	}
 	// 按次计费的成功任务保持预扣；失败任务由调用方全额退款。
@@ -809,6 +838,20 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 		return RecalculateTaskQuotaByTokens(ctx, task, tokens)
 	}
 	return false
+}
+
+func applyPolledTaskUsage(ctx context.Context, task *model.Task, result billingexpr.TieredResult, facts map[string]any, err error) {
+	if err != nil {
+		logger.LogWarn(ctx, common.LogText("task %s expression settlement failed, keeping the pre-consumed quota: %v", task.TaskID, err))
+		return
+	}
+	if result.Clamp != nil {
+		logger.LogWarn(ctx, common.LogText("task %s expression settlement quota was clamped: %+v", task.TaskID, result.Clamp))
+	}
+	snapshot := task.PrivateData.BillingContext.TieredSnapshot
+	snapshot.UsageFacts = facts
+	snapshot.EstimatedTier = result.MatchedTier
+	RecalculateTaskQuota(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), result.Clamp)
 }
 
 func classifyPollHTTP(statusCode int) string {
@@ -910,7 +953,7 @@ func failTaskFromPoll(ctx context.Context, adaptor TaskPollingAdaptor, task *mod
 	if !won {
 		return nil
 	}
-	finalizeTerminalTask(ctx, adaptor, task, relaycommon.FailTaskInfo(reason))
+	finalizeTerminalTask(ctx, adaptor, task, relaycommon.FailTaskInfo(reason), nil)
 	return nil
 }
 

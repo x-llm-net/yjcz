@@ -46,11 +46,11 @@ type DomesticUsageItem struct {
 	Quota               int                 `json:"quota"`
 	InputTokens         int                 `json:"input_tokens"`
 	OutputTokens        int                 `json:"output_tokens"`
-	MediaUsage          *domesticMediaUsage `json:"media_usage,omitempty"`
+	MediaUsage          *DomesticMediaUsage `json:"media_usage,omitempty"`
 	MediaUsageStage     string              `json:"media_usage_stage,omitempty"`
 }
 
-type domesticMediaUsage struct {
+type DomesticMediaUsage struct {
 	Seconds         *float64 `json:"seconds,omitempty"`
 	Resolution      string   `json:"resolution,omitempty"`
 	ImageCount      *int     `json:"image_count,omitempty"`
@@ -189,7 +189,10 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		})
 		page.ProjectSummary = projects.rows(scope.names)
 		page.NetQuota = page.ChargedQuota - page.RefundedQuota
-		return page, err
+		if err != nil {
+			return page, err
+		}
+		return page, completeDomesticMediaReceipts(mainDB, scope.payerID, page.Items)
 	}
 	query := scope.query
 	if projects != nil {
@@ -219,6 +222,9 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		}
 		page.Items = append(page.Items, item)
 	}
+	if q.RequestID != "" {
+		return page, completeDomesticMediaReceipts(mainDB, scope.payerID, page.Items)
+	}
 	return page, nil
 }
 
@@ -232,6 +238,7 @@ func addDomesticUsageTotal(total *int64, delta int64) bool {
 
 type domesticUsageScope struct {
 	query                  *gorm.DB
+	payerID                int
 	names                  map[int]string
 	keyLinks               map[int]DomesticProjectKey
 	memberChoicesAccountID int
@@ -325,6 +332,7 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q Dome
 		query = query.Where("created_at < ?", endTime)
 	}
 	scope.query = query
+	scope.payerID = payerID
 	return scope, nil
 }
 
@@ -422,12 +430,12 @@ func readDomesticUsageLogMetadata(data string) domesticUsageLogMetadata {
 // Read only public meters from rows that are already visible to the caller.
 // Historical inline charges have no marker distinguishing measured quantities
 // from reservations. Ordinary refunds can carry the original reservation.
-func readDomesticMediaUsage(row Log, taskID string) (*domesticMediaUsage, string) {
+func readDomesticMediaUsage(row Log, taskID string) (*DomesticMediaUsage, string) {
 	if taskID == "" {
 		return nil, ""
 	}
 	var log struct {
-		Facts   domesticMediaUsage `json:"usage_facts"`
+		Facts   DomesticMediaUsage `json:"usage_facts"`
 		Actual  *int               `json:"actual_quota"`
 		Inline  bool               `json:"task_sync"`
 		Settled bool               `json:"task_usage_settled"`
@@ -442,7 +450,30 @@ func readDomesticMediaUsage(row Log, taskID string) (*domesticMediaUsage, string
 	case row.Type != LogTypeConsume || log.Inline:
 		return nil, ""
 	}
-	facts := log.Facts
+	if usage := log.Facts.validated(); usage != nil {
+		return usage, stage
+	}
+	return nil, ""
+}
+
+// DomesticMediaUsageFromFacts keeps the customer-visible meters from measured
+// completion facts. Any dimensions carried over from estimates stay private.
+func DomesticMediaUsageFromFacts(facts map[string]any) *DomesticMediaUsage {
+	if len(facts) == 0 {
+		return nil
+	}
+	data, err := common.Marshal(facts)
+	if err != nil {
+		return nil
+	}
+	var usage DomesticMediaUsage
+	if common.Unmarshal(data, &usage) != nil {
+		return nil
+	}
+	return usage.validated()
+}
+
+func (facts DomesticMediaUsage) validated() *DomesticMediaUsage {
 	if facts.Seconds != nil && (*facts.Seconds <= 0 || *facts.Seconds > pluginkit.MaxUsageSeconds) {
 		facts.Seconds = nil
 	}
@@ -454,10 +485,52 @@ func readDomesticMediaUsage(row Log, taskID string) (*domesticMediaUsage, string
 			*count = nil
 		}
 	}
-	if facts == (domesticMediaUsage{}) {
-		return nil, ""
+	if facts == (DomesticMediaUsage{}) {
+		return nil
 	}
-	return &facts, stage
+	return &facts
+}
+
+func completeDomesticMediaReceipts(mainDB *gorm.DB, payerID int, items []DomesticUsageItem) error {
+	var ids []string
+	for _, item := range items {
+		if item.EventType == "charge" && item.MediaUsageStage != "settled" && domesticUsageGeneratedTaskID.MatchString(item.TaskID) {
+			ids = append(ids, item.TaskID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var tasks []Task
+	if err := mainDB.Select("task_id", "quota", "private_data").
+		Where("user_id = ? AND status = ? AND task_id IN ?", payerID, TaskStatusSuccess, ids).Find(&tasks).Error; err != nil {
+		return err
+	}
+	byID := make(map[string]*Task, len(tasks))
+	for i := range tasks {
+		task := &tasks[i]
+		if _, duplicate := byID[task.TaskID]; duplicate {
+			byID[task.TaskID] = nil
+		} else {
+			byID[task.TaskID] = task
+		}
+	}
+	for i := range items {
+		item := &items[i]
+		task := byID[item.TaskID]
+		if task == nil || item.EventType != "charge" || item.MediaUsageStage == "settled" ||
+			task.PrivateData.TokenId != item.KeyID || task.Quota != item.Quota {
+			continue
+		}
+		billing, execution := task.PrivateData.BillingContext, task.PrivateData.Execution
+		if billing == nil || execution == nil || execution.RequestID != item.RequestID || billing.OriginModelName != item.ModelName || billing.EqualChargeMediaUsage == nil {
+			continue
+		}
+		if usage := billing.EqualChargeMediaUsage.validated(); usage != nil {
+			item.MediaUsage, item.MediaUsageStage = usage, "settled"
+		}
+	}
+	return nil
 }
 
 func (scope domesticUsageScope) item(row Log, metadata domesticUsageLogMetadata, displayIndex int) DomesticUsageItem {
