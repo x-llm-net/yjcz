@@ -692,6 +692,9 @@ func TokenAuth() func(c *gin.Context) {
 		if err != nil {
 			return
 		}
+		if isProjectKey {
+			service.GetChannelConstraints(c).AddFilter(dto.ChannelFilter{Kind: dto.FilterDomesticModelTarget})
+		}
 		c.Next()
 	}
 }

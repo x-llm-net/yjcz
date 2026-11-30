@@ -93,9 +93,18 @@ func TestDomesticDiscoveryUsesTheLocalRoutingSnapshot(t *testing.T) {
 		common.SetContextKey(modelContext, constant.ContextKeyUserGroup, "default")
 		ListModels(modelContext, constant.ChannelTypeOpenAI)
 		models := decodeListModelsPayload(t, modelRecorder).Data
+
+		detailRecorder := httptest.NewRecorder()
+		detailContext, _ := gin.CreateTestContext(detailRecorder)
+		detailContext.Request = httptest.NewRequest(http.MethodGet, "/v1/models/"+name, nil)
+		detailContext.Params = gin.Params{{Key: "model", Value: name}}
+		common.SetContextKey(detailContext, constant.ContextKeyDomesticProjectKey, true)
+		common.SetContextKey(detailContext, constant.ContextKeyUserGroup, "default")
+		RetrieveModel(detailContext, constant.ChannelTypeOpenAI)
 		if len(expected) == 0 {
 			assert.Empty(t, catalog.Data)
 			assert.Empty(t, models)
+			assert.Equal(t, http.StatusNotFound, detailRecorder.Code)
 			return
 		}
 		require.Len(t, catalog.Data, 1)
@@ -104,6 +113,10 @@ func TestDomesticDiscoveryUsesTheLocalRoutingSnapshot(t *testing.T) {
 		require.Len(t, models, 1)
 		assert.Equal(t, name, models[0].Id)
 		assert.Equal(t, expected, models[0].SupportedEndpointTypes)
+		require.Equal(t, http.StatusOK, detailRecorder.Code)
+		var detail dto.OpenAIModels
+		require.NoError(t, common.Unmarshal(detailRecorder.Body.Bytes(), &detail))
+		assert.Equal(t, models[0], detail)
 	}
 
 	assertEndpoints()
@@ -120,6 +133,20 @@ func TestDomesticDiscoveryUsesTheLocalRoutingSnapshot(t *testing.T) {
 	assertEndpoints(constant.EndpointTypeOpenAI)
 	model.InitChannelCache()
 	assertEndpoints(constant.EndpointTypeOpenAIResponse)
+
+	foreignMapping := `{"deepseek-chat":"private-route","private-route":"gpt-4o"}`
+	require.NoError(t, db.Model(&channel).Update("model_mapping", foreignMapping).Error)
+	model.InvalidatePricingCache()
+	assertEndpoints(constant.EndpointTypeOpenAIResponse)
+	model.InitChannelCache()
+	assertEndpoints()
+
+	opaqueMapping := `{"deepseek-chat":"ep-test-default"}`
+	fallback := model.Channel{Type: constant.ChannelTypeOpenAI, Group: "default", Models: name, Status: common.ChannelStatusEnabled, ModelMapping: &opaqueMapping}
+	require.NoError(t, db.Create(&fallback).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: name, ChannelId: fallback.Id, Enabled: true}).Error)
+	model.InitChannelCache()
+	assertEndpoints(constant.EndpointTypeOpenAI)
 }
 
 func TestDomesticMediaDiscoveryKeepsNewAPIRelayAndBoundTaskProtocols(t *testing.T) {
@@ -218,9 +245,16 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	// On another eligible channel the same plugin can use a different upstream
 	// model identifier, with a different operator-supplied price.
 	const mappedEndpoint = "local-endpoint"
-	overrides, err = common.Marshal(map[string]string{"hailuo::" + source: overridePrice, "hailuo::" + mappedEndpoint: otherPrice})
+	const foreignModel = "gpt-4o"
+	overrides, err = common.Marshal(map[string]string{
+		"hailuo::" + source:         overridePrice,
+		"hailuo::" + mappedEndpoint: otherPrice,
+		"hailuo::" + foreignModel:   otherPrice,
+	})
 	require.NoError(t, err)
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.plugin_billing_expr": string(overrides)}))
+	addChannel("default", foreignModel)
+	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
 	addChannel("unlisted-catalog-group", mappedEndpoint)
 	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
 	addChannel("default", mappedEndpoint)

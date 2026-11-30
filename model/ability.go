@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -181,12 +182,18 @@ func GetChannel(
 		return nil, nil
 	}
 	err = DB.First(&channel, "id = ?", channel.Id).Error
+	// A concurrent edit can change the mapping after the candidate was filtered.
+	if err == nil && requiresDomesticModelTarget(filters) {
+		if ok, _ := ChannelSatisfiesFilters(&channel, model, filters); !ok {
+			return nil, nil
+		}
+	}
 	return &channel, err
 }
 
 // filterAbilitiesByConstraints applies the same ChannelSatisfiesFilters
 // predicate used by the memory-cache path. A failed channel lookup fails
-// closed when a task-plugin identity is required and fails open otherwise.
+// closed when a task-plugin identity or domestic model target needs verification.
 func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters []dto.ChannelFilter) []Ability {
 	if len(abilities) == 0 {
 		return nil
@@ -204,7 +211,7 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 
 	var channels []*Channel
 	if err := DB.Where("id IN ?", channelIds).Find(&channels).Error; err != nil {
-		if identityFilterRequiresKey(filters) {
+		if identityFilterRequiresKey(filters) || requiresDomesticModelTarget(filters) {
 			return nil
 		}
 		return abilities
@@ -223,6 +230,12 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 		}
 	}
 	return filtered
+}
+
+func requiresDomesticModelTarget(filters []dto.ChannelFilter) bool {
+	return slices.ContainsFunc(filters, func(filter dto.ChannelFilter) bool {
+		return filter.Kind == dto.FilterDomesticModelTarget
+	})
 }
 
 func identityFilterRequiresKey(filters []dto.ChannelFilter) bool {

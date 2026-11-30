@@ -107,6 +107,11 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 		if entry == nil || !slices.Contains(prices[entry.index].EnableGroup, row.Group) {
 			continue
 		}
+		channel := Channel{Type: row.ChannelType, Setting: row.Setting, OtherSettings: row.Settings, ModelMapping: row.ModelMapping}
+		mappingJSON := channel.GetModelMapping()
+		if !DomesticChannelModelAllowed(mappingJSON, row.Model) {
+			continue
+		}
 		var settings channeldto.ChannelSettings
 		if row.Setting != nil && *row.Setting != "" && common.UnmarshalJsonStr(*row.Setting, &settings) != nil {
 			continue
@@ -116,7 +121,6 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 			continue
 		}
 		price := &prices[entry.index]
-		channel := Channel{Type: row.ChannelType, Setting: row.Setting, OtherSettings: row.Settings}
 		var taskEndpoints []constant.EndpointType
 		var pricePlugins []*jsplugin.LoadedPlugin
 		for _, candidate := range entry.routes {
@@ -173,7 +177,7 @@ func CompleteDomesticMediaEndpoints(ctx context.Context, prices []Pricing) error
 		// Use the selected channel's actual mapping, rather than the alias's
 		// registry target, which describes route ownership across channels.
 		var mapping map[string]string
-		mappingOK := row.ModelMapping == nil || *row.ModelMapping == "" || common.UnmarshalJsonStr(*row.ModelMapping, &mapping) == nil
+		mappingOK := mappingJSON == "" || common.UnmarshalJsonStr(mappingJSON, &mapping) == nil
 		mapped, cyclic := followChannelModelMapping(mapping, row.Model)
 		// The simple mapping walk does not apply relay-only reasoning suffix
 		// fallbacks, so withhold a quote when that may change the billing name.

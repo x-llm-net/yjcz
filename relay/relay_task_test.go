@@ -269,6 +269,19 @@ func TestRelayTaskSubmitMapsBeforeValidateWhenOriginSet(t *testing.T) {
 	assert.True(t, info.IsModelMapped)
 }
 
+func TestRelayTaskSubmitRejectsForeignMappingOnLockedDomesticChannel(t *testing.T) {
+	c, info := newTaskSubmitContext(t, "qwen-max", "{}")
+	common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+	info.OriginModelName = "qwen-max"
+	info.LockedChannel = &model.Channel{ModelMapping: common.GetPointer(`{"qwen-max":"gpt-4o"}`)}
+
+	result, taskErr := RelayTaskSubmit(c, info)
+	require.NotNil(t, taskErr)
+	assert.Nil(t, result)
+	assert.Equal(t, http.StatusForbidden, taskErr.StatusCode)
+	assert.Equal(t, "model_not_found", taskErr.Code)
+}
+
 func TestRelayTaskSubmitDeclaredNameWithoutMappingIsUnchanged(t *testing.T) {
 	c, info := newTaskSubmitContext(t, "declared-model", "")
 	pinMappingOrderPlugin(t, c, mappingOrderSubmitPlugin)
