@@ -63,7 +63,7 @@ test('output filtering distinguishes chat, image and video models that all accep
     table.getByRole('columnheader', { name: 'Output modality' })
   ).toBeVisible()
   expect(
-    table.getByRole('link', { name: 'deepseek-chat', exact: true })
+    table.getByRole('link', { name: /^deepseek-chat$/ })
   ).toHaveAttribute('href', '/portal/models/deepseek-chat')
   expect(
     within(table.getByRole('row', { name: /deepseek-chat/ })).getByRole(
