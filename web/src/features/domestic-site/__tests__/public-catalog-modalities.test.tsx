@@ -62,9 +62,10 @@ test('output filtering distinguishes chat, image and video models that all accep
   expect(
     table.getByRole('columnheader', { name: 'Output modality' })
   ).toBeVisible()
-  expect(
-    table.getByRole('link', { name: /^deepseek-chat$/ })
-  ).toHaveAttribute('href', '/portal/models/deepseek-chat')
+  expect(table.getByRole('link', { name: /^deepseek-chat$/ })).toHaveAttribute(
+    'href',
+    '/portal/models/deepseek-chat'
+  )
   expect(
     within(table.getByRole('row', { name: /deepseek-chat/ })).getByRole(
       'cell',
@@ -233,4 +234,62 @@ test('only displays the public model description in list, card and detail views'
   )
   expect(screen.queryByText('Unpublished fallback')).not.toBeInTheDocument()
   expect(screen.queryByText(description)).not.toBeInTheDocument()
+})
+
+test('public names appear in search and details while integration still uses the model ID', () => {
+  const client = new QueryClient()
+  const id = 'deepseek-ai/deepseek-chat'
+  const modelPath = '/portal/models/deepseek-ai%2Fdeepseek-chat'
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: id,
+        public_display_name: 'DeepSeek Chat',
+        family: 'deepseek',
+        supported_endpoint_types: ['openai'],
+      },
+      {
+        model_name: 'alibaba/qwen-max',
+        family: 'qwen',
+        supported_endpoint_types: ['openai'],
+      },
+    ]
+  )
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='catalog' />
+    </QueryClientProvider>
+  )
+  const table = within(screen.getByRole('table'))
+  expect(
+    table.getByRole('link', { name: /qwen-max.*alibaba\/qwen-max/ })
+  ).toBeVisible()
+  const search = screen.getByRole('textbox', { name: '搜索模型' })
+  fireEvent.change(search, { target: { value: 'DeepSeek Chat' } })
+  expect(
+    table.getByRole('link', { name: /DeepSeek Chat.*deepseek-ai/ })
+  ).toHaveAttribute('href', modelPath)
+  expect(
+    table.queryByRole('link', { name: /qwen-max/ })
+  ).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: id } })
+  expect(table.getByRole('link', { name: /DeepSeek Chat/ })).toHaveAttribute(
+    'href',
+    modelPath
+  )
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId={id} />
+    </QueryClientProvider>
+  )
+  expect(
+    screen.getByRole('heading', { level: 1, name: 'DeepSeek Chat' })
+  ).toBeVisible()
+  expect(screen.getByRole('link', { name: '立即体验' })).toHaveAttribute(
+    'href',
+    '/portal/playground/deepseek-ai%2Fdeepseek-chat'
+  )
+  expect(screen.getByText(/-d.*deepseek-ai\/deepseek-chat/)).toBeVisible()
 })

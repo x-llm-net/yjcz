@@ -375,6 +375,24 @@ export function ModelMutateDrawer(props: {
                         <>
                           <FormField
                             control={form.control}
+                            name='public_display_name'
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>{t('Public model name')}</FormLabel>
+                                <FormControl>
+                                  <Input {...field} />
+                                </FormControl>
+                                <FormDescription>
+                                  {t(
+                                    'Shown in the public model catalog. Leave blank to use the model ID.'
+                                  )}
+                                </FormDescription>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={form.control}
                             name='public_description'
                             render={({ field }) => (
                               <FormItem>

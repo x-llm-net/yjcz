@@ -77,6 +77,7 @@ export type PublicModel = {
 type CatalogRow = Partial<PricingModel> &
   PublicPricing & {
     model_name: string
+    public_display_name?: string
     family: PublicFamily['key']
     pricing_available: boolean
   }
@@ -172,7 +173,9 @@ export function usePublicModels() {
             row.supported_endpoint_types
           ),
         }
-        return [{ id, name: leaf, family, record }]
+        return [
+          { id, name: row.public_display_name?.trim() || leaf, family, record },
+        ]
       }),
     [pricing.data]
   )

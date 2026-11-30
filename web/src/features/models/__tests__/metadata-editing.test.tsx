@@ -293,6 +293,58 @@ describe('model pricing entry', () => {
 })
 
 describe('metadata editing', () => {
+  it('keeps the model ID when an operator validates, saves, or clears the public name', async () => {
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 1, username: 'admin', role: 100 })
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { items: [] } },
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      data: { success: true },
+    })
+    const client = new QueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <ModelMutateDrawer open onOpenChange={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const name = screen.getByRole('textbox', { name: 'Public model name' })
+    const save = screen.getByRole('button', { name: 'Save metadata' })
+    fireEvent.change(screen.getByLabelText('Model Name *'), {
+      target: { value: 'deepseek-chat' },
+    })
+    fireEvent.change(name, { target: { value: '名'.repeat(81) } })
+    fireEvent.click(save)
+    expect(await screen.findByText(/up to 80 characters/)).toBeVisible()
+    expect(post).not.toHaveBeenCalled()
+    fireEvent.change(name, { target: { value: '  DeepSeek Chat  ' } })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        '/api/models/',
+        expect.objectContaining({
+          model_name: 'deepseek-chat',
+          public_display_name: 'DeepSeek Chat',
+        }),
+        expect.anything()
+      )
+    )
+    fireEvent.change(name, { target: { value: '' } })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        '/api/models/',
+        expect.objectContaining({
+          model_name: 'deepseek-chat',
+          public_display_name: '',
+        }),
+        expect.anything()
+      )
+    )
+    client.clear()
+  })
+
   it.each([
     {
       name: 'business rejection',

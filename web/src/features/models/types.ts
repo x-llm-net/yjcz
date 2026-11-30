@@ -44,6 +44,7 @@ export interface Model {
   id: number
   model_name: string
   description?: string
+  public_display_name?: string
   public_description?: string
   context_length?: number
   max_output_tokens?: number

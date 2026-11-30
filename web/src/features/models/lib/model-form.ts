@@ -41,6 +41,7 @@ export const modelFormSchema = z
     id: z.number().optional(),
     model_name: z.string().min(1, 'Model name is required'),
     description: z.string().default(''),
+    public_display_name: z.string().default(''),
     public_description: z.string().trim().default(''),
     context_length: z.number().nullable().default(null),
     max_output_tokens: z.number().nullable().default(null),
@@ -65,6 +66,18 @@ export const modelFormSchema = z
   )
   .superRefine((values, ctx) => {
     if (values.name_rule !== 0) return
+
+    if (
+      [...values.public_display_name.trim()].length > 80 ||
+      /[\p{Cc}\p{Zl}\p{Zp}]/u.test(values.public_display_name)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['public_display_name'],
+        message:
+          'Use one line and up to 80 characters for the public model name.',
+      })
+    }
 
     const context = values.context_length ?? 0
     const output = values.max_output_tokens ?? 0
@@ -96,6 +109,7 @@ export type ModelFormValues = z.infer<typeof modelFormSchema>
 export const MODEL_FORM_DEFAULT_VALUES: ModelFormValues = {
   model_name: '',
   description: '',
+  public_display_name: '',
   public_description: '',
   context_length: null,
   max_output_tokens: null,
@@ -140,6 +154,7 @@ export function transformModelToFormDefaults(model: Model): ModelFormValues {
     id: model.id,
     model_name: model.model_name,
     description: model.description || '',
+    public_display_name: model.public_display_name ?? '',
     public_description: model.public_description ?? '',
     context_length: model.context_length || null,
     max_output_tokens: model.max_output_tokens || null,
@@ -167,6 +182,7 @@ export function transformFormDataToModelPayload(
     model_name: formData.model_name,
     description: formData.description || '',
     ...(formData.name_rule === 0 && {
+      public_display_name: formData.public_display_name.trim(),
       public_description: formData.public_description,
       context_length: formData.context_length ?? 0,
       max_output_tokens: formData.max_output_tokens ?? 0,
