@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Copy } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -9,7 +9,9 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Switch } from '@/components/ui/switch'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useStatus } from '@/hooks/use-status'
 
@@ -82,6 +84,8 @@ export function PublicGuide(props: {
   const [language, setLanguage] = useState('cURL')
   const [selected, setSelected] = useState('')
   const [selectedProtocol, setSelectedProtocol] = useState('')
+  const [streaming, setStreaming] = useState(false)
+  const streamingId = useId()
   const guideModels = props.models.filter((m) => guideEndpoints(m).length > 0)
   const model =
     props.model ||
@@ -111,8 +115,17 @@ export function PublicGuide(props: {
       : window.location.origin
   let payload: Record<string, unknown> | undefined
   const isMessages = endpoint === '/v1/messages'
-  const stream = endpoint === geminiStreamPath
-  const isGemini = endpoint === geminiPath || stream
+  const isChat = endpoint === '/v1/chat/completions'
+  const isResponses = endpoint === '/v1/responses'
+  const isMediaResponse =
+    isResponses &&
+    (protocols.includes('/v1/videos') ||
+      protocols.includes('/v1/images/generations'))
+  const canStream = isChat || isMessages || (isResponses && !isMediaResponse)
+  const textStream = canStream && streaming
+  const geminiStream = endpoint === geminiStreamPath
+  const stream = geminiStream || textStream
+  const isGemini = endpoint === geminiPath || geminiStream
   const video = endpoint === '/v1/videos'
   const mediaPrompt = 'A river flowing through a forest'
   if (model && video) {
@@ -124,12 +137,12 @@ export function PublicGuide(props: {
   } else if (model && endpoint === '/v1/images/generations') {
     payload = { model: model.id, prompt: mediaPrompt }
     if (seedream) payload.size = '2K'
-  } else if (model && endpoint === '/v1/responses') {
-    const media =
-      protocols.includes('/v1/videos') ||
-      protocols.includes('/v1/images/generations')
-    payload = { model: model.id, input: media ? mediaPrompt : 'Hello' }
-  } else if (model && (endpoint === '/v1/chat/completions' || isMessages)) {
+  } else if (model && isResponses) {
+    payload = {
+      model: model.id,
+      input: isMediaResponse ? mediaPrompt : 'Hello',
+    }
+  } else if (model && (isChat || isMessages)) {
     payload = {
       model: model.id,
       messages: [{ role: 'user', content: 'Hello' }],
@@ -160,12 +173,13 @@ export function PublicGuide(props: {
       ],
     }
   }
+  if (textStream && payload) payload.stream = true
   const requestPath =
     isGemini && model
       ? endpoint.replace('{model}', encodeURIComponent(model.id))
       : endpoint
   const requestURL = new URL(`${address}${requestPath}`)
-  if (stream) requestURL.searchParams.set('alt', 'sse')
+  if (geminiStream) requestURL.searchParams.set('alt', 'sse')
   const url = requestURL.href
   const post = Boolean(payload)
   let authHeader = 'Authorization'
@@ -173,7 +187,11 @@ export function PublicGuide(props: {
   if (isGemini) authHeader = 'x-goog-api-key'
   const authPrefix = authHeader === 'Authorization' ? 'Bearer ' : ''
   // Model IDs are backend data. Quote embedded JSON for a shell string.
-  const payloadQuoted = (JSON.stringify(payload) || '').replaceAll("'", "'\\''")
+  const payloadJSON = JSON.stringify(payload) || ''
+  const payloadQuoted = payloadJSON.replaceAll("'", "'\\''")
+  const pythonPayload = textStream
+    ? `json.loads(${JSON.stringify(payloadJSON)})`
+    : payloadJSON
   const lines: Record<string, string[]> = {
     cURL: [
       `curl${stream ? ' -N' : ''} "${url}" \\`,
@@ -187,6 +205,7 @@ export function PublicGuide(props: {
         : []),
     ],
     Python: [
+      ...(textStream ? ['import json'] : []),
       'import os',
       'import requests',
       '',
@@ -196,7 +215,7 @@ export function PublicGuide(props: {
       '}',
       post ? 'response = requests.post(' : 'response = requests.get(',
       `    ${JSON.stringify(url)}, headers=headers,`,
-      ...(post ? [`    json=${JSON.stringify(payload)},`] : []),
+      ...(post ? [`    json=${pythonPayload},`] : []),
       ...(stream ? ['    stream=True,'] : []),
       ')',
       'response.raise_for_status()',
@@ -204,7 +223,7 @@ export function PublicGuide(props: {
         ? [
             'for line in response.iter_lines():',
             '    if line:',
-            '        print(line.decode("utf-8"))',
+            '        print(line.decode("utf-8"), flush=True)',
           ]
         : ['print(response.json())']),
     ],
@@ -216,7 +235,7 @@ export function PublicGuide(props: {
       ...(isMessages ? ['    "anthropic-version": "2023-06-01",'] : []),
       ...(post ? ['    "Content-Type": "application/json",'] : []),
       '  },',
-      ...(post ? [`  body: JSON.stringify(${JSON.stringify(payload)}),`] : []),
+      ...(post ? [`  body: JSON.stringify(${payloadJSON}),`] : []),
       '})',
       ...(stream
         ? [
@@ -315,7 +334,7 @@ export function PublicGuide(props: {
         number={props.model ? 2 : 6}
         title={t('Send your first request')}
       >
-        <div className='flex flex-wrap gap-x-3'>
+        <div className='flex flex-wrap items-center gap-x-3 gap-y-2'>
           {!props.model && guideModels.length > 0 && (
             <NativeSelect
               aria-label={t('Model')}
@@ -344,6 +363,16 @@ export function PublicGuide(props: {
                 </NativeSelectOption>
               ))}
             </NativeSelect>
+          )}
+          {canStream && (
+            <div className='flex items-center gap-3'>
+              <Switch
+                id={streamingId}
+                checked={streaming}
+                onCheckedChange={setStreaming}
+              />
+              <Label htmlFor={streamingId}>{t('Streaming')}</Label>
+            </div>
           )}
         </div>
         {props.preview && (

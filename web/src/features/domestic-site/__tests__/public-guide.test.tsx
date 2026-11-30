@@ -75,6 +75,7 @@ test('the general quickstart starts with text and respects a media selection wit
     target: { value: '/v1/responses' },
   })
   expect(screen.getByText('POST /v1/responses')).toBeVisible()
+  expect(screen.queryByRole('switch', { name: 'Streaming' })).toBeNull()
   expect(
     screen.getByText(/https:\/\/api\.example\.test\/v1\/responses/)
   ).toHaveTextContent(
@@ -156,6 +157,49 @@ test('the general guide includes models that only support Messages', () => {
 })
 
 test.each([
+  ['openai', '/v1/chat/completions', 'Authorization'],
+  ['anthropic', '/v1/messages', 'x-api-key'],
+  ['openai-response', '/v1/responses', 'Authorization'],
+])(
+  'enabling streaming produces an SSE request for %s in each language',
+  async (protocol, endpoint, authHeader) => {
+    const user = userEvent.setup()
+    const model = guideModel('qwen-text', [protocol])
+    render(<PublicGuide model={model} models={[]} preview={false} />)
+    const streaming = screen.getByRole('switch', { name: 'Streaming' })
+    const sample = () =>
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === 'CODE' &&
+          !!element.textContent?.includes(`https://api.example.test${endpoint}`)
+      )
+
+    expect(streaming).not.toBeChecked()
+    expect(sample()).not.toHaveTextContent('"stream":true')
+    streaming.focus()
+    await user.keyboard(' ')
+    expect(streaming).toBeChecked()
+    expect(sample()).toHaveTextContent('curl -N')
+    expect(sample()).toHaveTextContent('"stream":true')
+    expect(sample()).toHaveTextContent(authHeader)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Python' }))
+    expect(sample()).toHaveTextContent('json.loads(')
+    expect(sample()).toHaveTextContent('stream=True')
+    expect(sample()).toHaveTextContent('response.iter_lines()')
+
+    fireEvent.click(screen.getByRole('button', { name: 'JavaScript' }))
+    expect(sample()).toHaveTextContent('"stream":true')
+    expect(sample()).toHaveTextContent('new TextDecoderStream()')
+
+    await user.click(streaming)
+    expect(streaming).not.toBeChecked()
+    expect(sample()).not.toHaveTextContent('new TextDecoderStream()')
+    expect(sample()).toHaveTextContent('response.json()')
+  }
+)
+
+test.each([
   {
     model: guideModel('qwen-embedding', ['embeddings']),
     endpoint: '/v1/embeddings',
@@ -230,6 +274,7 @@ test('a streaming-only Gemini model gives runnable SSE examples', () => {
   expect(
     screen.getByText('POST /v1beta/models/{model}:streamGenerateContent')
   ).toBeVisible()
+  expect(screen.queryByRole('switch', { name: 'Streaming' })).toBeNull()
   for (const [language, streamingCode] of [
     ['cURL', 'curl -N'],
     ['Python', 'response.iter_lines()'],
