@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -54,6 +54,11 @@ export { DomesticBankReconciliation } from './workspace-recharge-bank'
 
 export function DomesticRecharge({ userId }: { userId: number }) {
   const { t, i18n } = useTranslation()
+  const cache = useQueryClient()
+  const dateFormat = new Intl.DateTimeFormat(
+    toIntlLocale(i18n.resolvedLanguage || i18n.language),
+    { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' }
+  )
   const [page, setPage] = useState(1)
   const profile = useQuery({
     queryKey: ['domestic-account-balance', userId],
@@ -101,10 +106,18 @@ export function DomesticRecharge({ userId }: { userId: number }) {
       return requireServerSuccess(data).data ?? null
     },
   })
+  const isEnterpriseOwner =
+    ownAccountId !== undefined && account.data?.account.kind === 'enterprise'
+
   function refresh() {
     void profile.refetch()
     void history.refetch()
     if (ownAccountId !== undefined) void registrationCredit.refetch()
+    if (isEnterpriseOwner) {
+      void cache.invalidateQueries({
+        queryKey: ['domestic-bank-orders', userId, ownAccountId],
+      })
+    }
   }
   return (
     <section className='dc'>
@@ -132,11 +145,9 @@ export function DomesticRecharge({ userId }: { userId: number }) {
           </Button>
         </p>
       )}
-      {account.isSuccess &&
-        account.data.account.kind === 'enterprise' &&
-        ownAccountId !== undefined && (
-          <BankOrders userId={userId} accountId={ownAccountId} />
-        )}
+      {isEnterpriseOwner && (
+        <BankOrders userId={userId} accountId={ownAccountId} />
+      )}
       {ownAccountId !== undefined && registrationCredit.isError && (
         <Panel>
           <h2>{t('Registration credit')}</h2>
@@ -165,13 +176,11 @@ export function DomesticRecharge({ userId }: { userId: number }) {
             <TableBody>
               <TableRow>
                 <TableCell>{registrationCredit.data.title}</TableCell>
-                <TableCell>{money(registrationCredit.data.amount_fen)}</TableCell>
                 <TableCell>
-                  {new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
-                    timeZone: 'Asia/Shanghai',
-                    dateStyle: 'short',
-                    timeStyle: 'medium',
-                  }).format(registrationCredit.data.created_at * 1000)}
+                  {money(registrationCredit.data.amount_fen)}
+                </TableCell>
+                <TableCell>
+                  {dateFormat.format(registrationCredit.data.created_at * 1000)}
                 </TableCell>
               </TableRow>
             </TableBody>
@@ -199,6 +208,7 @@ export function DomesticRecharge({ userId }: { userId: number }) {
                     t('Payment Method'),
                     t('Amount'),
                     t('Status'),
+                    t('Created at'),
                   ].map((label) => (
                     <TableHead key={label}>{label}</TableHead>
                   ))}
@@ -215,11 +225,16 @@ export function DomesticRecharge({ userId }: { userId: number }) {
                     <TableCell>
                       {t(getStatusConfig(row.status).label)}
                     </TableCell>
+                    <TableCell>
+                      {row.create_time > 0
+                        ? dateFormat.format(row.create_time * 1000)
+                        : '—'}
+                    </TableCell>
                   </TableRow>
                 ))}
                 {!history.data.items.length && (
                   <TableRow>
-                    <TableCell colSpan={4}>{t('No results found')}</TableCell>
+                    <TableCell colSpan={5}>{t('No results found')}</TableCell>
                   </TableRow>
                 )}
               </TableBody>

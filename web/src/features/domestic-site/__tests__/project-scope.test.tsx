@@ -138,6 +138,36 @@ test.each(['member', 'admin'] as const)(
   }
 )
 
+test.each(['a'.repeat(50), `${'测'.repeat(16)}ab`])(
+  'creates keys with a name at the 50-byte limit (%s)',
+  async (validName) => {
+    openScope('keys', 'member', 9)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Create API key' })
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    const name = dialog.getByRole('textbox', { name: 'Name' })
+    const create = dialog.getByRole('button', { name: 'Create' })
+    fireEvent.change(name, { target: { value: '测'.repeat(17) } })
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+    expect(name).toHaveAccessibleDescription('51/50 bytes')
+    expect(create).toBeDisabled()
+    expect(transport.post).not.toHaveBeenCalled()
+
+    fireEvent.change(name, { target: { value: ` ${validName} ` } })
+    expect(name).not.toHaveAttribute('aria-invalid')
+    expect(create).toBeEnabled()
+    fireEvent.click(create)
+    await waitFor(() =>
+      expect(transport.post).toHaveBeenCalledWith(
+        '/api/domestic/projects/9/keys',
+        { name: validName, kind: 'personal' },
+        expect.anything()
+      )
+    )
+  }
+)
+
 test('downloads the newly created key only while the success dialog is open', async () => {
   const createObjectURL = vi.fn((_file: Blob) => 'blob:created-key')
   const revokeObjectURL = vi.fn()

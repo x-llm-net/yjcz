@@ -63,7 +63,7 @@ test('the general quickstart starts with text and respects a media selection wit
   const image = guideModel('seedream', ['image-generation', 'openai-response'])
   const chat = guideModel('deepseek-chat', ['openai', 'openai-response'])
   render(<PublicGuide models={[video, image, chat]} preview={false} />)
-  const select = screen.getByRole('combobox')
+  const select = screen.getByRole('combobox', { name: 'Model' })
   expect(select).toHaveValue(chat.id)
   expect(screen.getByText('POST /v1/chat/completions')).toBeVisible()
   fireEvent.change(select, { target: { value: video.id } })
@@ -71,6 +71,15 @@ test('the general quickstart starts with text and respects a media selection wit
   expect(screen.getByText('GET /v1/videos/{id}')).toBeVisible()
   fireEvent.change(select, { target: { value: image.id } })
   expect(screen.getByText('POST /v1/images/generations')).toBeVisible()
+  fireEvent.change(screen.getByRole('combobox', { name: 'API endpoint' }), {
+    target: { value: '/v1/responses' },
+  })
+  expect(screen.getByText('POST /v1/responses')).toBeVisible()
+  expect(
+    screen.getByText(/https:\/\/api\.example\.test\/v1\/responses/)
+  ).toHaveTextContent(
+    '{"model":"seedream","input":"A river flowing through a forest"}'
+  )
 })
 
 test('the quickstart shows temporary image URL guidance only for the Seedream image example', () => {
@@ -112,4 +121,36 @@ test('a Responses-only model offers a first request in each language, in the gui
     )
     expect(sample).toHaveTextContent('MODEL_API_KEY')
   }
+})
+
+test('model details let developers switch to Messages and copy its request in each language', () => {
+  const model = guideModel('qwen-multi', ['openai', 'anthropic'])
+  render(<PublicGuide model={model} models={[]} preview={false} />)
+  const endpoint = screen.getByRole('combobox', { name: 'API endpoint' })
+  expect(endpoint).toHaveValue('/v1/chat/completions')
+  fireEvent.change(endpoint, { target: { value: '/v1/messages' } })
+  expect(screen.getByText('POST /v1/messages')).toBeVisible()
+  expect(
+    screen.getByText(/https:\/\/api\.example\.test\/v1\/messages/)
+  ).toHaveTextContent('x-api-key: ${MODEL_API_KEY}')
+  for (const language of ['cURL', 'Python', 'JavaScript']) {
+    fireEvent.click(screen.getByRole('button', { name: language }))
+    const sample = screen.getByText(
+      /https:\/\/api\.example\.test\/v1\/messages/
+    )
+    expect(sample).toHaveTextContent('x-api-key')
+    expect(sample).toHaveTextContent('anthropic-version')
+    expect(sample).toHaveTextContent('2023-06-01')
+    expect(sample).toHaveTextContent('MODEL_API_KEY')
+    expect(sample).toHaveTextContent(
+      '{"model":"qwen-multi","messages":[{"role":"user","content":"Hello"}],"max_tokens":128}'
+    )
+  }
+})
+
+test('the general guide includes models that only support Messages', () => {
+  const model = guideModel('qwen-messages', ['anthropic'])
+  render(<PublicGuide models={[model]} preview={false} />)
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(model.id)
+  expect(screen.getByText('POST /v1/messages')).toBeVisible()
 })

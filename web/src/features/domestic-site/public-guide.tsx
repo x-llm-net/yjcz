@@ -13,11 +13,27 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useStatus } from '@/hooks/use-status'
 
-import {
-  publicPlaygroundModes,
-  publicTextEndpoint,
-  type PublicModel,
-} from './public-models'
+import type { PublicModel } from './public-models'
+
+const guideProtocols = [
+  { type: 'openai-video', path: '/v1/videos' },
+  { type: 'image-generation', path: '/v1/images/generations' },
+  { type: 'openai', path: '/v1/chat/completions' },
+  { type: 'openai-chat', path: '/v1/chat/completions' },
+  { type: 'openai-response', path: '/v1/responses' },
+  { type: 'anthropic', path: '/v1/messages' },
+] as const
+
+function guideEndpoints(model?: PublicModel) {
+  const advertised = model?.record.supported_endpoint_types
+  return [
+    ...new Set(
+      guideProtocols.flatMap(({ type, path }) =>
+        advertised?.includes(type) ? [path] : []
+      )
+    ),
+  ]
+}
 
 function GuideStep(props: {
   number: number
@@ -54,9 +70,8 @@ export function PublicGuide(props: {
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const [language, setLanguage] = useState('cURL')
   const [selected, setSelected] = useState('')
-  const guideModels = props.models.filter(
-    (m) => publicPlaygroundModes(m.record.supported_endpoint_types).length > 0
-  )
+  const [selectedProtocol, setSelectedProtocol] = useState('')
+  const guideModels = props.models.filter((m) => guideEndpoints(m).length > 0)
   const model =
     props.model ||
     guideModels.find((m) => m.id === selected) ||
@@ -67,8 +82,11 @@ export function PublicGuide(props: {
     ) ||
     guideModels[0]
   const seedream = model?.id === 'doubao-seedream-5-0-pro-260628'
-  const types = model?.record.supported_endpoint_types || []
-  const textEndpoint = publicTextEndpoint(types)
+  const protocols = guideEndpoints(model)
+  const endpoint =
+    protocols.find((path) => path === selectedProtocol) ||
+    protocols[0] ||
+    '/v1/models'
   const configured =
     typeof status?.server_address === 'string'
       ? status.server_address.trim().replace(/\/+$/, '')
@@ -80,35 +98,42 @@ export function PublicGuide(props: {
     URL.canParse(configured)
       ? configured
       : window.location.origin
-  let endpoint = '/v1/models'
   let payload: Record<string, unknown> | undefined
-  if (model && types.includes('openai-video')) {
-    endpoint = '/v1/videos'
-    payload = { model: model.id, prompt: 'A river flowing through a forest' }
+  const isMessages = endpoint === '/v1/messages'
+  const video = endpoint === '/v1/videos'
+  const mediaPrompt = 'A river flowing through a forest'
+  if (model && video) {
+    payload = { model: model.id, prompt: mediaPrompt }
     if (model.id === 'MiniMax-H3') {
       payload.seconds = 5
       payload.size = '768P'
     }
-  } else if (model && types.includes('image-generation')) {
-    endpoint = '/v1/images/generations'
-    payload = { model: model.id, prompt: 'A river flowing through a forest' }
+  } else if (model && endpoint === '/v1/images/generations') {
+    payload = { model: model.id, prompt: mediaPrompt }
     if (seedream) payload.size = '2K'
-  } else if (model && textEndpoint) {
-    endpoint = textEndpoint
-    payload =
-      textEndpoint === '/v1/responses'
-        ? { model: model.id, input: 'Hello' }
-        : { model: model.id, messages: [{ role: 'user', content: 'Hello' }] }
+  } else if (model && endpoint === '/v1/responses') {
+    const media =
+      protocols.includes('/v1/videos') ||
+      protocols.includes('/v1/images/generations')
+    payload = { model: model.id, input: media ? mediaPrompt : 'Hello' }
+  } else if (model && (endpoint === '/v1/chat/completions' || isMessages)) {
+    payload = {
+      model: model.id,
+      messages: [{ role: 'user', content: 'Hello' }],
+    }
+    if (isMessages) payload.max_tokens = 128
   }
   const url = new URL(`${address}${endpoint}`).href
   const post = Boolean(payload)
-  const video = endpoint === '/v1/videos'
+  const authHeader = isMessages ? 'x-api-key' : 'Authorization'
+  const authPrefix = isMessages ? '' : 'Bearer '
   // Model IDs are backend data. Quote embedded JSON for a shell string.
   const payloadQuoted = (JSON.stringify(payload) || '').replaceAll("'", "'\\''")
   const lines: Record<string, string[]> = {
     cURL: [
       `curl "${url}" \\`,
-      `  -H "Authorization: Bearer \${MODEL_API_KEY}"${post ? ' \\' : ''}`,
+      `  -H "${authHeader}: ${authPrefix}\${MODEL_API_KEY}"${post ? ' \\' : ''}`,
+      ...(isMessages ? ['  -H "anthropic-version: 2023-06-01" \\'] : []),
       ...(post
         ? [
             '  -H "Content-Type: application/json" \\',
@@ -120,7 +145,10 @@ export function PublicGuide(props: {
       'import os',
       'import requests',
       '',
-      'headers = {"Authorization": "Bearer " + os.environ["MODEL_API_KEY"]}',
+      'headers = {',
+      `    "${authHeader}": "${authPrefix}" + os.environ["MODEL_API_KEY"],`,
+      ...(isMessages ? ['    "anthropic-version": "2023-06-01",'] : []),
+      '}',
       post ? 'response = requests.post(' : 'response = requests.get(',
       `    ${JSON.stringify(url)}, headers=headers,`,
       ...(post ? [`    json=${JSON.stringify(payload)},`] : []),
@@ -132,7 +160,8 @@ export function PublicGuide(props: {
       `const response = await fetch(${JSON.stringify(url)}, {`,
       `  method: "${post ? 'POST' : 'GET'}",`,
       '  headers: {',
-      '    Authorization: "Bearer " + process.env.MODEL_API_KEY,',
+      `    "${authHeader}": "${authPrefix}" + process.env.MODEL_API_KEY,`,
+      ...(isMessages ? ['    "anthropic-version": "2023-06-01",'] : []),
       ...(post ? ['    "Content-Type": "application/json",'] : []),
       '  },',
       ...(post ? [`  body: JSON.stringify(${JSON.stringify(payload)}),`] : []),
@@ -227,19 +256,37 @@ export function PublicGuide(props: {
         number={props.model ? 2 : 6}
         title={t('Send your first request')}
       >
-        {!props.model && guideModels.length > 0 && (
-          <NativeSelect
-            aria-label={t('Model', { defaultValue: '模型' })}
-            value={model?.id}
-            onChange={(e) => setSelected(e.target.value)}
-          >
-            {guideModels.map((m) => (
-              <NativeSelectOption key={m.id} value={m.id}>
-                {m.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        )}
+        <div className='flex flex-wrap gap-x-3'>
+          {!props.model && guideModels.length > 0 && (
+            <NativeSelect
+              aria-label={t('Model')}
+              value={model?.id}
+              onChange={(e) => {
+                setSelected(e.target.value)
+                setSelectedProtocol('')
+              }}
+            >
+              {guideModels.map((m) => (
+                <NativeSelectOption key={m.id} value={m.id}>
+                  {m.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          )}
+          {protocols.length > 1 && (
+            <NativeSelect
+              aria-label={t('API endpoint')}
+              value={endpoint}
+              onChange={(e) => setSelectedProtocol(e.target.value)}
+            >
+              {protocols.map((path) => (
+                <NativeSelectOption key={path} value={path}>
+                  {path}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          )}
+        </div>
         {props.preview && (
           <p>
             {t(
@@ -332,7 +379,7 @@ export function PublicGuide(props: {
               </AccordionTrigger>
               <AccordionContent>
                 {t(
-                  'Check that MODEL_API_KEY contains the complete active project key and that the request sends it in the Authorization header with the Bearer prefix.'
+                  'Check that MODEL_API_KEY contains the complete active project key and that your request uses the authentication headers shown in the selected example.'
                 )}
               </AccordionContent>
             </AccordionItem>

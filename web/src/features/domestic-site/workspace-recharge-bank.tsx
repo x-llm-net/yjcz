@@ -102,7 +102,7 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
   const [order, setOrder] = useState<Order>()
   const [amount, setAmount] = useState(''),
     [reference, setReference] = useState('')
-  const ordersKey = ['domestic-bank-orders', props.userId, base]
+  const ordersKey = ['domestic-bank-orders', props.userId, props.accountId]
   const recipient = useQuery({
     queryKey: ['domestic-bank-recipient', props.userId, base],
     enabled: !operator,

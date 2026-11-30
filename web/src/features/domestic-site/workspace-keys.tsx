@@ -46,6 +46,7 @@ import './console-pages.css'
 
 type Result<T> = { success: boolean; data?: T; message?: string }
 type KeyKind = 'personal' | 'project'
+const maxKeyNameBytes = 50
 type KeyRow = {
   kind: KeyKind
   creator_user_id: number
@@ -179,6 +180,10 @@ function ProjectKeys(props: {
   const [ownerSearch, setOwnerSearch] = useState('')
   const cache = useQueryClient()
   const allProjects = props.projectId === undefined
+  const keyName = name.trim()
+  const nameBytes = new TextEncoder().encode(keyName).length
+  const nameTooLong = nameBytes > maxKeyNameBytes
+  const validName = nameBytes > 0 && !nameTooLong
   const accountQueryKey = [
     'domestic-account-keys',
     props.userId,
@@ -254,7 +259,7 @@ function ProjectKeys(props: {
   })
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (allProjects || !name.trim() || create.isPending) return
+    if (allProjects || !validName || create.isPending) return
     const expiredTime = expiry
       ? Math.floor(Date.parse(expiry) / 1000)
       : undefined
@@ -267,7 +272,7 @@ function ProjectKeys(props: {
       return
     }
     create.mutate({
-      name: name.trim(),
+      name: keyName,
       ...(props.enterprise && { kind: props.canManage ? kind : 'personal' }),
       ...(expiredTime !== undefined && { expired_time: expiredTime }),
     })
@@ -422,12 +427,21 @@ function ProjectKeys(props: {
             {t('Name')}
             <Input
               required
-              maxLength={30}
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoComplete='off'
+              aria-describedby='domestic-key-name-length'
+              aria-invalid={nameTooLong || undefined}
             />
           </label>
+          <small
+            id='domestic-key-name-length'
+            className={
+              nameTooLong ? 'text-destructive' : 'text-muted-foreground'
+            }
+          >
+            {nameBytes}/{t('{{bytes}} bytes', { bytes: maxKeyNameBytes })}
+          </small>
           {props.enterprise && (
             <label>
               {t('Type')}
@@ -481,7 +495,7 @@ function ProjectKeys(props: {
             >
               {t('Cancel')}
             </Button>
-            <Button type='submit' disabled={!name.trim() || create.isPending}>
+            <Button type='submit' disabled={!validName || create.isPending}>
               {t('Create')}
             </Button>
           </div>

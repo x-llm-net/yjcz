@@ -39,12 +39,14 @@ import {
 } from '@/features/wallet/lib'
 import type { CreemProduct, PaymentMethod } from '@/features/wallet/types'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 
 import { Panel } from './console-ui'
 
 type Choice = { method: PaymentMethod; index: number | null; minimum: number }
 export function OnlineRecharge(props: { refresh: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const info = useTopupInfo()
   const cfg = info.topupInfo
   const { currency } = useSystemConfig()
@@ -112,6 +114,13 @@ export function OnlineRecharge(props: { refresh: () => void }) {
       ? (cfg.creem_products ?? [])
       : []
   const value = Number(entry ?? String(getMinTopupAmount(cfg)))
+  const presetAmounts = [...new Set(cfg?.amount_options)].filter(
+    (amount) =>
+      Number.isSafeInteger(amount) &&
+      amount > 0 &&
+      choices.some((choice) => amount >= choice.minimum)
+  )
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const busy =
     regular.processing ||
     waffo.processing ||
@@ -131,6 +140,27 @@ export function OnlineRecharge(props: { refresh: () => void }) {
         <>
           {choices.length > 0 && (
             <div className='grid gap-3'>
+              {presetAmounts.length > 0 && (
+                <div
+                  role='group'
+                  aria-label={t('Quick options')}
+                  className='flex flex-wrap gap-2'
+                >
+                  {presetAmounts.map((amount) => (
+                    <Button
+                      key={amount}
+                      type='button'
+                      variant={value === amount ? 'secondary' : 'outline'}
+                      size='sm'
+                      aria-pressed={value === amount}
+                      disabled={busy}
+                      onClick={() => setEntry(String(amount))}
+                    >
+                      {formatNumber(amount, locale)}
+                    </Button>
+                  ))}
+                </div>
+              )}
               <label>
                 {t('Topup Amount')}
                 <Input
