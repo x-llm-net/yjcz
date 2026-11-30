@@ -41,6 +41,15 @@ export function PublicModelCard(props: { model: PublicModel }) {
     model.record.context_length,
     toIntlLocale(i18n.resolvedLanguage || i18n.language)
   )
+  const prices =
+    model.record.quota_type === 1
+      ? [[t('Price per request'), publicPrice(model.record, 'request')]]
+      : [
+          [t('Input / 1M tokens'), publicPrice(model.record, 'input')],
+          [t('Output / 1M tokens'), publicPrice(model.record, 'output')],
+          [t('Cache read / 1M tokens'), publicPrice(model.record, 'cache')],
+        ]
+  const availablePrices = prices.filter(([, price]) => price !== '—')
   return (
     <a
       className={`dp-model-card dp-${model.family.key}`}
@@ -79,19 +88,14 @@ export function PublicModelCard(props: { model: PublicModel }) {
           </strong>
         </div>
       ) : (
-        <div className='dp-card-data'>
-          <span>
-            {model.record.quota_type === 1
-              ? t('Price per request', { defaultValue: '每次调用' })
-              : t('Input / 1M tokens', { defaultValue: '输入 / 百万 tokens' })}
-          </span>
-          <strong>
-            {publicPrice(
-              model.record,
-              model.record.quota_type === 1 ? 'request' : 'input'
-            )}
-          </strong>
-        </div>
+        (availablePrices.length > 0 ? availablePrices : prices.slice(0, 1)).map(
+          ([label, price]) => (
+            <div className='dp-card-data' key={label}>
+              <span>{label}</span>
+              <strong>{price}</strong>
+            </div>
+          )
+        )
       )}
     </a>
   )
@@ -401,7 +405,7 @@ export function PublicCatalog(props: {
                             {getLobeIcon(m.family.icon, 24)}
                             <a href={modelHref(m.id)}>
                               {m.name}
-                              <small>{m.id}</small>
+                              {m.name !== m.id && <small>{m.id}</small>}
                             </a>
                             <Button
                               variant='ghost'

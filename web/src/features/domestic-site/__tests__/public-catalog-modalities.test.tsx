@@ -2,7 +2,25 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 
+import { PublicModelCard } from '../public-catalog'
+import { publicPreview } from '../public-models'
 import { DomesticPublicPages } from '../public-pages'
+
+test('model cards show input, output, and available cache read prices', () => {
+  const model = publicPreview[0]
+  const { rerender } = render(<PublicModelCard model={model} />)
+  expect(screen.getByText('$0.16')).toBeVisible()
+  expect(screen.getByText('$0.32')).toBeVisible()
+  expect(screen.getByText('$0.016')).toBeVisible()
+
+  rerender(
+    <PublicModelCard
+      model={{ ...model, record: { ...model.record, cache_ratio: undefined } }}
+    />
+  )
+  expect(screen.queryByText('$0.016')).not.toBeInTheDocument()
+  expect(screen.getByText('$0.32')).toBeVisible()
+})
 
 test('output filtering distinguishes chat, image and video models that all accept text', () => {
   const client = new QueryClient()
@@ -44,6 +62,9 @@ test('output filtering distinguishes chat, image and video models that all accep
   expect(
     table.getByRole('columnheader', { name: 'Output modality' })
   ).toBeVisible()
+  expect(
+    table.getByRole('link', { name: 'deepseek-chat', exact: true })
+  ).toHaveAttribute('href', '/portal/models/deepseek-chat')
   expect(
     within(table.getByRole('row', { name: /deepseek-chat/ })).getByRole(
       'cell',
