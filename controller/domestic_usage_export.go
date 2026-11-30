@@ -42,6 +42,7 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 		Start     int64  `form:"start_timestamp"`
 		End       int64  `form:"end_timestamp"`
 		TokenID   *int   `form:"token_id" binding:"omitempty,gt=0"`
+		MemberID  *int   `form:"member_id" binding:"omitempty,gt=0"`
 		Model     string `form:"model_name"`
 		RequestID string `form:"request_id"`
 		TaskID    string `form:"task_id"`
@@ -85,7 +86,7 @@ func exportDomesticUsage(c *gin.Context, projectID, accountID int) {
 	ctx := c.Request.Context()
 	query := model.DomesticUsageQuery{
 		AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End,
-		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID, TaskID: input.TaskID,
+		TokenID: input.TokenID, MemberID: input.MemberID, ModelName: input.Model, RequestID: input.RequestID, TaskID: input.TaskID,
 	}
 	err = model.StreamDomesticScopedUsage(model.DB.WithContext(ctx), model.LOG_DB.WithContext(ctx), userID, projectID, query, func(row model.DomesticUsageItem) error {
 		discount := ""

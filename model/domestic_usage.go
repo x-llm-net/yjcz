@@ -16,6 +16,7 @@ type DomesticUsageQuery struct {
 	StartTimestamp       int64
 	EndTimestamp         int64
 	TokenID              *int
+	MemberID             *int
 	ModelName            string
 	RequestID            string
 	TaskID               string
@@ -73,8 +74,9 @@ type DomesticUsageKeyChoice struct {
 }
 
 type DomesticUsageFilters struct {
-	Keys   []DomesticUsageKeyChoice `json:"keys"`
-	Models []string                 `json:"models"`
+	Keys    []DomesticUsageKeyChoice    `json:"keys"`
+	Models  []string                    `json:"models"`
+	Members []DomesticUsageMemberChoice `json:"members,omitempty"`
 }
 
 var ErrDomesticUsageQuery = errors.New("Invalid usage time range or pagination")
@@ -107,7 +109,7 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 	}
 	if q.IncludeRecordedError && q.RequestID != "" && q.TaskID == "" {
 		var match struct{ Found int }
-		err := q.filterRows(scope.query.Session(&gorm.Session{})).
+		err := scope.filterRows(q, scope.query.Session(&gorm.Session{})).
 			Where("type = ?", LogTypeError).Select("1 AS found").Limit(1).Scan(&match).Error
 		if err != nil {
 			return page, err
@@ -126,8 +128,14 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		if err := scope.query.Session(&gorm.Session{}).Select("DISTINCT " + column + " AS model_choice").Where("model_name <> ''").Order("model_choice").Limit(maxChoices).Scan(&page.Filters.Models).Error; err != nil {
 			return page, err
 		}
+		if scope.memberChoicesAccountID > 0 {
+			page.Filters.Members, err = scope.memberChoices(mainDB, maxChoices)
+			if err != nil {
+				return page, err
+			}
+		}
 	}
-	scope.query = q.filterRows(scope.query)
+	scope.query = scope.filterRows(q, scope.query)
 	offset := (q.Page - 1) * q.PageSize
 	var projects domesticUsageProjectTotals
 	if q.ProjectSummary && projectID == 0 {
@@ -204,15 +212,16 @@ func addDomesticUsageTotal(total *int64, delta int64) bool {
 }
 
 type domesticUsageScope struct {
-	query    *gorm.DB
-	names    map[int]string
-	keyLinks map[int]DomesticProjectKey
+	query                  *gorm.DB
+	names                  map[int]string
+	keyLinks               map[int]DomesticProjectKey
+	memberChoicesAccountID int
 }
 
 func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticUsageQuery) (domesticUsageScope, error) {
 	var scope domesticUsageScope
 	accountID, startTime, endTime := q.AccountID, q.StartTimestamp, q.EndTimestamp
-	if startTime < 0 || endTime < 0 || (endTime != 0 && endTime <= startTime) || (q.TokenID != nil && *q.TokenID <= 0) {
+	if startTime < 0 || endTime < 0 || (endTime != 0 && endTime <= startTime) || (q.TokenID != nil && *q.TokenID <= 0) || (q.MemberID != nil && *q.MemberID <= 0) {
 		return scope, ErrDomesticUsageQuery
 	}
 	if len(q.RequestID) > 64 || !utf8.ValidString(q.RequestID) || strings.IndexByte(q.RequestID, 0) >= 0 {
@@ -243,6 +252,8 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q Dome
 		projects = append(projects, project)
 		if access.Role == "member" {
 			linksQuery = linksQuery.Where("creator_user_id = ? AND kind = ?", userID, "personal")
+		} else {
+			scope.memberChoicesAccountID = access.AccountID
 		}
 	} else {
 		accounts := mainDB.Model(&DomesticAccount{}).Select("id").Where("owner_user_id = ?", userID)
@@ -255,10 +266,14 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q Dome
 				return scope, gorm.ErrRecordNotFound
 			}
 			payerID = workspace.Account.OwnerUserID
+			scope.memberChoicesAccountID = workspace.Account.ID
 			accounts = mainDB.Model(&DomesticAccount{}).Select("id").Where("id = ?", accountID)
 		}
-		if err := mainDB.Select("id", "name").Where("account_id IN (?)", accounts).Find(&projects).Error; err != nil {
+		if err := mainDB.Select("id", "name", "account_id").Where("account_id IN (?)", accounts).Find(&projects).Error; err != nil {
 			return scope, err
+		}
+		if accountID == 0 && len(projects) > 0 {
+			scope.memberChoicesAccountID = projects[0].AccountID
 		}
 	}
 	if len(projects) == 0 {
@@ -412,7 +427,7 @@ func StreamDomesticScopedUsage(mainDB, logDB *gorm.DB, userID, projectID int, q 
 	if err != nil || scope.query == nil {
 		return err
 	}
-	scope.query = q.filterRows(scope.query.Where("type IN ?", []int{LogTypeConsume, LogTypeRefund}))
+	scope.query = scope.filterRows(q, scope.query.Where("type IN ?", []int{LogTypeConsume, LogTypeRefund}))
 	return scope.eachRow(logDB, q.TaskID, func(row Log, metadata domesticUsageLogMetadata, index int) error {
 		return write(scope.item(row, metadata, index))
 	})
