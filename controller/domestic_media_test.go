@@ -267,6 +267,38 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 				assert.Equal(t, info.PublicTaskID, item.TaskID)
 				assert.NotEmpty(t, item.RequestID)
 			}
+			switch tc.name {
+			case "seedream-layers":
+				item := ledger.Items[0]
+				require.NotNil(t, item.MediaUsage)
+				require.NotNil(t, item.MediaUsage.ImagesUpTo1_5K)
+				require.NotNil(t, item.MediaUsage.ImagesAbove1_5K)
+				assert.Equal(t, "settled", item.MediaUsageStage)
+				assert.Equal(t, 1, *item.MediaUsage.ImagesUpTo1_5K)
+				assert.Equal(t, 1, *item.MediaUsage.ImagesAbove1_5K)
+			case "hailuo-success":
+				require.NotNil(t, ledger.Items[0].MediaUsage)
+				require.NotNil(t, ledger.Items[1].MediaUsage)
+				require.NotNil(t, ledger.Items[0].MediaUsage.Seconds)
+				require.NotNil(t, ledger.Items[1].MediaUsage.Seconds)
+				assert.Equal(t, "settled", ledger.Items[0].MediaUsageStage)
+				assert.Equal(t, 6.5, *ledger.Items[0].MediaUsage.Seconds)
+				assert.Equal(t, "estimated", ledger.Items[1].MediaUsageStage)
+				assert.Equal(t, 10.0, *ledger.Items[1].MediaUsage.Seconds)
+			case "hailuo-failure":
+				assert.Nil(t, ledger.Items[0].MediaUsage)
+				assert.Empty(t, ledger.Items[0].MediaUsageStage)
+				assert.Equal(t, "estimated", ledger.Items[1].MediaUsageStage)
+			}
+			byRequest, err := model.GetDomesticUsage(db, db, user.Id, 0, model.DomesticUsageQuery{RequestID: ledger.Items[0].RequestID, Page: 1, PageSize: 20})
+			require.NoError(t, err)
+			require.Len(t, byRequest.Items, 1)
+			assert.Equal(t, ledger.Items[0].MediaUsage, byRequest.Items[0].MediaUsage)
+			unfiltered, err := model.GetDomesticUsage(db, db, user.Id, 0, model.DomesticUsageQuery{Page: 1, PageSize: 20})
+			require.NoError(t, err)
+			for _, item := range unfiltered.Items {
+				assert.Nil(t, item.MediaUsage)
+			}
 		})
 	}
 }

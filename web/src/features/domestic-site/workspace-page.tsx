@@ -449,13 +449,17 @@ export function DomesticWorkspacePage({
                     </Button>
                   )}
                 {selected.kind === 'enterprise' &&
-                  !project.is_default &&
                   (selected.role === 'owner' ||
                     project.project_role === 'admin') && (
                     <ProjectAccess
                       userId={userId}
                       projectId={project.id}
-                      projectName={project.name}
+                      projectName={
+                        project.is_default
+                          ? t('Default project', { defaultValue: '默认项目' })
+                          : project.name
+                      }
+                      isDefaultProject={project.is_default}
                       canManageProjectAdmins={
                         selected.role === 'owner' || isEnterpriseAdmin
                       }

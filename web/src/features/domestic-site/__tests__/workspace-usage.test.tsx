@@ -821,6 +821,122 @@ test('request ID links follow browser history and authorized workspaces', async 
   ).toHaveValue('')
 })
 
+test('exact receipt filters show the recorded media units and identify the billing stage', async () => {
+  const history = createMemoryHistory({
+    initialEntries: ['/portal/account/usage?task_id=task_video'],
+  })
+  const root = createRootRoute()
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: '/portal/account/usage',
+    component: () => <DomesticWorkspaceUsage userId={4} mode='usage' />,
+  })
+  const router = createRouter({ routeTree: root.addChildren([route]), history })
+  await router.load()
+  const row = {
+    project_id: 7,
+    key_id: 9,
+    key_name: 'app',
+    created_at: 1893456000,
+    event_type: 'charge',
+    quota: 1,
+    input_tokens: 0,
+    output_tokens: 0,
+  }
+  get.mockImplementation(
+    async (path: string, config?: { params?: Record<string, string> }) => {
+      if (!path.endsWith('/usage')) {
+        return { data: { success: true, data: { projects: [] } } }
+      }
+      const video = [
+        {
+          ...row,
+          id: 1,
+          model_name: 'MiniMax-H3',
+          request_id: 'precharge',
+          task_id: 'task_video',
+          media_usage: { seconds: 10, resolution: '768P' },
+          media_usage_stage: 'estimated',
+        },
+        {
+          ...row,
+          id: 2,
+          model_name: 'MiniMax-H3',
+          request_id: 'adjustment',
+          task_id: 'task_video',
+          event_type: 'refund',
+          media_usage: { seconds: 6.5, resolution: '768P' },
+          media_usage_stage: 'settled',
+        },
+      ]
+      const image = {
+        ...row,
+        id: 3,
+        model_name: 'seedream',
+        request_id: 'image',
+        media_usage: {
+          image_count: 3,
+          images_up_to_1_5k: 1,
+          images_above_1_5k: 2,
+        },
+        media_usage_stage: 'settled',
+      }
+      const items = config?.params?.request_id ? [image] : video
+      return {
+        data: {
+          success: true,
+          data: {
+            items,
+            total: items.length,
+            page: 1,
+            page_size: 20,
+            charged_quota: 2,
+            refunded_quota: 1,
+            net_quota: 1,
+            input_tokens: 0,
+            output_tokens: 0,
+          },
+        },
+      }
+    }
+  )
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+
+  expect(
+    await screen.findByRole('columnheader', { name: 'Billable media usage' })
+  ).toBeVisible()
+  const estimated = screen.getByRole('row', { name: /precharge/ })
+  expect(within(estimated).getByText('Estimated media usage')).toBeVisible()
+  expect(estimated).toHaveTextContent('10 seconds')
+  const settled = screen.getByRole('row', { name: /adjustment/ })
+  expect(within(settled).getByText('Settled media usage')).toBeVisible()
+  expect(settled).toHaveTextContent('6.5 seconds')
+  expect(settled).toHaveTextContent('768P')
+
+  act(() => history.push('/portal/account/usage?request_id=image'))
+  const imageRow = await screen.findByRole('row', { name: /seedream/ })
+  expect(imageRow).toHaveTextContent('Billable image count 3')
+  expect(imageRow).toHaveTextContent('Up to 1.5K 1')
+  expect(imageRow).toHaveTextContent('Above 1.5K 2')
+  expect(
+    screen.getByRole('columnheader', { name: 'Input tokens' })
+  ).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(await screen.findByRole('row', { name: /precharge/ })).toBeVisible()
+  expect(
+    screen.queryByRole('columnheader', { name: 'Billable media usage' })
+  ).not.toBeInTheDocument()
+})
+
 test.each([
   {
     query: 'request_id=Req%2BCase%2F1',

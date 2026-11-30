@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/pluginkit"
 	"gorm.io/gorm"
 )
 
@@ -29,22 +30,32 @@ type DomesticUsageQuery struct {
 }
 
 type DomesticUsageItem struct {
-	ProjectID           int    `json:"project_id"`
-	ProjectName         string `json:"project_name"`
-	ID                  int    `json:"id"`
-	RequestID           string `json:"request_id"`
-	TaskID              string `json:"task_id,omitempty"`
-	CreatedAt           int64  `json:"created_at"`
-	KeyID               int    `json:"key_id"`
-	KeyName             string `json:"key_name"`
-	KeyKind             string `json:"key_kind"`
-	DiscountBasisPoints int    `json:"discount_basis_points,omitempty"`
-	CreatorUserID       int    `json:"creator_user_id"`
-	ModelName           string `json:"model_name"`
-	EventType           string `json:"event_type"`
-	Quota               int    `json:"quota"`
-	InputTokens         int    `json:"input_tokens"`
-	OutputTokens        int    `json:"output_tokens"`
+	ProjectID           int                 `json:"project_id"`
+	ProjectName         string              `json:"project_name"`
+	ID                  int                 `json:"id"`
+	RequestID           string              `json:"request_id"`
+	TaskID              string              `json:"task_id,omitempty"`
+	CreatedAt           int64               `json:"created_at"`
+	KeyID               int                 `json:"key_id"`
+	KeyName             string              `json:"key_name"`
+	KeyKind             string              `json:"key_kind"`
+	DiscountBasisPoints int                 `json:"discount_basis_points,omitempty"`
+	CreatorUserID       int                 `json:"creator_user_id"`
+	ModelName           string              `json:"model_name"`
+	EventType           string              `json:"event_type"`
+	Quota               int                 `json:"quota"`
+	InputTokens         int                 `json:"input_tokens"`
+	OutputTokens        int                 `json:"output_tokens"`
+	MediaUsage          *domesticMediaUsage `json:"media_usage,omitempty"`
+	MediaUsageStage     string              `json:"media_usage_stage,omitempty"`
+}
+
+type domesticMediaUsage struct {
+	Seconds         *float64 `json:"seconds,omitempty"`
+	Resolution      string   `json:"resolution,omitempty"`
+	ImageCount      *int     `json:"image_count,omitempty"`
+	ImagesUpTo1_5K  *int     `json:"images_up_to_1_5k,omitempty"`
+	ImagesAbove1_5K *int     `json:"images_above_1_5k,omitempty"`
 }
 
 type DomesticUsageTotals struct {
@@ -82,6 +93,7 @@ type DomesticUsageFilters struct {
 var ErrDomesticUsageQuery = errors.New("Invalid usage time range or pagination")
 var domesticUsageSimpleTaskID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 var domesticUsageGeneratedTaskID = regexp.MustCompile(`^task_[A-Za-z0-9]{32}$`)
+var domesticUsageMediaResolution = regexp.MustCompile(`^(?:480[Pp]|512[Pp]|720[Pp]|768[Pp]|1080[Pp]|[124]K)$`)
 
 // Charge and refund quotas are both stored as positive magnitudes on the original logs.
 const domesticUsageTotalsSQL = `COUNT(*) AS total,
@@ -169,7 +181,9 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 				day.NetQuota = day.ChargedQuota - day.RefundedQuota
 			}
 			if index > offset && len(page.Items) < q.PageSize {
-				page.Items = append(page.Items, scope.item(row, metadata, index))
+				item := scope.item(row, metadata, index)
+				item.MediaUsage, item.MediaUsageStage = readDomesticMediaUsage(row, metadata.TaskID)
+				page.Items = append(page.Items, item)
 			}
 			return nil
 		})
@@ -198,7 +212,12 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		return page, err
 	}
 	for i, row := range entries {
-		page.Items = append(page.Items, scope.item(row, readDomesticUsageLogMetadata(row.Other), offset+i+1))
+		metadata := readDomesticUsageLogMetadata(row.Other)
+		item := scope.item(row, metadata, offset+i+1)
+		if q.RequestID != "" {
+			item.MediaUsage, item.MediaUsageStage = readDomesticMediaUsage(row, metadata.TaskID)
+		}
+		page.Items = append(page.Items, item)
 	}
 	return page, nil
 }
@@ -398,6 +417,47 @@ func readDomesticUsageLogMetadata(data string) domesticUsageLogMetadata {
 		}
 	}
 	return metadata
+}
+
+// Read only public meters from rows that are already visible to the caller.
+// Historical inline charges have no marker distinguishing measured quantities
+// from reservations. Ordinary refunds can carry the original reservation.
+func readDomesticMediaUsage(row Log, taskID string) (*domesticMediaUsage, string) {
+	if taskID == "" {
+		return nil, ""
+	}
+	var log struct {
+		Facts   domesticMediaUsage `json:"usage_facts"`
+		Actual  *int               `json:"actual_quota"`
+		Inline  bool               `json:"task_sync"`
+		Settled bool               `json:"task_usage_settled"`
+	}
+	if err := common.UnmarshalJsonStr(row.Other, &log); err != nil {
+		return nil, ""
+	}
+	stage := "estimated"
+	switch {
+	case log.Settled || log.Actual != nil && *log.Actual >= 0:
+		stage = "settled"
+	case row.Type != LogTypeConsume || log.Inline:
+		return nil, ""
+	}
+	facts := log.Facts
+	if facts.Seconds != nil && (*facts.Seconds <= 0 || *facts.Seconds > pluginkit.MaxUsageSeconds) {
+		facts.Seconds = nil
+	}
+	if !domesticUsageMediaResolution.MatchString(facts.Resolution) {
+		facts.Resolution = ""
+	}
+	for _, count := range []**int{&facts.ImageCount, &facts.ImagesUpTo1_5K, &facts.ImagesAbove1_5K} {
+		if *count != nil && (**count <= 0 || **count > pluginkit.MaxUsageCount) {
+			*count = nil
+		}
+	}
+	if facts == (domesticMediaUsage{}) {
+		return nil, ""
+	}
+	return &facts, stage
 }
 
 func (scope domesticUsageScope) item(row Log, metadata domesticUsageLogMetadata, displayIndex int) DomesticUsageItem {

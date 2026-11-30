@@ -71,6 +71,9 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		other.SetPublic("matched_tier", snap.EstimatedTier)
 		if len(snap.UsageFacts) > 0 {
 			other.SetPublic("usage_facts", snap.UsageFacts)
+			if common.GetContextKeyBool(c, constant.ContextKeyTaskUsageSettled) {
+				other.SetPublic("task_usage_settled", true)
+			}
 		}
 		setTaskImageCount(other, snap.UsageFacts["image_count"])
 	} else {

@@ -43,6 +43,7 @@ export function ProjectAccess(props: {
   userId: number
   projectId: number
   projectName: string
+  isDefaultProject: boolean
   canManageProjectAdmins: boolean
 }) {
   const { t } = useTranslation()
@@ -145,7 +146,9 @@ export function ProjectAccess(props: {
                     onChange={(event) => {
                       const role = event.target.value
                       change.reset()
-                      if (role === '') setRemove(member)
+                      if (role === '' && !props.isDefaultProject) {
+                        setRemove(member)
+                      }
                       if (
                         role === 'member' ||
                         (role === 'admin' && props.canManageProjectAdmins)
@@ -154,9 +157,11 @@ export function ProjectAccess(props: {
                       }
                     }}
                   >
-                    <NativeSelectOption value=''>
-                      {roles['']}
-                    </NativeSelectOption>
+                    {!props.isDefaultProject && (
+                      <NativeSelectOption value=''>
+                        {roles['']}
+                      </NativeSelectOption>
+                    )}
                     <NativeSelectOption value='member'>
                       {roles.member}
                     </NativeSelectOption>

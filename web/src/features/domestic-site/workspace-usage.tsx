@@ -43,7 +43,7 @@ import {
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import dayjs from '@/lib/dayjs'
-import { formatLogQuota } from '@/lib/format'
+import { formatLogQuota, formatNumber } from '@/lib/format'
 import {
   getServerErrorMessage,
   requireServerSuccess,
@@ -64,6 +64,13 @@ import { WorkspaceUsageTrend, type DailyUsage } from './workspace-usage-trend'
 import './console-pages.css'
 
 type Result<T> = { success: boolean; message?: string; data?: T }
+type MediaUsage = {
+  seconds?: number
+  resolution?: string
+  image_count?: number
+  images_up_to_1_5k?: number
+  images_above_1_5k?: number
+}
 type Item = {
   id: number
   project_id: number
@@ -79,7 +86,52 @@ type Item = {
   quota: number
   input_tokens: number
   output_tokens: number
+  media_usage?: MediaUsage
+  media_usage_stage?: 'estimated' | 'settled'
 }
+
+function MediaUsageCell(
+  props: Pick<Item, 'media_usage' | 'media_usage_stage'>
+) {
+  const { t, i18n } = useTranslation()
+  const media = props.media_usage
+  const stage = props.media_usage_stage
+  if (!media || !stage) return <TableCell>—</TableCell>
+
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  return (
+    <TableCell className='min-w-36'>
+      <div className='text-muted-foreground' data-table-text='secondary'>
+        {stage === 'estimated'
+          ? t('Estimated media usage')
+          : t('Settled media usage')}
+      </div>
+      {media.seconds !== undefined && (
+        <div>
+          {t('Billable duration')} {formatNumber(media.seconds, locale)}{' '}
+          {t('seconds')}
+        </div>
+      )}
+      {media.resolution && <div>{media.resolution}</div>}
+      {media.image_count !== undefined && (
+        <div>
+          {t('Billable image count')} {formatNumber(media.image_count, locale)}
+        </div>
+      )}
+      {media.images_up_to_1_5k !== undefined && (
+        <div>
+          {t('Up to 1.5K')} {formatNumber(media.images_up_to_1_5k, locale)}
+        </div>
+      )}
+      {media.images_above_1_5k !== undefined && (
+        <div>
+          {t('Above 1.5K')} {formatNumber(media.images_above_1_5k, locale)}
+        </div>
+      )}
+    </TableCell>
+  )
+}
+
 type Usage = {
   page: number
   page_size: number
@@ -476,6 +528,9 @@ export function DomesticWorkspaceUsage(props: {
       ? queryClient.getQueryData<Usage>([...usageKey, true])
       : undefined
   const result = usage.data ?? compactResult
+  const showMediaUsage =
+    Boolean(applied.requestId || applied.taskId) &&
+    result?.items.some((item) => item.media_usage && item.media_usage_stage)
   const memberOptions = usage.data?.filters?.members ?? []
   const showMemberFilter =
     canFilterByMember && (memberOptions.length > 0 || draftMemberId > 0)
@@ -1005,6 +1060,9 @@ export function DomesticWorkspaceUsage(props: {
                       <TableHead>{t('Project')}</TableHead>
                       <TableHead>{t('Key')}</TableHead>
                       <TableHead>{t('Model')}</TableHead>
+                      {showMediaUsage && (
+                        <TableHead>{t('Billable media usage')}</TableHead>
+                      )}
                       {usageMode && (
                         <>
                           <TableHead>{t('Input tokens')}</TableHead>
@@ -1035,6 +1093,12 @@ export function DomesticWorkspaceUsage(props: {
                           {row.key_name || `#${row.key_id}`}
                         </TableCell>
                         <TableCell>{row.model_name || '—'}</TableCell>
+                        {showMediaUsage && (
+                          <MediaUsageCell
+                            media_usage={row.media_usage}
+                            media_usage_stage={row.media_usage_stage}
+                          />
+                        )}
                         {usageMode && (
                           <>
                             <TableCell>{row.input_tokens}</TableCell>

@@ -437,6 +437,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 				finalQuota = settlement.ActualQuotaAfterGroup
 				snap.UsageFacts = facts
 				snap.EstimatedTier = settlement.MatchedTier
+				common.SetContextKey(c, constant.ContextKeyTaskUsageSettled, true)
 				noteTaskQuotaClamp(info, settlement.Clamp)
 			}
 		}

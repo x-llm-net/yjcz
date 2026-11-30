@@ -150,6 +150,9 @@ test('projects and account balance follow their authorized accounts when switchi
   releaseShared(ok(shared))
   expect(await screen.findByText('Company default')).toBeVisible()
   expect(
+    screen.queryByRole('button', { name: 'Project members' })
+  ).not.toBeInTheDocument()
+  expect(
     screen.queryByRole('button', { name: '新建项目' })
   ).not.toBeInTheDocument()
   expect(transport.getProfile).not.toHaveBeenCalled()
@@ -172,6 +175,41 @@ test('projects and account balance follow their authorized accounts when switchi
   expect(await screen.findByText('8')).toBeVisible()
   await waitFor(() =>
     expect(screen.getByText(formatLogQuota(2500000))).toBeVisible()
+  )
+})
+
+test('an enterprise owner can open project roles for the default project', async () => {
+  const ok = (data: unknown) => ({ data: { success: true, data } })
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspaces') {
+      return ok([{ id: 8, kind: 'enterprise', role: 'owner' }])
+    }
+    if (path === '/api/domestic/workspace') {
+      return ok({
+        account: { id: 8 },
+        membership: { role: 'owner' },
+        projects: [{ id: 11, is_default: true, project_role: 'owner' }],
+      })
+    }
+    if (path === '/api/domestic/projects/11/members') {
+      return ok([{ user_id: 43, username: 'engineer', role: 'member' }])
+    }
+    throw new Error(path)
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspacePage projects userId={23} />
+    </QueryClientProvider>
+  )
+  expect(
+    await screen.findByRole('button', { name: 'Members' })
+  ).toHaveAttribute('href', '/portal/account/members?account_id=8')
+  fireEvent.click(screen.getByRole('button', { name: 'Project members' }))
+  expect(await screen.findByRole('combobox', { name: /engineer/ })).toHaveValue(
+    'member'
   )
 })
 
