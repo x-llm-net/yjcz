@@ -41,11 +41,13 @@ import {
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { HtmlContent } from '@/components/html-content'
 import { SignOutDialog } from '@/components/sign-out-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DomesticAuthPage } from './auth-page'
 import { DomesticConsolePages } from './console-pages'
@@ -96,6 +98,7 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
   if (auth) layout = 'auth'
   if (console) layout = 'console'
   const user = useAuthStore((state) => state.auth.user)
+  const footerHtml = useSystemConfigStore((state) => state.config.footerHtml)
   const hasPreview =
     typeof window !== 'undefined' && Boolean(getDomesticPreview())
   const [searchOpen, setSearchOpen] = useState(false)
@@ -206,11 +209,17 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
           <span>
             {t('Domestic AI Platform', { defaultValue: '国产模型开放平台' })}
           </span>
-          <div>
+          <div className='domestic-footer-links'>
             <a href='/user-agreement'>{t('User Agreement')}</a>
             <a href='/privacy-policy'>{t('Privacy Policy')}</a>
             <a href='https://github.com/QuantumNous/new-api'>{t('New API')}</a>
           </div>
+          {footerHtml?.trim() && (
+            <HtmlContent
+              content={footerHtml}
+              className='domestic-footer-disclosures not-prose'
+            />
+          )}
         </footer>
       )}
     </div>

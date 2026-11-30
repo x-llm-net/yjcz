@@ -97,6 +97,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 14px;
   padding: 22px max(24px, calc((100% - 1216px) / 2));
   color: #5d6679;
@@ -104,10 +105,16 @@
   border-top: 1px solid #edf0f5;
   font-size: 13px;
 }
-.domestic-footer > div {
+.domestic-footer-links {
   display: flex;
   flex-wrap: wrap;
   gap: 18px;
+}
+.domestic-footer-disclosures {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  contain: layout paint;
 }
 .domestic-footer a:hover {
   color: var(--domestic-accent);

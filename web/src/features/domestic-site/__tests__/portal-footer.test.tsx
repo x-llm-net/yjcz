@@ -1,0 +1,62 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { act, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, test } from 'vitest'
+
+import { useSystemConfigStore } from '@/stores/system-config-store'
+
+import { DomesticPortalLayout } from '../portal-shell'
+
+afterEach(() =>
+  useSystemConfigStore.getState().setConfig({ footerHtml: undefined })
+)
+
+test('the public portal appends sanitized footer disclosures to its existing links', async () => {
+  const root = createRootRoute({
+    component: () => <DomesticPortalLayout>Portal</DomesticPortalLayout>,
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+
+  const footer = within(await screen.findByRole('contentinfo'))
+  expect(footer.getByRole('link', { name: 'User Agreement' })).toHaveAttribute(
+    'href',
+    '/user-agreement'
+  )
+  expect(footer.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+    'href',
+    '/privacy-policy'
+  )
+  expect(footer.getByRole('link', { name: 'New API' })).toHaveAttribute(
+    'href',
+    'https://github.com/QuantumNous/new-api'
+  )
+
+  act(() => {
+    useSystemConfigStore.getState().setConfig({
+      footerHtml:
+        '<p><a href="https://beian.miit.gov.cn/" onclick="return false">ICP filing</a> <a href="javascript:void(0)">Invalid disclosure link</a><script>window.fixtureMarker = true</script></p>',
+    })
+  })
+  const filing = footer.getByRole('link', { name: 'ICP filing' })
+  expect(filing).toHaveAttribute('href', 'https://beian.miit.gov.cn/')
+  expect(filing).not.toHaveAttribute('onclick')
+  expect(footer.getByText('Invalid disclosure link')).not.toHaveAttribute(
+    'href'
+  )
+  expect(footer.queryByText(/fixtureMarker/)).not.toBeInTheDocument()
+  expect(footer.getAllByRole('link')).toHaveLength(4)
+
+  act(() => {
+    useSystemConfigStore.getState().setConfig({ footerHtml: ' ' })
+  })
+  expect(footer.getAllByRole('link')).toHaveLength(3)
+})
