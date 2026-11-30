@@ -196,6 +196,12 @@ export function SignUpForm({
     }
   }, [])
 
+  function resetTurnstile() {
+    if (!isTurnstileEnabled) return
+    setTurnstileToken('')
+    setTurnstileWidgetKey((current) => current + 1)
+  }
+
   async function onSubmit(data: z.infer<typeof registerFormSchema>) {
     if (requiresLegalConsent && !agreedToLegal) {
       toast.error(legalConsentErrorMessage)
@@ -245,15 +251,14 @@ export function SignUpForm({
         AuthOperationError.from(error, t('Failed to create account'))
       )
     } finally {
+      resetTurnstile()
       setIsLoading(false)
     }
   }
 
   async function handleSendVerificationCode() {
-    if (await sendCode(emailValue || '')) {
-      setTurnstileToken('')
-      setTurnstileWidgetKey((current) => current + 1)
-    }
+    await sendCode(emailValue || '')
+    resetTurnstile()
   }
 
   const handleOpenWeChatDialog = () => {

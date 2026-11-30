@@ -18,21 +18,52 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { expect, test, vi } from 'vitest'
+import { useState } from 'react'
+import { beforeEach, expect, test, vi } from 'vitest'
 
 import { SignUpForm } from './sign-up-form'
 
-const http = vi.hoisted(() => ({ post: vi.fn() }))
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const useStatus = vi.hoisted(() => vi.fn())
+const nextToken = vi.hoisted(() => vi.fn<() => string>())
 vi.mock('@/lib/api', () => ({ api: http }))
-vi.mock('@/hooks/use-status', () => ({
-  useStatus: () => ({ status: { oauth_register_enabled: false } }),
-}))
+vi.mock('@/hooks/use-status', () => ({ useStatus }))
 vi.mock('@/features/auth/hooks/use-auth-redirect', () => ({
   useAuthRedirect: () => ({ redirectToLogin: vi.fn() }),
 }))
+vi.mock('@/components/turnstile', () => ({
+  Turnstile: ({ onVerify }: { onVerify: (token: string) => void }) => {
+    const [verified, setVerified] = useState(false)
+    if (verified) return null
+    return (
+      <button
+        type='button'
+        onClick={() => {
+          onVerify(nextToken())
+          setVerified(true)
+        }}
+      >
+        Verify human
+      </button>
+    )
+  },
+}))
 
-test('shows a paused preview and replaces a stale credit when registration finds the campaign ended', async () => {
+beforeEach(() => {
+  http.get.mockReset()
   http.post.mockReset()
+  useStatus.mockReturnValue({ status: { oauth_register_enabled: false } })
+  nextToken.mockReset().mockReturnValueOnce('first').mockReturnValueOnce('next')
+})
+
+test('renews human verification after a campaign ends during signup and preserves the form on retry', async () => {
+  useStatus.mockReturnValue({
+    status: {
+      oauth_register_enabled: false,
+      turnstile_check: true,
+      turnstile_site_key: 'test-key',
+    },
+  })
   const failure = (messageKey: string) => ({
     success: false,
     message_key: messageKey,
@@ -79,25 +110,72 @@ test('shows a paused preview and replaces a stale credit when registration finds
 
   fireEvent.change(code, { target: { value: 'good' } })
   expect(await screen.findByText(/Launch.*3\.00/)).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  const submit = screen.getByRole('button', { name: 'Create account' })
+  expect(submit).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Verify human' }))
+  fireEvent.click(submit)
   expect(await screen.findByText('This campaign has ended.')).toBeVisible()
   expect(screen.queryByText(/Launch.*3\.00/)).not.toBeInTheDocument()
+  expect(http.post).toHaveBeenCalledWith(
+    '/api/user/register',
+    expect.objectContaining({ campaign_code: 'GOOD' }),
+    { params: { turnstile: 'first' } }
+  )
+  expect(submit).toBeDisabled()
 
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
   expect(code).not.toHaveAttribute('aria-invalid')
   expect(screen.queryByText('This campaign has ended.')).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Verify human' }))
+  fireEvent.click(submit)
   await waitFor(() =>
     expect(http.post).toHaveBeenCalledWith(
       '/api/user/register',
-      expect.objectContaining({ campaign_code: undefined }),
-      expect.anything()
+      expect.objectContaining({
+        campaign_code: undefined,
+        username: 'customer',
+        password: 'Correct-Horse-A9',
+      }),
+      { params: { turnstile: 'next' } }
     )
   )
 })
 
+test('renews human verification when sending the verification email fails', async () => {
+  useStatus.mockReturnValue({
+    status: {
+      oauth_register_enabled: false,
+      email_verification: true,
+      turnstile_check: true,
+      turnstile_site_key: 'test-key',
+    },
+  })
+  http.get
+    .mockResolvedValueOnce({ data: { success: false, message: 'SMTP error' } })
+    .mockResolvedValueOnce({ data: { success: true } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SignUpForm />
+    </QueryClientProvider>
+  )
+  fireEvent.change(screen.getByLabelText('Email (required for verification)'), {
+    target: { value: 'customer@example.test' },
+  })
+  const send = screen.getByRole('button', { name: /send code/i })
+  fireEvent.click(screen.getByRole('button', { name: 'Verify human' }))
+  fireEvent.click(send)
+  expect(http.get).toHaveBeenNthCalledWith(1, '/api/verification', {
+    params: { email: 'customer@example.test', turnstile: 'first' },
+  })
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Verify human' }))
+  fireEvent.click(send)
+  expect(http.get).toHaveBeenNthCalledWith(2, '/api/verification', {
+    params: { email: 'customer@example.test', turnstile: 'next' },
+  })
+})
+
 test('real registration sends a normalized campaign code or permits clearing it', async () => {
-  http.post.mockReset()
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
