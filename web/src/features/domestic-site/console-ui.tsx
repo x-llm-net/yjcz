@@ -1,4 +1,10 @@
-import { Search, ChevronLeft, ChevronRight } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -128,12 +134,18 @@ export function DataTable({
   empty,
   toolbar,
   paginationScope,
+  sort,
 }: {
   headers: string[]
   rows: { id: string; cells: ReactNode[] }[]
   empty: string
   toolbar?: ReactNode
   paginationScope?: string
+  sort?: {
+    column: number
+    direction: 'ascending' | 'descending'
+    onToggle: () => void
+  }
 }) {
   const { t } = useTranslation()
   const [size, setSize] = useState(20)
@@ -157,9 +169,28 @@ export function DataTable({
         <table>
           <thead>
             <tr>
-              {headers.map((h) => (
-                <th key={h}>{h}</th>
-              ))}
+              {headers.map((header, index) =>
+                sort?.column === index ? (
+                  <th key={header} aria-sort={sort.direction}>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      className='-ms-2'
+                      onClick={sort.onToggle}
+                    >
+                      {header}
+                      {sort.direction === 'ascending' ? (
+                        <ArrowUp aria-hidden='true' />
+                      ) : (
+                        <ArrowDown aria-hidden='true' />
+                      )}
+                    </Button>
+                  </th>
+                ) : (
+                  <th key={header}>{header}</th>
+                )
+              )}
             </tr>
           </thead>
           <tbody>

@@ -310,6 +310,7 @@ function EnterpriseMembers(props: {
   const [tab, setTab] = useState('members')
   const [search, setSearch] = useState('')
   const [role, setRole] = useState('')
+  const [joinedDescending, setJoinedDescending] = useState(false)
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
   const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member')
@@ -438,6 +439,12 @@ function EnterpriseMembers(props: {
       (member.username.toLowerCase().includes(query) ||
         member.display_name?.toLowerCase().includes(query))
   )
+  filteredMembers.sort(
+    (a, b) =>
+      (joinedDescending
+        ? b.created_at - a.created_at
+        : a.created_at - b.created_at) || a.user_id - b.user_id
+  )
   const filteredPending = pending.filter((invitation) =>
     invitation.username.toLowerCase().includes(query)
   )
@@ -528,8 +535,11 @@ function EnterpriseMembers(props: {
           {t('Refresh')}
         </Button>
       </div>
-      {!canInvite && (
-        <p>{t('Verify an enterprise account to invite members.')}</p>
+      {!canInvite && isOwner && (
+        <div className='dc-callout'>
+          {t('Verify an enterprise account to invite members.')}{' '}
+          <a href='/portal/account/identity'>{t('Go to verification')}</a>
+        </div>
       )}
       {current.isPending && <p role='status'>{t('Loading…')}</p>}
       {current.isError && (
@@ -542,7 +552,12 @@ function EnterpriseMembers(props: {
         <DataTable
           headers={[t('Member'), t('Role'), t('Joined at'), t('Actions')]}
           empty={t('No matching members')}
-          paginationScope={JSON.stringify([query, role])}
+          paginationScope={JSON.stringify([query, role, joinedDescending])}
+          sort={{
+            column: 2,
+            direction: joinedDescending ? 'descending' : 'ascending',
+            onToggle: () => setJoinedDescending((current) => !current),
+          }}
           rows={filteredMembers.map((m) => ({
             id: String(m.user_id),
             cells: [

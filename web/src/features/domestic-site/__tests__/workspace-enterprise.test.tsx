@@ -24,6 +24,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 
 import { DomesticWorkspaceEnterprise } from '../workspace-enterprise'
@@ -262,6 +263,12 @@ test('a personal account can accept an invitation received from an enterprise', 
       <DomesticWorkspaceEnterprise mode='members' userId={4} />
     </QueryClientProvider>
   )
+  expect(
+    await screen.findByRole('link', { name: 'Go to verification' })
+  ).toHaveAttribute('href', '/portal/account/identity')
+  expect(
+    screen.queryByRole('button', { name: 'Invite members' })
+  ).not.toBeInTheDocument()
   fireEvent.click(await screen.findByRole('button', { name: '收到的邀请' }))
   fireEvent.click(await screen.findByRole('button', { name: '接受邀请' }))
   await waitFor(() =>
@@ -326,6 +333,62 @@ test('changing or clearing member filters returns to page one and keeps the sele
   expect(previous).toBeDisabled()
   expect(pageSize).toHaveValue('10')
   expect(screen.getByRole('button', { name: 'All members (25)' })).toBeVisible()
+})
+
+test('the join date column sorts members before pagination and keeps tied dates stable', async () => {
+  const user = userEvent.setup()
+  const members = Array.from({ length: 12 }, (_, index) => ({
+    user_id: index + 4,
+    username: `Employee ${index + 1}`,
+    role: index === 0 ? 'owner' : 'member',
+    created_at: 1000 + Math.floor(index / 2) * 86400,
+  })).reverse()
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
+    if (path === '/api/domestic/workspaces') return ok([])
+    if (path === '/api/domestic/invitations') return ok([])
+    return ok({ members, invitations: [] })
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  const header = await screen.findByRole('columnheader', { name: 'Joined at' })
+  const sortButton = within(header).getByRole('button', { name: 'Joined at' })
+  const pageSize = screen.getByRole('combobox', { name: '每页' })
+  const next = screen.getByRole('button', { name: '下一页' })
+  const previous = screen.getByRole('button', { name: '上一页' })
+  await user.selectOptions(pageSize, '10')
+  expect(header).toHaveAttribute('aria-sort', 'ascending')
+  expect(screen.getAllByRole('row')[1]).toHaveTextContent('Employee 1')
+  expect(screen.getAllByRole('row')[2]).toHaveTextContent('Employee 2')
+  expect(
+    screen.queryByRole('link', { name: 'Go to verification' })
+  ).not.toBeInTheDocument()
+
+  await user.click(next)
+  expect(previous).toBeEnabled()
+  sortButton.focus()
+  await user.keyboard('{Enter}')
+  expect(header).toHaveAttribute('aria-sort', 'descending')
+  expect(screen.getAllByRole('row')[1]).toHaveTextContent('Employee 11')
+  expect(screen.getAllByRole('row')[2]).toHaveTextContent('Employee 12')
+  expect(previous).toBeDisabled()
+  expect(pageSize).toHaveValue('10')
+  await user.click(next)
+  expect(screen.getAllByRole('row')[1]).toHaveTextContent('Employee 1')
+  expect(screen.getAllByRole('row')[2]).toHaveTextContent('Employee 2')
+
+  await user.click(
+    screen.getByRole('button', { name: 'Pending invitations (0)' })
+  )
+  expect(
+    screen.queryByRole('button', { name: 'Joined at' })
+  ).not.toBeInTheDocument()
 })
 
 test('revoking the only invitation on the last page keeps the list on the available page after refresh', async () => {
