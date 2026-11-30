@@ -24,7 +24,14 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 
@@ -213,6 +220,130 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   fireEvent.change(restoredMonth, { target: { value: '' } })
   expect(screen.getByLabelText('Start')).toHaveValue('')
   expect(screen.getByLabelText('End')).toHaveValue('')
+})
+
+test('the project summary drills into a bill while retaining the accounting month and filters', async () => {
+  get.mockImplementation(
+    async (path: string, config: { params: Record<string, unknown> }) => {
+      if (path === '/api/domestic/workspace') {
+        return {
+          data: {
+            success: true,
+            data: {
+              projects: [
+                { id: 7, name: 'Lab', is_default: false },
+                { id: 9, name: 'Production', is_default: false },
+              ],
+            },
+          },
+        }
+      }
+      return {
+        data: {
+          success: true,
+          data: {
+            page: config.params.page,
+            page_size: config.params.page_size,
+            total: 21,
+            charged_quota: 50000,
+            refunded_quota: 150000,
+            net_quota: -100000,
+            items: [],
+            filters: {
+              keys: [{ id: 19, name: 'media' }],
+              models: ['seedream'],
+            },
+            ...(config.params.project_summary
+              ? {
+                  project_summary: [
+                    {
+                      project_id: 9,
+                      project_name: 'Production',
+                      charged_quota: 50000,
+                      refunded_quota: 150000,
+                      net_quota: -100000,
+                    },
+                  ],
+                }
+              : {}),
+          },
+        },
+      }
+    }
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceUsage userId={8} mode='bills' />
+    </QueryClientProvider>
+  )
+  fireEvent.change(await screen.findByLabelText('Billing month'), {
+    target: { value: '2028-02' },
+  })
+  const summary = await screen.findByRole('table', { name: 'Project summary' })
+  const row = within(summary).getByRole('row', { name: /Production/ })
+  for (const amount of [50000, 150000, -100000]) {
+    expect(
+      within(row).getByRole('cell', { name: formatLogQuota(amount) })
+    ).toBeVisible()
+  }
+
+  fireEvent.change(screen.getByLabelText('API Key'), {
+    target: { value: '19' },
+  })
+  fireEvent.change(screen.getByLabelText('Model'), {
+    target: { value: 'seedream' },
+  })
+  fireEvent.change(screen.getByLabelText('Task ID'), {
+    target: { value: 'task_A' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  const activeFilters = {
+    start_timestamp: Date.parse('2028-01-31T16:00:00Z') / 1000,
+    end_timestamp: Date.parse('2028-02-29T16:00:00Z') / 1000,
+    token_id: 19,
+    model_name: 'seedream',
+    task_id: 'task_A',
+  }
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      '/api/domestic/usage',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          ...activeFilters,
+          page: 1,
+          project_summary: true,
+        }),
+      })
+    )
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Next page' }))
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      '/api/domestic/usage',
+      expect.objectContaining({ params: expect.objectContaining({ page: 2 }) })
+    )
+  )
+  const drilldown = await within(
+    await screen.findByRole('table', { name: 'Project summary' })
+  ).findByRole('button', { name: 'Production' })
+  fireEvent.click(drilldown)
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      '/api/domestic/projects/9/usage',
+      expect.objectContaining({
+        params: expect.objectContaining({ ...activeFilters, page: 1 }),
+      })
+    )
+  )
+  expect(get.mock.lastCall?.[1].params).not.toHaveProperty('project_summary')
+  expect(screen.getByLabelText('Project')).toHaveValue('9')
+  expect(screen.getByLabelText('Project')).toHaveFocus()
+  expect(
+    screen.queryByRole('table', { name: 'Project summary' })
+  ).not.toBeInTheDocument()
 })
 
 test('the Beijing seven-day trend drills into a refund day with the same filters', async () => {

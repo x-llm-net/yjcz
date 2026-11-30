@@ -11,6 +11,8 @@ const (
 	domesticUsageDaySeconds = 86400
 	domesticUsageUTCOffset  = 8 * 3600
 	domesticUsageDailyLimit = 93
+	// Applying modulo before adding the UTC+8 offset bounds the intermediate sum.
+	domesticUsageDaySQL = "created_at - ((created_at % 86400 + 28800) % 86400) AS day_start"
 )
 
 var (
@@ -48,15 +50,12 @@ func domesticUsageDays(q DomesticUsageQuery) (int64, []DomesticUsageDay) {
 }
 
 func aggregateDomesticUsageDays(query *gorm.DB, firstDay int64, days []DomesticUsageDay) (DomesticUsageTotals, error) {
-	// Each supported log dialect provides integer modulo. The inner modulo
-	// keeps the UTC+8 offset addition within one day even for large timestamps.
-	const daySQL = "created_at - ((created_at % 86400 + 28800) % 86400) AS day_start"
 	var buckets []struct {
 		DayStart int64
 		DomesticUsageTotals
 	}
 	var total DomesticUsageTotals
-	err := query.Session(&gorm.Session{}).Select(daySQL+", "+domesticUsageTotalsSQL, LogTypeConsume, LogTypeRefund).
+	err := query.Session(&gorm.Session{}).Select(domesticUsageDaySQL+", "+domesticUsageTotalsSQL, LogTypeConsume, LogTypeRefund).
 		Group("day_start").Scan(&buckets).Error
 	if err != nil {
 		return total, err

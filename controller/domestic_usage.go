@@ -37,6 +37,7 @@ func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 		Page                 int    `form:"page,default=1"`
 		PageSize             int    `form:"page_size,default=20"`
 		Daily                bool   `form:"daily"`
+		ProjectSummary       bool   `form:"project_summary"`
 		SkipFilterOptions    bool   `form:"skip_filter_options"`
 		IncludeRecordedError bool   `form:"include_recorded_error"`
 	}
@@ -49,6 +50,7 @@ func respondDomesticUsage(c *gin.Context, projectID, accountID int) {
 		AccountID: accountID, StartTimestamp: input.Start, EndTimestamp: input.End,
 		TokenID: input.TokenID, ModelName: input.Model, RequestID: input.RequestID, TaskID: input.TaskID,
 		Page: input.Page, PageSize: input.PageSize, Daily: input.Daily,
+		ProjectSummary:       input.ProjectSummary,
 		SkipFilterOptions:    input.SkipFilterOptions,
 		IncludeRecordedError: input.IncludeRecordedError,
 	}

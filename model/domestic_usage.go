@@ -22,6 +22,7 @@ type DomesticUsageQuery struct {
 	Page                 int
 	PageSize             int
 	Daily                bool
+	ProjectSummary       bool
 	SkipFilterOptions    bool
 	IncludeRecordedError bool
 }
@@ -55,12 +56,13 @@ type DomesticUsageTotals struct {
 
 type DomesticUsagePage struct {
 	DomesticUsageTotals
-	Page     int                  `json:"page"`
-	PageSize int                  `json:"page_size"`
-	NetQuota int64                `json:"net_quota"`
-	Items    []DomesticUsageItem  `json:"items"`
-	Filters  DomesticUsageFilters `json:"filters"`
-	Daily    []DomesticUsageDay   `json:"daily,omitempty"`
+	Page           int                         `json:"page"`
+	PageSize       int                         `json:"page_size"`
+	NetQuota       int64                       `json:"net_quota"`
+	Items          []DomesticUsageItem         `json:"items"`
+	Filters        DomesticUsageFilters        `json:"filters"`
+	Daily          []DomesticUsageDay          `json:"daily,omitempty"`
+	ProjectSummary []DomesticUsageProjectTotal `json:"project_summary,omitempty"`
 
 	HasRecordedError bool `json:"has_recorded_error,omitempty"`
 }
@@ -127,6 +129,10 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 	}
 	scope.query = q.filterRows(scope.query)
 	offset := (q.Page - 1) * q.PageSize
+	var projects domesticUsageProjectTotals
+	if q.ProjectSummary && projectID == 0 {
+		projects = make(domesticUsageProjectTotals)
+	}
 	if q.TaskID != "" {
 		err := scope.eachRow(logDB, q.TaskID, func(row Log, metadata domesticUsageLogMetadata, index int) error {
 			page.Total++
@@ -142,6 +148,11 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 				!addDomesticUsageTotal(&page.RefundedQuota, refund) {
 				return errors.New("Task usage total exceeds integer bounds")
 			}
+			if projects != nil {
+				if err := projects.add(scope.keyLinks[row.TokenId].ProjectID, charge, refund); err != nil {
+					return err
+				}
+			}
 			if len(page.Daily) > 0 {
 				day := &page.Daily[(row.CreatedAt-firstDay)/domesticUsageDaySeconds]
 				if !addDomesticUsageTotal(&day.ChargedQuota, charge) || !addDomesticUsageTotal(&day.RefundedQuota, refund) {
@@ -154,11 +165,15 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 			}
 			return nil
 		})
+		page.ProjectSummary = projects.rows(scope.names)
 		page.NetQuota = page.ChargedQuota - page.RefundedQuota
 		return page, err
 	}
 	query := scope.query
-	if len(page.Daily) > 0 {
+	if projects != nil {
+		page.DomesticUsageTotals, err = scope.aggregateProjects(projects, firstDay, page.Daily)
+		page.ProjectSummary = projects.rows(scope.names)
+	} else if len(page.Daily) > 0 {
 		page.DomesticUsageTotals, err = aggregateDomesticUsageDays(query, firstDay, page.Daily)
 	} else {
 		err = query.Session(&gorm.Session{}).Select(domesticUsageTotalsSQL, LogTypeConsume, LogTypeRefund).Scan(&page.DomesticUsageTotals).Error

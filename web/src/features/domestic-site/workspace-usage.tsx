@@ -91,6 +91,13 @@ type Usage = {
   output_tokens: number
   items: Item[]
   daily?: DailyUsage[]
+  project_summary?: {
+    project_id: number
+    project_name: string
+    charged_quota: number
+    refunded_quota: number
+    net_quota: number
+  }[]
   filters?: { keys: { id: number; name: string }[]; models: string[] }
   has_recorded_error?: boolean
 }
@@ -182,6 +189,7 @@ export function DomesticWorkspaceUsage(props: {
       ? dayjs(defaultStart).endOf('month').format('YYYY-MM-DD')
       : '')
   const startInput = useRef<HTMLInputElement>(null)
+  const projectInput = useRef<HTMLSelectElement>(null)
   const [pageSize, setPageSize] = useState(20)
   const projectNames = new Map(
     projects.map((item) => [
@@ -213,8 +221,10 @@ export function DomesticWorkspaceUsage(props: {
   const path = project
     ? `/api/domestic/projects/${project.id}/usage`
     : accountPath
-  const filterScope = `${props.userId}/${props.mode}/${path}`
-  const paginationScope = JSON.stringify([filterScope, linkedFilters])
+  const showProjectSummary =
+    !usageMode && scope.showAll && scope.projectId === undefined
+  const filterScope = `${props.userId}/${props.mode}/${usageMode ? path : accountPath}`
+  const paginationScope = JSON.stringify([filterScope, path, linkedFilters])
   const page =
     report?.pagination?.scope === paginationScope ? report.pagination.page : 1
   const setPage = (page: number) =>
@@ -345,6 +355,7 @@ export function DomesticWorkspaceUsage(props: {
     applied.requestId,
     applied.taskId,
     includeRecordedError,
+    showProjectSummary,
     page,
     pageSize,
   ]
@@ -358,6 +369,7 @@ export function DomesticWorkspaceUsage(props: {
         params: {
           ...filters,
           ...(showDailyTrend ? { daily: true } : {}),
+          ...(showProjectSummary ? { project_summary: true } : {}),
           ...(includeRecordedError ? { include_recorded_error: true } : {}),
           ...(skipFilterOptions ? { skip_filter_options: true } : {}),
           page,
@@ -438,6 +450,7 @@ export function DomesticWorkspaceUsage(props: {
               <label className='grid gap-1 text-sm'>
                 {t('Project')}
                 <NativeSelect
+                  ref={projectInput}
                   value={project?.id ?? (scope.canRead ? 0 : '')}
                   onChange={(e) => {
                     setPage(1)
@@ -752,6 +765,66 @@ export function DomesticWorkspaceUsage(props: {
                   }}
                 />
               )}
+              {showProjectSummary &&
+                result.project_summary &&
+                result.project_summary.length > 0 && (
+                  <Panel>
+                    <h2 className='mb-3 text-base font-semibold'>
+                      {t('Project summary')}
+                    </h2>
+                    <Table aria-label={t('Project summary')}>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t('Project')}</TableHead>
+                          <TableHead className='text-right'>
+                            {t('Charges')}
+                          </TableHead>
+                          <TableHead className='text-right'>
+                            {t('Refunds')}
+                          </TableHead>
+                          <TableHead className='text-right'>
+                            {t('Net charges')}
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {result.project_summary.map((row) => {
+                          const name =
+                            projectNames.get(row.project_id) || row.project_name
+                          return (
+                            <TableRow key={row.project_id}>
+                              <TableCell>
+                                <Button
+                                  variant='link'
+                                  className='h-auto px-0'
+                                  onClick={() => {
+                                    setPage(1)
+                                    scope.select(
+                                      scope.accountId,
+                                      row.project_id
+                                    )
+                                    projectInput.current?.focus()
+                                  }}
+                                >
+                                  {name}
+                                </Button>
+                              </TableCell>
+                              <TableCell className='text-right'>
+                                {formatLogQuota(row.charged_quota)}
+                              </TableCell>
+                              <TableCell className='text-right'>
+                                {formatLogQuota(row.refunded_quota)}
+                              </TableCell>
+                              <TableCell className='text-right'>
+                                {formatLogQuota(row.net_quota)}
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                      </TableBody>
+                    </Table>
+                  </Panel>
+                )}
               <Panel>
                 {usageMode && (
                   <div className='dc-toolbar'>

@@ -96,6 +96,29 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	require.Len(t, account.Items, 4)
 	assert.Equal(t, second.ID, account.Items[2].ProjectID)
 	assert.Equal(t, "Analytics", account.Items[2].ProjectName)
+	assert.Empty(t, account.ProjectSummary)
+
+	summaryQuery := DomesticUsageQuery{
+		Page: 1, PageSize: 1, StartTimestamp: 100, EndTimestamp: 120,
+		ModelName: "sample", Daily: true, ProjectSummary: true,
+	}
+	summarized, err := GetDomesticUsage(mainDB, logDB, 1, 0, summaryQuery)
+	require.NoError(t, err)
+	require.Len(t, summarized.Items, 1)
+	assert.Equal(t, DomesticUsageTotals{Total: 3, ChargedQuota: 80, RefundedQuota: 25, InputTokens: 14, OutputTokens: 3}, summarized.DomesticUsageTotals)
+	assert.EqualValues(t, 55, summarized.NetQuota)
+	assert.Equal(t, []DomesticUsageProjectTotal{
+		{ProjectID: project, ProjectName: first.Projects[0].Name, ChargedQuota: 70, RefundedQuota: 25, NetQuota: 45},
+		{ProjectID: second.ID, ProjectName: "Analytics", ChargedQuota: 10, NetQuota: 10},
+	}, summarized.ProjectSummary)
+	summaryQuery.Page = 2
+	nextSummary, err := GetDomesticUsage(mainDB, logDB, 1, 0, summaryQuery)
+	require.NoError(t, err)
+	assert.Equal(t, summarized.ProjectSummary, nextSummary.ProjectSummary)
+	detail, err := GetDomesticUsage(mainDB, logDB, 1, project, summaryQuery)
+	require.NoError(t, err)
+	assert.EqualValues(t, summarized.ProjectSummary[0].NetQuota, detail.NetQuota)
+	assert.Empty(t, detail.ProjectSummary)
 
 	keyID := 11
 	selection := DomesticUsageQuery{TokenID: &keyID, ModelName: "sample", Page: 1, PageSize: 20}
@@ -169,10 +192,16 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	request.AccountID = first.Account.ID
 	_, err = GetDomesticUsage(mainDB, logDB, 2, 0, request)
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	summaryQuery.AccountID = first.Account.ID
+	_, err = GetDomesticUsage(mainDB, logDB, 2, 0, summaryQuery)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	require.NoError(t, mainDB.Model(&member).Update("role", "admin").Error)
 	delegated, err := GetDomesticUsage(mainDB, logDB, 2, 0, request)
 	require.NoError(t, err)
 	assert.Equal(t, account, delegated)
+	delegatedSummary, err := GetDomesticUsage(mainDB, logDB, 2, 0, summaryQuery)
+	require.NoError(t, err)
+	assert.Equal(t, summarized.ProjectSummary, delegatedSummary.ProjectSummary)
 	var exported []DomesticUsageItem
 	require.NoError(t, StreamDomesticScopedUsage(mainDB, logDB, 2, 0, request, func(item DomesticUsageItem) error {
 		exported = append(exported, item)
@@ -189,9 +218,13 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	request.AccountID = 0
 	request.StartTimestamp = 110
 	request.EndTimestamp = 111
+	request.ProjectSummary = true
 	refunds, err := GetDomesticUsage(mainDB, logDB, 1, 0, request)
 	require.NoError(t, err)
 	assert.EqualValues(t, -25, refunds.NetQuota)
+	assert.Equal(t, []DomesticUsageProjectTotal{
+		{ProjectID: project, ProjectName: first.Projects[0].Name, RefundedQuota: 25, NetQuota: -25},
+	}, refunds.ProjectSummary)
 	_, err = GetDomesticUsage(mainDB, logDB, 2, project, request)
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	for _, invalid := range []DomesticUsageQuery{{Page: 0, PageSize: 3}, {Page: 1, PageSize: 101}, {Page: math.MaxInt, PageSize: 2}, {Page: 1, PageSize: 2, StartTimestamp: 9, EndTimestamp: 9}} {

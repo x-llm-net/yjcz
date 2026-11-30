@@ -52,6 +52,13 @@ func TestDomesticUsageTaskMatchesAuthorizedLedgerEvents(t *testing.T) {
 	require.Len(t, page.Items, 1)
 	assert.Equal(t, "adjustment", page.Items[0].RequestID)
 	assert.Equal(t, q.TaskID, page.Items[0].TaskID)
+	q.ProjectSummary = true
+	account, err := GetDomesticUsage(db, db, 1, 0, q)
+	require.NoError(t, err)
+	assert.Equal(t, page.DomesticUsageTotals, account.DomesticUsageTotals)
+	assert.Equal(t, []DomesticUsageProjectTotal{
+		{ProjectID: projectID, ProjectName: owner.Projects[0].Name, ChargedQuota: 50, RefundedQuota: 5, NetQuota: 45},
+	}, account.ProjectSummary)
 
 	var exported []string
 	require.NoError(t, StreamDomesticScopedUsage(db, db, 1, projectID, q, func(item DomesticUsageItem) error {
