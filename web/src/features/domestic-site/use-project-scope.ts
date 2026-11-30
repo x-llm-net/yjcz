@@ -13,7 +13,12 @@ type Project = {
   project_role?: 'owner' | 'admin' | 'member'
 }
 type Workspace = {
-  account: { id: number; kind: 'personal' | 'enterprise' }
+  account: {
+    id: number
+    kind: 'personal' | 'enterprise'
+    name?: string
+    avatar?: string
+  }
   membership: { role: 'owner' | 'admin' | 'member' }
   projects: Project[]
 }
@@ -22,6 +27,7 @@ export type WorkspaceChoice = {
   kind: 'personal' | 'enterprise'
   role: 'owner' | 'admin' | 'member'
   company_name: string
+  name?: string
 }
 
 function scopeId(value: string | null) {

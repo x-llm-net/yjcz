@@ -26,15 +26,11 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
-import { getUserProfile, updateUserProfile } from '@/features/profile/api'
-import type { UserProfile } from '@/features/profile/types'
 import { api } from '@/lib/api'
-import { formatLogQuota } from '@/lib/format'
 import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
-import { useAuthStore } from '@/stores/auth-store'
 
 import {
   ConsoleDialog,
@@ -49,6 +45,7 @@ import {
   useProjectScopeLocation,
   type WorkspaceChoice,
 } from './use-project-scope'
+import { DomesticWorkspaceProfile } from './workspace-profile'
 
 import './console-pages.css'
 
@@ -83,111 +80,28 @@ async function readWorkspace<T>(path: string, signal: AbortSignal) {
   return result.data
 }
 
-function AccountDisplayName({ profile }: { profile: UserProfile }) {
-  const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<string | null>(null)
-  const displayName = draft?.trim() ?? ''
-  const length = [...displayName].length
-  const valid = length > 0 && length <= 20
-  const save = useMutation({
-    mutationFn: async (value: string) =>
-      requireServerSuccess(await updateUserProfile({ display_name: value })),
-    onSuccess: (_data, value) => {
-      const key = ['domestic-account-balance', profile.id]
-      queryClient.setQueryData<UserProfile>(key, (current) =>
-        current ? { ...current, display_name: value } : current
-      )
-      const auth = useAuthStore.getState().auth
-      if (auth.user?.id === profile.id) {
-        auth.setUser({ ...auth.user, display_name: value })
-      }
-      setDraft(null)
-      void queryClient.invalidateQueries({ queryKey: key })
-    },
-    meta: { errorToast: false },
-  })
-
-  if (draft === null) {
-    return (
-      <div className='flex flex-wrap items-center gap-2'>
-        <span className='wrap-anywhere'>{profile.display_name || '—'}</span>
-        <Button
-          size='sm'
-          variant='outline'
-          onClick={() => {
-            save.reset()
-            setDraft(profile.display_name ?? '')
-          }}
-        >
-          {t('Edit')}
-        </Button>
-      </div>
-    )
-  }
-
-  return (
-    <form
-      className='grid gap-2'
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (valid && !save.isPending) save.mutate(displayName)
-      }}
-    >
-      <Input
-        aria-label={t('Display Name')}
-        aria-describedby='domestic-display-name-length'
-        aria-invalid={!valid}
-        required
-        disabled={save.isPending}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-      <small id='domestic-display-name-length'>{length}/20</small>
-      {save.isError && (
-        <p role='alert'>
-          {getServerErrorMessage(save.error, t('Failed to update profile'))}
-        </p>
-      )}
-      <div className='flex gap-2'>
-        <Button type='submit' size='sm' disabled={!valid || save.isPending}>
-          {save.isPending ? t('Saving…') : t('Save')}
-        </Button>
-        <Button
-          type='button'
-          size='sm'
-          variant='outline'
-          disabled={save.isPending}
-          onClick={() => setDraft(null)}
-        >
-          {t('Cancel')}
-        </Button>
-      </div>
-    </form>
-  )
-}
-
 type WorkspacePageProps = {
   userId: number
   projects: boolean
 }
 
 export function DomesticWorkspacePage(props: WorkspacePageProps) {
+  if (!props.projects) return <DomesticWorkspaceProfile userId={props.userId} />
+  return <WorkspaceProjects userId={props.userId} />
+}
+
+function WorkspaceProjects({ userId }: { userId: number }) {
   const scope = useProjectScopeLocation()
-  return (
-    <WorkspacePage
-      key={props.projects ? scope.accountId : undefined}
-      {...props}
-      scope={scope}
-    />
-  )
+  return <WorkspacePage key={scope.accountId} userId={userId} scope={scope} />
 }
 
 function WorkspacePage({
   userId,
-  projects,
   scope,
-}: WorkspacePageProps & { scope: ReturnType<typeof useProjectScopeLocation> }) {
+}: {
+  userId: number
+  scope: ReturnType<typeof useProjectScopeLocation>
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -197,25 +111,23 @@ function WorkspacePage({
   const [editingProjectId, setEditingProjectId] = useState<number>()
   const choices = useQuery({
     queryKey: ['domestic-workspaces', userId],
-    enabled: projects,
     queryFn: ({ signal }) =>
       readWorkspace<WorkspaceChoice[]>('/api/domestic/workspaces', signal),
   })
-  const selected =
-    projects && choices.isSuccess
-      ? choices.data.find((choice) =>
-          scope.accountId === undefined
-            ? choice.role === 'owner'
-            : choice.id === scope.accountId
-        )
-      : undefined
+  const selected = choices.isSuccess
+    ? choices.data.find((choice) =>
+        scope.accountId === undefined
+          ? choice.role === 'owner'
+          : choice.id === scope.accountId
+      )
+    : undefined
   const sharedID =
     selected && selected.role !== 'owner' ? selected.id : undefined
   const ownKey = ['domestic-workspace', userId]
   const workspaceKey = sharedID
     ? ['domestic-scoped-workspace', userId, sharedID]
     : ownKey
-  const canReadWorkspace = !projects || !!selected
+  const canReadWorkspace = !!selected
   const workspace = useQuery({
     queryKey: workspaceKey,
     enabled: canReadWorkspace,
@@ -268,11 +180,6 @@ function WorkspacePage({
     admin: t('Administrator'),
     member: t('Member'),
   }
-  const profile = useQuery({
-    queryKey: ['domestic-account-balance', userId],
-    queryFn: async () => requireServerSuccess(await getUserProfile()).data,
-    enabled: !projects,
-  })
   const create = useMutation({
     mutationFn: async ({
       accountId,
@@ -318,13 +225,7 @@ function WorkspacePage({
 
   return (
     <section className='dc'>
-      <PageTitle
-        title={
-          projects
-            ? t('Projects')
-            : t('Account overview', { defaultValue: '账户概览' })
-        }
-      >
+      <PageTitle title={t('Projects')}>
         {canCreate && (
           <Button
             className='dc-primary'
@@ -338,8 +239,7 @@ function WorkspacePage({
           </Button>
         )}
       </PageTitle>
-      {projects &&
-        choices.isSuccess &&
+      {choices.isSuccess &&
         (choices.data.length > 1 || (!selected && choices.data.length > 0)) && (
           <label className='grid gap-1 text-sm'>
             {t('Workspaces')}
@@ -362,7 +262,8 @@ function WorkspacePage({
               )}
               {choices.data.map((choice) => (
                 <NativeSelectOption key={choice.id} value={choice.id}>
-                  {choice.company_name ||
+                  {choice.name ||
+                    choice.company_name ||
                     (choice.kind === 'personal'
                       ? t('Individual')
                       : t('Enterprise'))}
@@ -375,11 +276,11 @@ function WorkspacePage({
             </NativeSelect>
           </label>
         )}
-      {((projects && choices.isPending) ||
-        (canReadWorkspace && workspace.isPending)) && (
+      {(choices.isPending || (canReadWorkspace && workspace.isPending)) && (
         <p role='status'>{t('Loading…')}</p>
       )}
-      {((projects && (choices.isError || (choices.isSuccess && !selected))) ||
+      {(choices.isError ||
+        (choices.isSuccess && !selected) ||
         (canReadWorkspace && workspace.isError)) && (
         <Panel>
           <p role='alert'>
@@ -395,50 +296,6 @@ function WorkspacePage({
             }}
           >
             {t('Retry')}
-          </Button>
-        </Panel>
-      )}
-      {workspace.isSuccess && !projects && (
-        <Panel>
-          <dl className='dc-kv'>
-            <dt>{t('Account ID', { defaultValue: '账户 ID' })}</dt>
-            <dd>{workspace.data.account.id}</dd>
-            <dt>{t('Username')}</dt>
-            <dd>{profile.data?.username || '—'}</dd>
-            <dt>{t('Display Name')}</dt>
-            <dd>
-              {profile.data && profile.data.id === userId ? (
-                <AccountDisplayName key={userId} profile={profile.data} />
-              ) : (
-                '—'
-              )}
-            </dd>
-            <dt>{t('Projects')}</dt>
-            <dd>{workspace.data.projects.length}</dd>
-            <dt>{t('Available balance')}</dt>
-            <dd>{profile.data ? formatLogQuota(profile.data.quota) : '—'}</dd>
-          </dl>
-          {profile.isPending && <p role='status'>{t('Loading…')}</p>}
-          {profile.isError && (
-            <p role='alert'>
-              {getServerErrorMessage(
-                profile.error,
-                t('Failed to load profile')
-              )}{' '}
-              <Button
-                variant='outline'
-                size='sm'
-                onClick={() => void profile.refetch()}
-              >
-                {t('Retry')}
-              </Button>
-            </p>
-          )}
-          <Button
-            variant='outline'
-            render={<a href='/portal/account/projects' />}
-          >
-            {t('Projects')}
           </Button>
         </Panel>
       )}

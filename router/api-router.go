@@ -38,6 +38,7 @@ func SetApiRouter(router *gin.Engine) {
 		workspaceRoute.GET("/workspace", controller.GetDomesticWorkspace)
 		workspaceRoute.GET("/workspaces", controller.ListDomesticWorkspaces)
 		workspaceRoute.GET("/workspaces/:accountId", controller.GetDomesticScopedWorkspace)
+		workspaceRoute.PATCH("/workspaces/:accountId", anonymousRequestBodyLimit, controller.UpdateDomesticAccountProfile)
 		workspaceRoute.POST("/workspaces/:accountId/projects", anonymousRequestBodyLimit, controller.CreateDomesticScopedProject)
 		workspaceRoute.GET("/workspaces/:accountId/usage", controller.GetDomesticScopedUsage)
 		workspaceRoute.GET("/workspaces/:accountId/usage/export", controller.ExportDomesticScopedUsage)

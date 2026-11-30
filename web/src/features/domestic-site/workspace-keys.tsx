@@ -188,6 +188,7 @@ function ProjectKeys(props: {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
+  const [hasExpiry, setHasExpiry] = useState(false)
   const [expiry, setExpiry] = useState('')
   const [invalidExpiry, setInvalidExpiry] = useState(false)
   const [kind, setKind] = useState<KeyKind>('personal')
@@ -276,7 +277,7 @@ function ProjectKeys(props: {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (allProjects || !validName || create.isPending) return
-    const expiredTime = expiry
+    const expiredTime = hasExpiry
       ? Math.floor(Date.parse(expiry) / 1000)
       : undefined
     if (
@@ -328,6 +329,7 @@ function ProjectKeys(props: {
             onClick={() => {
               create.reset()
               setName('')
+              setHasExpiry(false)
               setExpiry('')
               setInvalidExpiry(false)
               setKind('personal')
@@ -437,8 +439,43 @@ function ProjectKeys(props: {
           if (!create.isPending) setCreating(false)
         }}
         title={t('Create API key')}
+        description={t(
+          'The new token will only be shown once. Copy it and store it securely.'
+        )}
       >
         <form onSubmit={submit}>
+          {props.enterprise && props.canManage ? (
+            <label>
+              {t('Owner')}
+              <NativeSelect
+                className='w-full'
+                value={kind}
+                onChange={(event) =>
+                  setKind(
+                    event.target.value === 'project' ? 'project' : 'personal'
+                  )
+                }
+              >
+                <NativeSelectOption value='personal'>
+                  {t('Personal key')}
+                </NativeSelectOption>
+                <NativeSelectOption value='project'>
+                  {t('Project key')}
+                </NativeSelectOption>
+              </NativeSelect>
+            </label>
+          ) : (
+            <p className='text-sm'>
+              <span className='text-muted-foreground mr-2'>{t('Owner')}</span>
+              {t('Personal key')}
+            </p>
+          )}
+          {props.projectId !== undefined && (
+            <label>
+              {t('Project')}
+              <Input readOnly value={projectNames.get(props.projectId) ?? ''} />
+            </label>
+          )}
           <label>
             {t('Name')}
             <Input
@@ -458,42 +495,39 @@ function ProjectKeys(props: {
           >
             {nameBytes}/{t('{{bytes}} bytes', { bytes: maxKeyNameBytes })}
           </small>
-          {props.enterprise && (
-            <label>
-              {t('Type')}
-              {props.canManage ? (
-                <NativeSelect
-                  value={kind}
-                  onChange={(event) =>
-                    setKind(
-                      event.target.value === 'project' ? 'project' : 'personal'
-                    )
-                  }
-                >
-                  <NativeSelectOption value='personal'>
-                    {t('Personal key')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value='project'>
-                    {t('Project key')}
-                  </NativeSelectOption>
-                </NativeSelect>
-              ) : (
-                <span>{t('Personal key')}</span>
-              )}
-            </label>
-          )}
           <label>
-            {t('Expires at')} ({t('Optional')})
-            <Input
-              type='datetime-local'
-              value={expiry}
+            {t('Expires at')}
+            <NativeSelect
+              className='w-full'
+              value={hasExpiry ? 'custom' : 'never'}
               onChange={(event) => {
-                setExpiry(event.target.value)
+                setHasExpiry(event.target.value === 'custom')
                 setInvalidExpiry(false)
               }}
-              aria-invalid={invalidExpiry}
-            />
+            >
+              <NativeSelectOption value='never'>
+                {t('Never expires')}
+              </NativeSelectOption>
+              <NativeSelectOption value='custom'>
+                {t('Custom')}
+              </NativeSelectOption>
+            </NativeSelect>
           </label>
+          {hasExpiry && (
+            <label>
+              {t('Expiration')}
+              <Input
+                required
+                type='datetime-local'
+                value={expiry}
+                onChange={(event) => {
+                  setExpiry(event.target.value)
+                  setInvalidExpiry(false)
+                }}
+                aria-invalid={invalidExpiry}
+              />
+            </label>
+          )}
           {invalidExpiry && (
             <p role='alert'>
               {t('Expiration time cannot be earlier than current time')}

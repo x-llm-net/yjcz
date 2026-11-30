@@ -116,8 +116,9 @@ test.each(['member', 'admin'] as const)(
       target: { value: 'Integration' },
     })
     if (role === 'admin') {
-      expect(dialog.getByRole('combobox')).toHaveValue('personal')
-      fireEvent.change(dialog.getByRole('combobox'), {
+      const owner = dialog.getByRole('combobox', { name: 'Owner' })
+      expect(owner).toHaveValue('personal')
+      fireEvent.change(owner, {
         target: { value: 'project' },
       })
     } else {
@@ -126,6 +127,9 @@ test.each(['member', 'admin'] as const)(
       ).not.toBeInTheDocument()
       expect(dialog.getByText('Personal key')).toBeVisible()
     }
+    const project = dialog.getByRole('textbox', { name: 'Project' })
+    expect(project).toHaveValue('Service')
+    expect(project).toHaveAttribute('readonly')
     fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
     await waitFor(() =>
       expect(transport.post).toHaveBeenCalledWith(
@@ -303,7 +307,11 @@ test('project keys show permanent and expired states and accept an optional futu
   fireEvent.change(dialog.getByLabelText('Name'), {
     target: { value: 'Trial' },
   })
-  const date = dialog.getByLabelText(/Expires at/)
+  const expiry = dialog.getByRole('combobox', { name: 'Expires at' })
+  expect(expiry).toHaveValue('never')
+  expect(dialog.queryByLabelText('Expiration')).not.toBeInTheDocument()
+  fireEvent.change(expiry, { target: { value: 'custom' } })
+  const date = dialog.getByLabelText('Expiration')
   fireEvent.change(date, { target: { value: '2000-01-01T12:00' } })
   fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
   expect(dialog.getByRole('alert')).toHaveTextContent(

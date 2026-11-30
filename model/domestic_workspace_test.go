@@ -1,6 +1,11 @@
 package model
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -103,6 +108,98 @@ func TestDomesticWorkspaceUnknownIdentityRollsBack(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&DomesticAccount{}).Count(&count).Error)
 	assert.Zero(t, count)
+}
+
+func TestDomesticAccountNameUsesAccountPermissions(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, MigrateDomesticEnterprise(db))
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(db))
+	owner, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	other, err := GetDomesticWorkspace(db, 2)
+	require.NoError(t, err)
+	accountID := owner.Account.ID
+	for _, invalid := range []string{"  ", strings.Repeat("中", 65), "名称\n", "Account\x7fName"} {
+		_, err := UpdateDomesticAccountProfile(db, 1, accountID, &invalid, nil)
+		assert.ErrorIs(t, err, ErrDomesticAccountName)
+	}
+	_, err = UpdateDomesticAccountProfile(db, 2, accountID, new("Outside account"), nil)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+	name := strings.Repeat("中", 64)
+	account, err := UpdateDomesticAccountProfile(db, 1, accountID, &name, nil)
+	require.NoError(t, err)
+	assert.Equal(t, name, account.Name)
+	require.NoError(t, db.Model(&account).Update("kind", "enterprise").Error)
+	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: accountID, UserID: 2, Role: "member"}).Error)
+	_, err = UpdateDomesticAccountProfile(db, 2, accountID, new("Ordinary member"), nil)
+	assert.ErrorIs(t, err, ErrEnterprisePermission)
+
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, accountID, 2, "admin"))
+	account, err = UpdateDomesticAccountProfile(db, 2, accountID, new("  共享账户  "), nil)
+	require.NoError(t, err)
+	assert.Equal(t, "共享账户", account.Name)
+	assert.Equal(t, accountID, account.ID)
+	require.NoError(t, SetDomesticAccountMemberRole(db, 1, accountID, 2, "member"))
+	_, err = UpdateDomesticAccountProfile(db, 2, accountID, new("Demoted member"), nil)
+	assert.ErrorIs(t, err, ErrEnterprisePermission)
+
+	shared, err := GetDomesticScopedWorkspace(db, 2, accountID)
+	require.NoError(t, err)
+	assert.Equal(t, account, shared.Account)
+	choices, err := ListDomesticWorkspaces(db, 2)
+	require.NoError(t, err)
+	assert.Contains(t, choices, DomesticWorkspaceChoice{ID: accountID, Kind: "enterprise", Role: "member", Name: "共享账户"})
+	assert.Contains(t, choices, DomesticWorkspaceChoice{ID: other.Account.ID, Kind: "personal", Role: "owner"})
+}
+
+func TestDomesticAccountProfileStoresOnlyValidatedAvatar(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	accountID := workspace.Account.ID
+	const prefix = "data:image/png;base64,"
+	var encoded bytes.Buffer
+	avatarImage := image.NewNRGBA(image.Rect(0, 0, 128, 128))
+	avatarImage.SetNRGBA(0, 0, color.NRGBA{R: 200, G: 40, B: 20, A: 255})
+	require.NoError(t, png.Encode(&encoded, avatarImage))
+	clean := prefix + base64.StdEncoding.EncodeToString(encoded.Bytes())
+	encoded.WriteString("discard trailing content")
+	submitted := prefix + base64.StdEncoding.EncodeToString(encoded.Bytes())
+	_, err = UpdateDomesticAccountProfile(db, 1, accountID, nil, nil)
+	assert.ErrorIs(t, err, ErrDomesticAccountProfile)
+	updated, err := UpdateDomesticAccountProfile(db, 1, accountID, nil, &submitted)
+	require.NoError(t, err)
+	assert.Equal(t, clean, updated.Avatar)
+	assert.Empty(t, updated.Name)
+
+	encoded.Reset()
+	require.NoError(t, png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 129, 128))))
+	for _, invalid := range []string{
+		"data:image/svg+xml;base64,AAAA",
+		prefix + "invalid!",
+		prefix + base64.StdEncoding.EncodeToString(encoded.Bytes()),
+		prefix + strings.Repeat("A", base64.StdEncoding.EncodedLen(256<<10)+4),
+	} {
+		_, err := UpdateDomesticAccountProfile(db, 1, accountID, new("Do not apply"), &invalid)
+		assert.ErrorIs(t, err, ErrDomesticAccountAvatar)
+	}
+	stored, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	assert.Equal(t, updated, stored.Account)
+
+	renamed, err := UpdateDomesticAccountProfile(db, 1, accountID, new("New name"), nil)
+	require.NoError(t, err)
+	assert.Equal(t, clean, renamed.Avatar)
+	empty := ""
+	cleared, err := UpdateDomesticAccountProfile(db, 1, accountID, nil, &empty)
+	require.NoError(t, err)
+	assert.Empty(t, cleared.Avatar)
+	assert.Equal(t, renamed.Name, cleared.Name)
+	stored, err = GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	assert.Equal(t, cleared, stored.Account)
 }
 
 func TestDomesticProjectMetadataPreservesProjectIdentityAndAccess(t *testing.T) {

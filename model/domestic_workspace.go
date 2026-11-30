@@ -15,6 +15,8 @@ type DomesticAccount struct {
 	ID          int    `json:"id" gorm:"primaryKey"`
 	OwnerUserID int    `json:"owner_user_id" gorm:"not null;uniqueIndex"`
 	Kind        string `json:"kind" gorm:"size:16;not null"`
+	Name        string `json:"name" gorm:"size:64"`
+	Avatar      string `json:"avatar"`
 	CreatedAt   int64  `json:"created_at" gorm:"autoCreateTime"`
 }
 

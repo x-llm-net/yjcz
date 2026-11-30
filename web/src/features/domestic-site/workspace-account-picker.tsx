@@ -53,7 +53,8 @@ export function WorkspaceAccountPicker({
         )}
         {choices.map((item) => (
           <NativeSelectOption key={item.id} value={item.id}>
-            {item.company_name ||
+            {item.name ||
+              item.company_name ||
               (item.kind === 'personal'
                 ? t('Individual')
                 : t('Enterprise'))}{' '}

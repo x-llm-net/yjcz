@@ -27,80 +27,61 @@ import {
 } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 
-import { formatLogQuota } from '@/lib/format'
-
 import { DomesticWorkspacePage } from '../workspace-page'
 
 const transport = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
-  getProfile: vi.fn(),
-  updateProfile: vi.fn(),
 }))
 vi.mock('@/lib/api', () => ({ api: transport }))
-vi.mock('@/features/profile/api', () => ({
-  getUserProfile: transport.getProfile,
-  updateUserProfile: transport.updateProfile,
-}))
-
-test('an account owner can retry editing only their own display name', async () => {
+test('the account settings form saves the settlement account name and can retry a failed save', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  transport.get.mockResolvedValue({
+  const account = { id: 8, kind: 'personal', name: 'Original', avatar: '' }
+  transport.get.mockImplementation(async (path: string) => ({
     data: {
       success: true,
-      data: { account: { id: 8, company_name: 'Company' }, projects: [] },
+      data: path.endsWith('/workspaces')
+        ? [{ ...account, role: 'owner' }]
+        : { account, membership: { role: 'owner' }, projects: [] },
     },
-  })
-  const profile = {
-    id: 23,
-    username: 'developer01',
-    display_name: 'Original',
-    quota: 1000,
-  }
-  transport.getProfile.mockImplementation(async () => ({
-    success: true,
-    data: { ...profile },
   }))
-  transport.updateProfile
-    .mockResolvedValueOnce({ success: false, message: 'Please retry' })
-    .mockImplementationOnce(async ({ display_name }) => {
-      profile.display_name = display_name
-      return { success: true }
+  transport.patch
+    .mockReset()
+    .mockResolvedValueOnce({
+      data: { success: false, message: 'Please retry' },
+    })
+    .mockResolvedValueOnce({
+      data: { success: true, data: { ...account, name: 'Renamed account' } },
     })
   render(
     <QueryClientProvider client={client}>
       <DomesticWorkspacePage projects={false} userId={23} />
     </QueryClientProvider>
   )
-  expect(await screen.findByText('developer01')).toBeVisible()
-  expect(screen.getByText('8')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-  const input = screen.getByRole('textbox', { name: 'Display Name' })
+  const input = await screen.findByRole('textbox', { name: 'Account name' })
+  const save = screen.getByRole('button', { name: 'Save changes' })
   expect(input).toHaveValue('Original')
-  const save = screen.getByRole('button', { name: 'Save' })
-  fireEvent.change(input, { target: { value: '   ' } })
   expect(save).toBeDisabled()
-  const valid = '😀'.repeat(20)
-  fireEvent.change(input, { target: { value: `${valid}a` } })
+  fireEvent.change(input, { target: { value: '中'.repeat(65) } })
   expect(save).toBeDisabled()
-  fireEvent.change(input, { target: { value: ` ${valid} ` } })
-  expect(save).toBeEnabled()
+  fireEvent.change(input, { target: { value: ' Renamed account ' } })
   fireEvent.click(save)
   expect(await screen.findByRole('alert')).toHaveTextContent('Please retry')
-  expect(input).toBeEnabled()
   fireEvent.click(save)
-  expect(await screen.findByText(valid)).toBeVisible()
-  expect(transport.updateProfile).toHaveBeenLastCalledWith({
-    display_name: valid,
-  })
-  expect(screen.getByText('developer01')).toBeVisible()
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(await screen.findByText('Saved successfully')).toBeVisible()
+  expect(input).toHaveValue('Renamed account')
+  expect(screen.getByText('8')).toBeVisible()
+  expect(transport.patch).toHaveBeenLastCalledWith(
+    '/api/domestic/workspaces/8',
+    { name: 'Renamed account' },
+    expect.anything()
+  )
 })
 
-test('projects and account balance follow their authorized accounts when switching workspaces', async () => {
+test('projects follow the authorized account when switching workspaces', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -139,11 +120,7 @@ test('projects and account balance follow their authorized accounts when switchi
     }
     throw new Error(path)
   })
-  transport.getProfile.mockResolvedValue({
-    success: true,
-    data: { quota: 2500000 },
-  })
-  const view = render(
+  render(
     <QueryClientProvider client={client}>
       <DomesticWorkspacePage projects userId={23} />
     </QueryClientProvider>
@@ -181,7 +158,6 @@ test('projects and account balance follow their authorized accounts when switchi
   expect(
     screen.queryByRole('button', { name: '新建项目' })
   ).not.toBeInTheDocument()
-  expect(transport.getProfile).not.toHaveBeenCalled()
 
   revoked = true
   await act(async () => {
@@ -191,17 +167,6 @@ test('projects and account balance follow their authorized accounts when switchi
   })
   expect(await screen.findByRole('alert')).toBeVisible()
   expect(screen.queryByText('Company default')).not.toBeInTheDocument()
-
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <DomesticWorkspacePage projects={false} userId={23} />
-    </QueryClientProvider>
-  )
-  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-  expect(await screen.findByText('8')).toBeVisible()
-  await waitFor(() =>
-    expect(screen.getByText(formatLogQuota(2500000))).toBeVisible()
-  )
 })
 
 test('opening a scoped project list shows the authorized enterprise after a refresh', async () => {

@@ -78,6 +78,38 @@
 .domestic-search-trigger {
   color: #535c6e;
 }
+.domestic-scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.domestic-scope-account,
+.domestic-scope-project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.domestic-scope-project > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--domestic-muted);
+}
+.domestic-scope-select {
+  max-width: clamp(100px, 13vw, 180px);
+}
+.domestic-scope-select select {
+  text-overflow: ellipsis;
+}
+.domestic-account-avatar [data-slot='avatar-fallback'] {
+  color: #5d2abb;
+  background: #eee8fa;
+}
+.domestic-account-avatar svg {
+  width: 52%;
+  height: 52%;
+}
 .domestic-enter {
   color: #fff;
   background: #171822;
@@ -137,19 +169,39 @@
 .domestic-account-label {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 15px;
-  font-weight: 650;
-  padding: 0 10px;
+  gap: 10px;
+  min-height: 63px;
+  padding: 4px 7px 14px;
+  border-bottom: 1px solid var(--domestic-line);
 }
-.domestic-account-label svg {
-  width: 19px;
-  height: 19px;
-  color: var(--domestic-accent);
+.domestic-account-identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.domestic-account-identity strong {
+  overflow: hidden;
+  color: #23263a;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.domestic-account-identity span {
+  color: var(--domestic-muted);
+  font-size: 12px;
 }
 .domestic-sidebar nav {
   display: grid;
-  gap: 5px;
+  gap: 17px;
+}
+.domestic-sidebar-group {
+  display: grid;
+  gap: 3px;
+}
+.domestic-sidebar-group-label {
+  padding-inline: 10px;
+  color: var(--domestic-muted);
+  font-size: 12px;
 }
 .domestic-sidebar a {
   display: flex;
@@ -215,6 +267,26 @@
   }
 }
 
+@media (max-width: 1050px) {
+  .domestic-portal[data-layout='console'] .domestic-topbar-content {
+    gap: 14px;
+    padding-inline: 16px;
+  }
+  .domestic-portal[data-layout='console'] .domestic-top-nav {
+    gap: 11px;
+  }
+  .domestic-portal[data-layout='console'] .domestic-search-trigger span,
+  .domestic-sign-out span {
+    display: none;
+  }
+}
+
+@media (max-width: 880px) {
+  .domestic-portal[data-layout='console'] .domestic-top-nav {
+    display: none;
+  }
+}
+
 @media (max-width: 620px) {
   .domestic-portal[data-layout='public'] .domestic-topbar-content {
     display: grid;
@@ -235,6 +307,28 @@
     grid-row: 2;
     padding-block: 8px 11px;
     overflow-x: auto;
+  }
+  .domestic-portal[data-layout='console'] .domestic-topbar-content {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .domestic-portal[data-layout='console'] .domestic-topbar-actions {
+    display: contents;
+  }
+  .domestic-scope {
+    order: 1;
+    width: 100%;
+  }
+  .domestic-scope-account,
+  .domestic-scope-project {
+    flex: 1;
+  }
+  .domestic-scope-select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
   }
   .domestic-console {
     display: flex;
