@@ -20,17 +20,19 @@ type DomesticProjectKey struct {
 }
 
 type DomesticKeyView struct {
-	CreatorUserID   int    `json:"creator_user_id"`
-	CreatorUsername string `json:"creator_username,omitempty"`
-	Kind            string `json:"kind"`
-	ID              int    `json:"id"`
-	ProjectID       int    `json:"project_id"`
-	Name            string `json:"name"`
-	MaskedKey       string `json:"masked_key"`
-	Enabled         bool   `json:"enabled"`
-	Expired         bool   `json:"expired"`
-	ExpiredTime     int64  `json:"expired_time"`
-	CreatedAt       int64  `json:"created_at"`
+	CreatorUserID       int    `json:"creator_user_id"`
+	CreatorUsername     string `json:"creator_username,omitempty"`
+	Kind                string `json:"kind"`
+	ID                  int    `json:"id"`
+	ProjectID           int    `json:"project_id"`
+	Name                string `json:"name"`
+	MaskedKey           string `json:"masked_key"`
+	Enabled             bool   `json:"enabled"`
+	Expired             bool   `json:"expired"`
+	ExpiredTime         int64  `json:"expired_time"`
+	CreatedAt           int64  `json:"created_at"`
+	LastRecordedUsageAt *int64 `json:"last_recorded_usage_at,omitempty"`
+	payerUserID         int
 }
 
 type DomesticKeyOptions struct {
@@ -67,7 +69,7 @@ func domesticKeyView(mapping DomesticProjectKey, token Token) DomesticKeyView {
 		ID: token.Id, ProjectID: mapping.ProjectID, Kind: mapping.Kind, CreatorUserID: mapping.CreatorUserID,
 		Name: token.Name, MaskedKey: "sk-" + token.GetMaskedKey(), CreatedAt: token.CreatedTime,
 		Enabled: token.Status == common.TokenStatusEnabled && mapping.RevokedAt == 0 && !expired,
-		Expired: expired, ExpiredTime: token.ExpiredTime,
+		Expired: expired, ExpiredTime: token.ExpiredTime, payerUserID: token.UserId,
 	}
 }
 
@@ -124,6 +126,37 @@ func listDomesticKeyViews(query *gorm.DB, accountID int) ([]DomesticKeyView, err
 		result = append(result, view)
 	}
 	return result, nil
+}
+
+// FillDomesticKeyRecordedUsage loads the latest consumption timestamp for each
+// key already authorized for the same account. Zero means no recorded usage.
+func FillDomesticKeyRecordedUsage(logDB *gorm.DB, keys []DomesticKeyView) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	ids := make([]int, len(keys))
+	for i := range keys {
+		ids[i] = keys[i].ID
+	}
+	var recent []struct {
+		TokenID int
+		UsedAt  int64
+	}
+	err := logDB.Model(&Log{}).
+		Where("user_id = ? AND token_id IN ? AND type = ? AND created_at > 0", keys[0].payerUserID, ids, LogTypeConsume).
+		Select("token_id, MAX(created_at) AS used_at").Group("token_id").Scan(&recent).Error
+	if err != nil {
+		return err
+	}
+	usedByKey := make(map[int]int64, len(recent))
+	for _, usage := range recent {
+		usedByKey[usage.TokenID] = usage.UsedAt
+	}
+	for i := range keys {
+		usedAt := usedByKey[keys[i].ID]
+		keys[i].LastRecordedUsageAt = &usedAt
+	}
+	return nil
 }
 
 func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options ...DomesticKeyOptions) (DomesticKeyIssued, error) {

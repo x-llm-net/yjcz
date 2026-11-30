@@ -51,7 +51,7 @@ func ListDomesticKeys(c *gin.Context) {
 		domesticKeyError(c, err)
 		return
 	}
-	common.ApiSuccess(c, keys)
+	respondDomesticKeyList(c, keys)
 }
 
 func ListDomesticAccountKeys(c *gin.Context) {
@@ -67,6 +67,13 @@ func ListDomesticAccountKeys(c *gin.Context) {
 	if err != nil {
 		domesticKeyError(c, err)
 		return
+	}
+	respondDomesticKeyList(c, keys)
+}
+
+func respondDomesticKeyList(c *gin.Context, keys []model.DomesticKeyView) {
+	if err := model.FillDomesticKeyRecordedUsage(model.LOG_DB.WithContext(c.Request.Context()), keys); err != nil {
+		common.SysError(common.LogText("domestic key usage summary failed: %v", err))
 	}
 	common.ApiSuccess(c, keys)
 }

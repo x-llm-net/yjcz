@@ -58,6 +58,7 @@ type KeyRow = {
   expired?: boolean
   expired_time?: number
   created_at: number
+  last_recorded_usage_at?: number
 }
 
 export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
@@ -340,6 +341,7 @@ function ProjectKeys(props: {
             t('Status'),
             t('Created at'),
             t('Expires at'),
+            t('Last recorded usage'),
             t('Actions'),
           ]}
           empty={empty}
@@ -350,6 +352,13 @@ function ProjectKeys(props: {
               projectNames.get(props.projectId ?? row.project_id) ?? '—'
             const owner =
               row.kind === 'project' ? projectName : row.creator_username || '—'
+            let lastRecordedUsage = '—'
+            if (row.last_recorded_usage_at !== undefined) {
+              lastRecordedUsage =
+                row.last_recorded_usage_at > 0
+                  ? new Date(row.last_recorded_usage_at * 1000).toLocaleString()
+                  : t('No usage recorded')
+            }
             return {
               id: String(row.id),
               cells: [
@@ -377,6 +386,7 @@ function ProjectKeys(props: {
                 row.expired_time && row.expired_time > 0
                   ? new Date(row.expired_time * 1000).toLocaleString()
                   : t('Never expires'),
+                lastRecordedUsage,
                 row.enabled &&
                 (props.canManage ||
                   (row.kind === 'personal' &&

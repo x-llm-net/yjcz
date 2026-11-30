@@ -2,15 +2,67 @@ package model
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestDomesticKeysLatestRecordedUsageUsesAuthorizedKeysAndSeparateLogs(t *testing.T) {
+	mainDB := domesticWorkspaceFixture(t)
+	require.NoError(t, mainDB.AutoMigrate(&Token{}))
+	require.NoError(t, MigrateDomesticKeys(mainDB))
+	workspace, err := GetDomesticWorkspace(mainDB, 1)
+	require.NoError(t, err)
+	projectID := workspace.Projects[0].ID
+	used, err := IssueDomesticKey(mainDB, 1, projectID, "Used key")
+	require.NoError(t, err)
+	unused, err := IssueDomesticKey(mainDB, 1, projectID, "Unused key")
+	require.NoError(t, err)
+	otherProject, err := CreateDomesticProject(mainDB, 1, "other project", "")
+	require.NoError(t, err)
+	other, err := IssueDomesticKey(mainDB, 1, otherProject.ID, "Other project key")
+	require.NoError(t, err)
+
+	logDB, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "logs.db")), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := logDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, logDB.AutoMigrate(&Log{}))
+	require.NoError(t, logDB.Omit("channel_name").Create(&[]Log{
+		{UserId: 1, TokenId: used.ID, Type: LogTypeConsume, CreatedAt: 110},
+		{UserId: 1, TokenId: used.ID, Type: LogTypeConsume, CreatedAt: 100},
+		{UserId: 1, TokenId: used.ID, Type: LogTypeError, CreatedAt: 120},
+		{UserId: 1, TokenId: used.ID, Type: LogTypeRefund, CreatedAt: 130},
+		{UserId: 2, TokenId: used.ID, Type: LogTypeConsume, CreatedAt: 140},
+		{UserId: 1, TokenId: other.ID, Type: LogTypeConsume, CreatedAt: 150},
+	}).Error)
+	require.NoError(t, mainDB.Model(&Token{}).Where("id = ?", unused.ID).Update("accessed_time", 160).Error)
+
+	projectRows, err := ListDomesticKeys(mainDB, 1, projectID)
+	require.NoError(t, err)
+	require.NoError(t, FillDomesticKeyRecordedUsage(logDB, projectRows))
+	require.Len(t, projectRows, 2)
+	assert.Equal(t, unused.ID, projectRows[0].ID)
+	assert.Equal(t, common.GetPointer(int64(0)), projectRows[0].LastRecordedUsageAt)
+	assert.Equal(t, used.ID, projectRows[1].ID)
+	assert.Equal(t, common.GetPointer(int64(110)), projectRows[1].LastRecordedUsageAt)
+
+	accountRows, err := ListDomesticAccountKeys(mainDB, 1, workspace.Account.ID)
+	require.NoError(t, err)
+	require.NoError(t, FillDomesticKeyRecordedUsage(logDB, accountRows))
+	require.Len(t, accountRows, 3)
+	assert.Equal(t, other.ID, accountRows[0].ID)
+	assert.Equal(t, common.GetPointer(int64(150)), accountRows[0].LastRecordedUsageAt)
+	assert.Equal(t, projectRows, accountRows[1:])
+}
 
 func TestDomesticKeysAuthenticateMaskAndRevoke(t *testing.T) {
 	db := domesticWorkspaceFixture(t)

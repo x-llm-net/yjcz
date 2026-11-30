@@ -19,6 +19,7 @@ const projectKeys = [
     project_id: 9,
     enabled: true,
     created_at: 1,
+    last_recorded_usage_at: 1735732800,
   },
   {
     id: 2,
@@ -29,6 +30,7 @@ const projectKeys = [
     project_id: 12,
     enabled: true,
     created_at: 2,
+    last_recorded_usage_at: 0,
   },
 ]
 
@@ -143,4 +145,25 @@ test('project administrators without account admin permission cannot request All
   expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
     '/api/domestic/workspaces/28/keys'
   )
+})
+
+test('project and account tables show recorded usage and unused keys', async () => {
+  openKeys('admin', 'project_id=9')
+  const used = await screen.findByRole('row', { name: /Development key/ })
+  expect(
+    screen.getByRole('columnheader', { name: 'Last recorded usage' })
+  ).toBeVisible()
+  const usedAt = new Date(1735732800 * 1000).toLocaleString()
+  expect(within(used).getByText(usedAt)).toBeVisible()
+
+  fireEvent.change(screen.getByLabelText('Project'), {
+    target: { value: 'all' },
+  })
+  const unused = await screen.findByRole('row', { name: /Service integration/ })
+  expect(within(unused).getByText('No usage recorded')).toBeVisible()
+  expect(
+    within(screen.getByRole('row', { name: /Development key/ })).getByText(
+      usedAt
+    )
+  ).toBeVisible()
 })
