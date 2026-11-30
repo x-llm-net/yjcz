@@ -75,6 +75,7 @@ test('Seedream requests inlined images and prefers the image bytes to a CDN URL'
     prompt: 'Lake',
     size: '2K',
     response_format: 'b64_json',
+    watermark: true,
   })
 })
 
@@ -190,6 +191,7 @@ test('resuming an interrupted H3 task downloads the original video without submi
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
     size: '2K',
     seconds: 8,
+    metadata: { aigc_watermark: true },
   })
   for (const [, init] of fetcher.mock.calls) {
     expect(init.headers.get('Authorization')).toBe('Bearer test-key')

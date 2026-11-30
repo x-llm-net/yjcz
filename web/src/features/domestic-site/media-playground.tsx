@@ -260,10 +260,12 @@ export function MediaPlayground(props: {
     if (h3) {
       body.size = size
       body.seconds = Number(seconds)
+      body.metadata = { aigc_watermark: true }
     }
     if (seedream) {
       body.size = imageSize
       body.response_format = 'b64_json'
+      body.watermark = true
     }
     let submitted = false
     try {
