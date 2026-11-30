@@ -347,6 +347,12 @@ function ConsoleShell({ section }: { section: Section }) {
               }}
               search={(current: Record<string, unknown>) => {
                 if (!user) return {}
+                if (id === 'keys' && current.project_id === undefined) {
+                  return {
+                    account_id: current.account_id,
+                    key_scope: 'account',
+                  }
+                }
                 if (id === 'keys' || id === 'usage') {
                   return {
                     account_id: current.account_id,
