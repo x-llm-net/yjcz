@@ -38,6 +38,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
 import { ProjectAccess } from './project-access'
+import { ProjectEditDialog } from './project-edit-dialog'
 import type { WorkspaceChoice } from './use-project-scope'
 
 import './console-pages.css'
@@ -55,6 +56,13 @@ type Workspace = {
   projects: Project[]
 }
 type Result<T> = { success: boolean; data?: T; message?: string }
+
+function canEditProjectMetadata(project: Project) {
+  return (
+    !project.is_default &&
+    (project.project_role === 'owner' || project.project_role === 'admin')
+  )
+}
 
 async function readWorkspace<T>(path: string, signal: AbortSignal) {
   const response = await api.get<Result<T>>(path, {
@@ -163,6 +171,7 @@ export function DomesticWorkspacePage({
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [chosenID, setChosenID] = useState<number>()
+  const [editingProjectId, setEditingProjectId] = useState<number>()
   const choices = useQuery({
     queryKey: ['domestic-workspaces', userId],
     enabled: projects,
@@ -194,6 +203,10 @@ export function DomesticWorkspacePage({
   })
   const isEnterpriseAdmin =
     selected?.role === 'admin' && workspace.data?.membership?.role === 'admin'
+  const editingProject = workspace.data?.projects.find(
+    (project) =>
+      project.id === editingProjectId && canEditProjectMetadata(project)
+  )
   const canCreate =
     workspace.isSuccess && (selected?.role === 'owner' || isEnterpriseAdmin)
   const enterpriseId =
@@ -301,6 +314,7 @@ export function DomesticWorkspacePage({
             disabled={create.isPending}
             onChange={(event) => {
               setOpen(false)
+              setEditingProjectId(undefined)
               setName('')
               setDescription('')
               setChosenID(Number(event.target.value))
@@ -433,6 +447,15 @@ export function DomesticWorkspacePage({
                 >
                   {t('Usage analytics')}
                 </Button>
+                {canEditProjectMetadata(project) && (
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    onClick={() => setEditingProjectId(project.id)}
+                  >
+                    {t('Edit')}
+                  </Button>
+                )}
                 {selected.kind === 'enterprise' &&
                   project.is_default &&
                   canCreate && (
@@ -547,6 +570,39 @@ export function DomesticWorkspacePage({
           />
         </form>
       </ConsoleDialog>
+      {selected && workspace.isSuccess && editingProject && (
+        <ProjectEditDialog
+          key={editingProject.id}
+          project={editingProject}
+          close={() =>
+            setEditingProjectId((current) =>
+              current === editingProject.id ? undefined : current
+            )
+          }
+          onSaved={(updated) => {
+            queryClient.setQueryData<Workspace>(
+              workspaceKey,
+              (current) =>
+                current && {
+                  ...current,
+                  projects: current.projects.map((project) =>
+                    project.id === editingProject.id
+                      ? {
+                          ...project,
+                          name: updated.name,
+                          description: updated.description,
+                        }
+                      : project
+                  ),
+                }
+            )
+            void queryClient.invalidateQueries({
+              queryKey: workspaceKey,
+              exact: true,
+            })
+          }}
+        />
+      )}
     </section>
   )
 }

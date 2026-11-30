@@ -76,6 +76,7 @@ func SetApiRouter(router *gin.Engine) {
 		workspaceRoute.GET("/usage/export", controller.ExportDomesticAccountUsage)
 		workspaceRoute.GET("/projects", controller.ListDomesticProjects)
 		workspaceRoute.POST("/projects", anonymousRequestBodyLimit, controller.CreateDomesticProject)
+		workspaceRoute.PATCH("/projects/:projectId", middleware.UserCriticalRateLimit("domestic-project-access"), anonymousRequestBodyLimit, controller.UpdateDomesticProjectMetadata)
 		workspaceRoute.GET("/projects/:projectId/usage", controller.GetDomesticProjectUsage)
 		workspaceRoute.GET("/projects/:projectId/usage/export", controller.ExportDomesticProjectUsage)
 		workspaceRoute.GET("/projects/:projectId/members", controller.ListDomesticProjectMembers)

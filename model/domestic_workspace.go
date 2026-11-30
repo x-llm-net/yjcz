@@ -106,13 +106,22 @@ func CreateDomesticScopedProject(db *gorm.DB, actorID, accountID int, name, desc
 	return createDomesticProject(db, actorID, accountID, name, description, memberIDs)
 }
 
-func createDomesticProject(db *gorm.DB, actorID, accountID int, name, description string, memberIDs []int) (DomesticProject, error) {
-	project := DomesticProject{Name: strings.TrimSpace(name), Description: strings.TrimSpace(description)}
+func (project *DomesticProject) normalizeMetadata() error {
+	project.Name = strings.TrimSpace(project.Name)
+	project.Description = strings.TrimSpace(project.Description)
 	if project.Name == "" || utf8.RuneCountInString(project.Name) > 64 {
-		return DomesticProject{}, ErrDomesticProjectName
+		return ErrDomesticProjectName
 	}
 	if utf8.RuneCountInString(project.Description) > 300 {
-		return DomesticProject{}, ErrDomesticProjectDescription
+		return ErrDomesticProjectDescription
+	}
+	return nil
+}
+
+func createDomesticProject(db *gorm.DB, actorID, accountID int, name, description string, memberIDs []int) (DomesticProject, error) {
+	project := DomesticProject{Name: name, Description: description}
+	if err := project.normalizeMetadata(); err != nil {
+		return DomesticProject{}, err
 	}
 	memberIDs = slices.Clone(memberIDs)
 	slices.Sort(memberIDs)
@@ -173,4 +182,50 @@ func createDomesticProject(db *gorm.DB, actorID, accountID int, name, descriptio
 		return DomesticProject{}, err
 	}
 	return project, nil
+}
+
+func UpdateDomesticProjectMetadata(db *gorm.DB, actorID, projectID int, name string, description *string) (DomesticProject, error) {
+	project := DomesticProject{Name: name}
+	if description != nil {
+		project.Description = *description
+	}
+	if err := project.normalizeMetadata(); err != nil {
+		return DomesticProject{}, err
+	}
+	updates := map[string]any{"name": project.Name}
+	if description != nil {
+		updates["description"] = project.Description
+	}
+	var updated DomesticProject
+	err := db.Transaction(func(tx *gorm.DB) error {
+		access, err := lockDomesticProjectAccess(tx, actorID, projectID)
+		if err != nil {
+			return err
+		}
+		if access.IsDefault || access.Role == "member" {
+			return ErrDomesticProjectPermission
+		}
+		var duplicates int64
+		if err := tx.Model(&DomesticProject{}).
+			Where("account_id = ? AND name = ? AND id <> ?", access.AccountID, project.Name, projectID).
+			Count(&duplicates).Error; err != nil {
+			return err
+		}
+		if duplicates != 0 {
+			return ErrDomesticProjectDuplicate
+		}
+		if err := tx.Model(&DomesticProject{}).
+			Where("id = ? AND account_id = ?", projectID, access.AccountID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := tx.Take(&updated, projectID).Error; err != nil {
+			return err
+		}
+		updated.ProjectRole = access.Role
+		return nil
+	})
+	if err != nil {
+		return DomesticProject{}, err
+	}
+	return updated, nil
 }

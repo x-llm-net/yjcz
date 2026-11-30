@@ -100,6 +100,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/domestic/workspaces":                                                         accessTokenSessionRule,
 	"GET /api/domestic/workspaces/:accountId":                                              accessTokenSessionRule,
 	"PATCH /api/domestic/admin/campaigns/:campaignId":                                      accessTokenSessionRule,
+	"PATCH /api/domestic/projects/:projectId":                                              accessTokenSessionRule,
 	"POST /api/domestic/admin/campaigns":                                                   accessTokenSessionRule,
 	"POST /api/domestic/admin/enterprise/applications/:applicationId/review":               accessTokenSessionRule,
 	"POST /api/domestic/enterprise/apply":                                                  accessTokenSessionRule,

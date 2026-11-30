@@ -54,6 +54,32 @@ func CreateDomesticScopedProject(c *gin.Context) {
 	}
 }
 
+func UpdateDomesticProjectMetadata(c *gin.Context) {
+	projectID, ok := domesticKeyParam(c, "projectId")
+	if !ok {
+		return
+	}
+	var body struct {
+		Name        string  `json:"name"`
+		Description *string `json:"description"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid request parameter format"))
+		return
+	}
+	project, err := model.UpdateDomesticProjectMetadata(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), projectID, body.Name, body.Description)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Project not found"))
+	case errors.Is(err, model.ErrDomesticProjectPermission):
+		domesticProjectAccessError(c, err)
+	case err != nil:
+		domesticWorkspaceError(c, err)
+	default:
+		common.ApiSuccess(c, project)
+	}
+}
+
 func createDomesticProject(c *gin.Context, accountID int) {
 	var body struct {
 		Name        string `json:"name"`

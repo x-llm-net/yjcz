@@ -17,7 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 
 import { formatLogQuota } from '@/lib/format'
@@ -27,6 +34,7 @@ import { DomesticWorkspacePage } from '../workspace-page'
 const transport = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  patch: vi.fn(),
   getProfile: vi.fn(),
   updateProfile: vi.fn(),
 }))
@@ -210,6 +218,106 @@ test('an enterprise owner can open project roles for the default project', async
   fireEvent.click(screen.getByRole('button', { name: 'Project members' }))
   expect(await screen.findByRole('combobox', { name: /engineer/ })).toHaveValue(
     'member'
+  )
+})
+
+test('a project administrator can edit a non-default project and retry a duplicate name', async () => {
+  const ok = (data: unknown) => ({ data: { success: true, data } })
+  const project = {
+    id: 13,
+    name: 'Production',
+    description: 'Old notes',
+    is_default: false,
+    project_role: 'admin',
+  }
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspaces') {
+      return ok([
+        { id: 8, kind: 'personal', role: 'owner' },
+        { id: 2, kind: 'enterprise', role: 'member' },
+      ])
+    }
+    if (path === '/api/domestic/workspace') {
+      return ok({ account: { id: 8 }, projects: [] })
+    }
+    if (path === '/api/domestic/workspaces/2') {
+      return ok({
+        account: { id: 2 },
+        membership: { role: 'member' },
+        projects: [
+          { id: 10, name: 'Default', is_default: true, project_role: 'admin' },
+          {
+            id: 12,
+            name: 'Shared project',
+            is_default: false,
+            project_role: 'member',
+          },
+          { ...project },
+        ],
+      })
+    }
+    throw new Error(path)
+  })
+  transport.patch.mockRejectedValueOnce({
+    response: {
+      status: 409,
+      data: {
+        success: false,
+        message_key: 'A project with this name already exists',
+      },
+    },
+  })
+  transport.patch.mockImplementationOnce(async (_path, input) => {
+    Object.assign(project, input)
+    return ok({ ...project })
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspacePage projects userId={23} />
+    </QueryClientProvider>
+  )
+  fireEvent.change(
+    await screen.findByRole('combobox', { name: 'Workspaces' }),
+    { target: { value: '2' } }
+  )
+  await screen.findByText('Production')
+  const edit = screen.getAllByRole('button', { name: 'Edit' })
+  expect(edit).toHaveLength(1)
+  fireEvent.click(edit[0])
+  const dialog = within(screen.getByRole('dialog', { name: 'Edit project' }))
+  const name = dialog.getByRole('textbox', { name: '项目名称' })
+  const description = dialog.getByRole('textbox', { name: 'Description' })
+  expect(name).toHaveValue('Production')
+  expect(description).toHaveValue('Old notes')
+  fireEvent.change(name, { target: { value: '   ' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }))
+  expect(await dialog.findByRole('alert')).toHaveTextContent(
+    'Project name must contain 1 to 64 characters'
+  )
+  expect(transport.patch).not.toHaveBeenCalled()
+  fireEvent.change(name, { target: { value: ' Existing ' } })
+  fireEvent.change(description, { target: { value: ' ' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }))
+  expect(await dialog.findByRole('alert')).toHaveTextContent(
+    'A project with this name already exists'
+  )
+  expect(name).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.change(name, { target: { value: ' New production ' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('New production')).toBeVisible()
+  expect(transport.patch).toHaveBeenLastCalledWith(
+    '/api/domestic/projects/13',
+    { name: 'New production', description: '' },
+    expect.anything()
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByText('Old notes')).not.toBeInTheDocument()
+  const keyLinks = screen.getAllByRole('button', { name: 'API Keys' })
+  expect(keyLinks.map((link) => link.getAttribute('href'))).toContain(
+    '/portal/account/keys?account_id=2&project_id=13'
   )
 })
 

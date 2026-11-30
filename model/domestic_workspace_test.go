@@ -104,3 +104,36 @@ func TestDomesticWorkspaceUnknownIdentityRollsBack(t *testing.T) {
 	require.NoError(t, db.Model(&DomesticAccount{}).Count(&count).Error)
 	assert.Zero(t, count)
 }
+
+func TestDomesticProjectMetadataPreservesProjectIdentityAndAccess(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, db.AutoMigrate(&DomesticProjectGrant{}))
+	workspace, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	project, err := CreateDomesticProject(db, 1, "Original", "Retained description")
+	require.NoError(t, err)
+	_, err = UpdateDomesticProjectMetadata(db, 2, project.ID, "Other owner", nil)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = UpdateDomesticProjectMetadata(db, 1, workspace.Projects[0].ID, "Default rename", nil)
+	assert.ErrorIs(t, err, ErrDomesticProjectPermission)
+	_, err = UpdateDomesticProjectMetadata(db, 1, project.ID, workspace.Projects[0].Name, nil)
+	assert.ErrorIs(t, err, ErrDomesticProjectDuplicate)
+	_, err = UpdateDomesticProjectMetadata(db, 1, project.ID, strings.Repeat("中", 65), nil)
+	assert.ErrorIs(t, err, ErrDomesticProjectName)
+	tooLong := strings.Repeat("中", 301)
+	_, err = UpdateDomesticProjectMetadata(db, 1, project.ID, "Original", &tooLong)
+	assert.ErrorIs(t, err, ErrDomesticProjectDescription)
+
+	renamed, err := UpdateDomesticProjectMetadata(db, 1, project.ID, "  新名称  ", nil)
+	require.NoError(t, err)
+	assert.Equal(t, DomesticProject{ProjectRole: "owner", ID: project.ID, AccountID: project.AccountID,
+		Name: "新名称", Description: project.Description, CreatedAt: project.CreatedAt}, renamed)
+	empty := ""
+	cleared, err := UpdateDomesticProjectMetadata(db, 1, project.ID, renamed.Name, &empty)
+	require.NoError(t, err)
+	assert.Empty(t, cleared.Description)
+	current, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	require.Len(t, current.Projects, 2)
+	assert.Equal(t, cleared, current.Projects[1])
+}

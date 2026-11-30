@@ -243,17 +243,24 @@ export function ConsoleDialog({
 export function FormActions({
   close,
   save,
+  pending = false,
 }: {
   close: () => void
   save: string
+  pending?: boolean
 }) {
   const { t } = useTranslation()
   return (
     <DialogFooter>
-      <Button type='button' variant='outline' onClick={close}>
+      <Button
+        type='button'
+        variant='outline'
+        onClick={close}
+        disabled={pending}
+      >
         {t('Cancel', { defaultValue: '取消' })}
       </Button>
-      <Button type='submit' className='dc-primary'>
+      <Button type='submit' className='dc-primary' disabled={pending}>
         {save}
       </Button>
     </DialogFooter>
