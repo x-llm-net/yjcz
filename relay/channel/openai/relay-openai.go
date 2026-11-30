@@ -35,6 +35,16 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 	if data == "" {
 		return nil
 	}
+	if info.RelayMode == relayconstant.RelayModeChatCompletions && info.RelayFormat == types.RelayFormatOpenAI &&
+		common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		rawError := ojson.Get(data, "error")
+		if rawError.Exists() && rawError.Raw != "null" {
+			var providerError types.OpenAIError
+			_ = common.UnmarshalJsonStr(rawError.Raw, &providerError)
+			publicError := service.RelayClientOpenAIError(c, types.WithOpenAIError(providerError, http.StatusBadGateway))
+			return helper.ObjectData(c, gin.H{"error": publicError})
+		}
+	}
 
 	publicModel := publicChatResponseModel(c, info)
 	if !forceFormat && !thinkToContent {

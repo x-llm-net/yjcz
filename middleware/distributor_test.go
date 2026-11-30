@@ -574,6 +574,17 @@ func TestNoAvailableChannelMessageWithoutPlugin(t *testing.T) {
 	assert.Contains(t, generic, "gpt-4o")
 }
 
+func TestDomesticProjectCannotSeeUnavailableRoutingGroup(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	ctx, _ := gin.CreateTestContext(nil)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	ctx.Request.Header.Set("Accept-Language", "en")
+	common.SetContextKey(ctx, constant.ContextKeyDomesticProjectKey, true)
+
+	message := noAvailableChannelMessage(ctx, "internal-provider-group", "deepseek-chat", i18n.MsgDistributorNoAvailableChannel)
+	assert.Equal(t, "This model is temporarily unavailable. Please try again later.", message)
+}
+
 func TestSharedEndpointRebindsToSelectedType61Plugin(t *testing.T) {
 	registry := jsplugin.NewRegistry()
 	for _, key := range []string{"alpha", "beta"} {

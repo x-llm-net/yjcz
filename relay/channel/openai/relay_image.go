@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -145,7 +146,8 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		raw := common.StringToByteSlice(data)
 		lastStreamData = raw
-		if isOpenAIImageStreamErrorEvent(raw) {
+		isErrorEvent := isOpenAIImageStreamErrorEvent(raw)
+		if isErrorEvent {
 			// Record the error as a soft error; the scanner drives the final
 			// EndReason. HasErrors() flags the failure for logging/handling.
 			sr.Error(fmt.Errorf("%s", extractOpenAIImageStreamErrorMessage(raw)))
@@ -163,7 +165,16 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 				completedImages++
 			}
 		}
-		if err := writeOpenaiImageStreamChunk(c, raw); err != nil {
+		clientData := raw
+		if isErrorEvent && common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+			var err error
+			clientData, err = domesticImageStreamErrorEvent(c, raw)
+			if err != nil {
+				sr.Stop(err)
+				return
+			}
+		}
+		if err := writeOpenaiImageStreamChunk(c, clientData); err != nil {
 			sr.Stop(err)
 		}
 	})
@@ -190,6 +201,21 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 		}
 	}
 	return usage, nil
+}
+
+func domesticImageStreamErrorEvent(c *gin.Context, raw []byte) ([]byte, error) {
+	code := ojson.GetBytesNoCopy(raw, "error.code").Str
+	if code == "" {
+		code = ojson.GetBytesNoCopy(raw, "code").Str
+	}
+	if code == "content_moderation_failed" {
+		code = string(types.ErrorCodePromptBlocked)
+	}
+	apiErr := types.WithOpenAIError(types.OpenAIError{Code: code}, http.StatusBadGateway)
+	return common.Marshal(struct {
+		Type  string            `json:"type"`
+		Error types.OpenAIError `json:"error"`
+	}{Type: "error", Error: service.RelayClientOpenAIError(c, apiErr)})
 }
 
 // writeOpenaiImageStreamChunk rebuilds the SSE frame for an image stream chunk:
@@ -223,7 +249,8 @@ func isOpenAIImageStreamErrorEvent(data []byte) bool {
 		return false
 	}
 	payloadType := strings.ToLower(strings.TrimSpace(payload.Type))
-	return payloadType == "error" || payloadType == "upstream_error" || len(payload.Error) > 0
+	return payloadType == "error" || payloadType == "upstream_error" ||
+		(len(payload.Error) > 0 && string(payload.Error) != "null" && string(payload.Error) != `""`)
 }
 
 func extractOpenAIImageStreamErrorMessage(data []byte) string {

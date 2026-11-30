@@ -163,6 +163,9 @@ func noAvailableChannelMessage(c *gin.Context, group, modelName, messageID strin
 			messageID = i18n.MsgDistributorNoAvailableChannelTaskPlugin
 		}
 	}
+	if common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		return i18n.T(c, i18n.MsgDomesticModelTemporarilyUnavailable)
+	}
 	return i18n.T(c, messageID, map[string]any{"Group": group, "Model": modelName})
 }
 

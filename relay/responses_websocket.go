@@ -189,7 +189,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []byte, envelope responsesWSCreateEvent, streamID string, requestID string) {
 	create, parseErr := normalizeResponsesWSCreateEvent(message, envelope, streamID)
 	var apiErr *types.NewAPIError
-	var upstreamURLs []string
+	var clientErrorPayload []byte
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			apiErr = types.NewError(fmt.Errorf("responses websocket request panic: %v", recovered), types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
@@ -202,8 +202,11 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		// as a normal closure; shutdown itself takes neither lock.
 		outgoing := state.terminal
 		if apiErr != nil {
-			if body, err := buildResponsesWSErrorPayload(envelope.EventID, streamID, apiErr, upstreamURLs...); err == nil {
-				outgoing = &responsesWSMessage{kind: websocket.TextMessage, body: body}
+			if clientErrorPayload == nil {
+				clientErrorPayload, _ = buildResponsesWSErrorPayload(nil, envelope.EventID, streamID, apiErr)
+			}
+			if clientErrorPayload != nil {
+				outgoing = &responsesWSMessage{kind: websocket.TextMessage, body: clientErrorPayload}
 			}
 		}
 		s.clientWriteMu.Lock()
@@ -234,7 +237,9 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		c.Request.Body = io.NopCloser(bytes.NewReader(create.Body))
 		c.Request.ContentLength = int64(len(create.Body))
 		callErr := s.runCall(c, state, create)
-		upstreamURLs = common.UpstreamAddresses(c)
+		if callErr != nil {
+			clientErrorPayload, _ = buildResponsesWSErrorPayload(c, envelope.EventID, streamID, callErr)
+		}
 		return callErr
 	})
 	if apiErr != nil && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden) {
@@ -392,7 +397,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 			}
 			s.registerChannelClose(channel.Id)
-			s.startTargetReader(target)
+			s.startTargetReader(c, target)
 			apiErr = nil
 			break
 		}
@@ -405,7 +410,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		if kind != websocket.TextMessage {
 			return body, nil
 		}
-		return helper.ProjectDomesticResponseModel(c, info, body, "response.model")
+		body, err := helper.ProjectDomesticResponseModel(c, info, body, "response.model")
+		if err != nil {
+			return nil, err
+		}
+		return projectResponsesWSErrorFrame(c, body)
 	}
 	writeResponseEvent := func(kind int, body []byte) {
 		body, err := projectClientEvent(kind, body)
@@ -442,7 +451,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			incoming.body = body
 			return &incoming
 		}
-		openAIErr := stopErr.ToOpenAIError(common.UpstreamAddresses(c)...)
+		openAIErr := service.RelayClientOpenAIError(c, stopErr)
 		body, _ := common.Marshal(&responsesWSErrorEvent{Type: "error", Status: stopErr.StatusCode, EventID: create.EventID, StreamID: create.StreamID, ResponseID: responseID, Error: &openAIErr})
 		return &responsesWSMessage{kind: websocket.TextMessage, body: body}
 	}
@@ -513,9 +522,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 							}
 							continue
 						}
-						if err := s.writeClient(incoming.kind, incoming.body); err != nil {
-							s.shutdown(websocket.CloseInternalServerErr, "")
-						}
+						writeResponseEvent(incoming.kind, incoming.body)
 						// Only a control error in this stream resolves its pending control.
 						if controlError {
 							sentControl = nil
@@ -801,7 +808,15 @@ func buildResponsesWSCreatePayload(c *gin.Context, info *relaycommon.RelayInfo, 
 	return event, nil
 }
 
-func (s *responsesWSSession) startTargetReader(target *websocket.Conn) {
+func (s *responsesWSSession) startTargetReader(c *gin.Context, target *websocket.Conn) {
+	// Idle frames have no request owner. Capture only the public projection
+	// settings before the per-request Gin context returns to the pool.
+	var idleErrorContext *gin.Context
+	if common.GetContextKeyBool(c, appconstant.ContextKeyDomesticProjectKey) {
+		idleErrorContext = &gin.Context{Request: &http.Request{}}
+		common.SetContextKey(idleErrorContext, appconstant.ContextKeyDomesticProjectKey, true)
+		common.SetContextKey(idleErrorContext, appconstant.ContextKeyLanguage, i18n.StatedLang(c))
+	}
 	limit := int64(helper.DefaultMaxScannerBufferSize)
 	if appconstant.StreamScannerMaxBufferMB > 0 {
 		limit = int64(appconstant.StreamScannerMaxBufferMB) << 20
@@ -833,7 +848,13 @@ func (s *responsesWSSession) startTargetReader(target *websocket.Conn) {
 				s.shutdown(code, "upstream connection closed")
 				return
 			}
-			if writeErr := s.writeClient(kind, body); writeErr != nil {
+			if kind == websocket.TextMessage {
+				body, err = projectResponsesWSErrorFrame(idleErrorContext, body)
+			}
+			if err == nil {
+				err = s.writeClient(kind, body)
+			}
+			if err != nil {
 				s.shutdown(websocket.CloseInternalServerErr, "")
 				return
 			}
@@ -901,7 +922,7 @@ func (s *responsesWSSession) sendError(eventID, streamID string, apiErr *types.N
 	if apiErr == nil {
 		return
 	}
-	payload, err := buildResponsesWSErrorPayload(eventID, streamID, apiErr)
+	payload, err := buildResponsesWSErrorPayload(nil, eventID, streamID, apiErr)
 	if err == nil {
 		_ = s.writeClient(websocket.TextMessage, payload)
 	}
@@ -1062,7 +1083,7 @@ func buildResponsesWSCreateEvent(jsonData []byte, generate common.RawMessage, st
 	return event.Bytes(), nil
 }
 
-func buildResponsesWSErrorPayload(eventID, streamID string, apiErr *types.NewAPIError, upstreamURLs ...string) ([]byte, error) {
+func buildResponsesWSErrorPayload(c *gin.Context, eventID, streamID string, apiErr *types.NewAPIError) ([]byte, error) {
 	if apiErr == nil {
 		return nil, errors.New("api error is nil")
 	}
@@ -1070,7 +1091,12 @@ func buildResponsesWSErrorPayload(eventID, streamID string, apiErr *types.NewAPI
 	if status == 0 {
 		status = http.StatusInternalServerError
 	}
-	openaiErr := apiErr.ToOpenAIError(upstreamURLs...)
+	var openaiErr types.OpenAIError
+	if c == nil {
+		openaiErr = apiErr.ToOpenAIError()
+	} else {
+		openaiErr = service.RelayClientOpenAIError(c, apiErr)
+	}
 	return common.Marshal(&responsesWSErrorEvent{
 		Type:     "error",
 		Status:   status,
@@ -1078,6 +1104,80 @@ func buildResponsesWSErrorPayload(eventID, streamID string, apiErr *types.NewAPI
 		StreamID: streamID,
 		Error:    &openaiErr,
 	})
+}
+
+// projectResponsesWSErrorFrame rewrites the client copy of a provider error.
+// State correlation and usage observation always see the original frame.
+func projectResponsesWSErrorFrame(c *gin.Context, body []byte) ([]byte, error) {
+	if c == nil || !common.GetContextKeyBool(c, appconstant.ContextKeyDomesticProjectKey) {
+		return body, nil
+	}
+	eventType := ojson.GetBytes(body, "type").String()
+	errorEvent := eventType == "error" || eventType == "response.error"
+	nested := ojson.GetBytes(body, "response.error")
+	hasNestedError := nested.Exists() && nested.Raw != "null"
+	if !errorEvent && !hasNestedError {
+		return body, nil
+	}
+
+	if hasNestedError {
+		var providerError types.OpenAIError
+		_ = common.UnmarshalJsonStr(nested.Raw, &providerError)
+		publicError := publicResponsesWSProviderError(c, providerError)
+		safeError := map[string]any{"code": publicError.Code, "message": publicError.Message}
+		if !errorEvent && eventType != "response.failed" {
+			return ojson.SetBytes(body, "response.error", safeError)
+		}
+		response := ojson.GetBytes(body, "response")
+		projected, err := ojson.Set(response.Raw, "error", safeError)
+		if err != nil {
+			return nil, err
+		}
+		frame := responsesWSErrorEnvelope(body)
+		frame["response"] = common.RawMessage(projected)
+		return common.Marshal(frame)
+	}
+
+	var providerError types.OpenAIError
+	errorBody := ojson.GetBytes(body, "error")
+	_ = common.UnmarshalJsonStr(errorBody.Raw, &providerError)
+	if providerError.Code == nil {
+		providerError.Code = ojson.GetBytes(body, "code").String()
+	}
+	publicError := publicResponsesWSProviderError(c, providerError)
+	frame := responsesWSErrorEnvelope(body)
+	if errorBody.IsObject() {
+		frame["error"] = publicError
+	} else {
+		frame["code"] = publicError.Code
+		frame["message"] = publicError.Message
+		frame["param"] = nil
+	}
+	return common.Marshal(frame)
+}
+
+func responsesWSErrorEnvelope(body []byte) map[string]any {
+	frame := make(map[string]any, 8)
+	for _, key := range []string{"type", "status", "event_id", "stream_id", "response_id", "sequence_number"} {
+		if value := ojson.GetBytes(body, key); value.Exists() {
+			frame[key] = common.RawMessage(value.Raw)
+		}
+	}
+	return frame
+}
+
+func publicResponsesWSProviderError(c *gin.Context, providerError types.OpenAIError) types.OpenAIError {
+	code, _ := providerError.Code.(string)
+	if code == "" {
+		providerError.Code = providerError.Type
+	}
+	publicError := service.RelayClientOpenAIError(c, types.WithOpenAIError(providerError, http.StatusInternalServerError))
+	switch code {
+	case "response_not_found", "response_not_active", "response_already_completed":
+		publicError.Type = "invalid_request_error"
+		publicError.Code = code
+	}
+	return publicError
 }
 
 // checkResponsesWSModelAccess applies the token model limit with the same name

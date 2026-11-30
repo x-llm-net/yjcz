@@ -16,6 +16,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -299,6 +300,59 @@ func TestRelayStreamErrorAfterKeepAlive(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDomesticRelayClientError(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	providerError := types.WithOpenAIError(types.OpenAIError{
+		Message: "provider detail", Type: "service_failure", Param: "deployment", Code: "route_unavailable",
+		Metadata: []byte(`{"trace":"private"}`),
+	}, http.StatusBadGateway)
+	t.Run("project key JSON and SSE", func(t *testing.T) {
+		for _, format := range []types.RelayFormat{types.RelayFormatOpenAI, types.RelayFormatClaude} {
+			t.Run(string(format), func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequest(http.MethodPost, "/stream", nil)
+				c.Request.Header.Set("Accept-Language", "en")
+				c.Set(common.RequestIdKey, "request-xyz")
+				common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+				const message = "This model is temporarily unavailable. Please try again later. (request id: request-xyz)"
+				assert.Equal(t, types.OpenAIError{Message: message, Type: "api_error", Code: "model_service_error"}, service.RelayClientOpenAIError(c, providerError))
+				assert.Equal(t, types.ClaudeError{Message: message, Type: "api_error"}, service.RelayClientClaudeError(c, providerError))
+
+				helper.SetEventStreamHeaders(c)
+				require.NoError(t, helper.PingData(c))
+				writeRelayStreamError(c, format, providerError)
+				assert.Equal(t, http.StatusOK, recorder.Code)
+				assert.Contains(t, recorder.Body.String(), message)
+				assert.NotContains(t, recorder.Body.String(), `"metadata"`)
+				assert.NotContains(t, recorder.Body.String(), "route_unavailable")
+				assert.NotContains(t, recorder.Body.String(), "provider detail")
+				status, ok := common.GetContextKeyType[*relaycommon.StreamStatus](c, constant.ContextKeyResponseStreamStatus)
+				require.True(t, ok)
+				assert.Equal(t, http.StatusBadGateway, status.OutcomeSnapshot().ErrorStatus)
+			})
+		}
+		assert.Equal(t, "provider detail ({\"trace\":\"private\"})", providerError.Error())
+		assert.Equal(t, types.ErrorCode("route_unavailable"), providerError.GetErrorCode())
+	})
+
+	t.Run("validation, content policy, and route selection", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		c.Request.Header.Set("Accept-Language", "en")
+		assert.Equal(t, providerError.ToOpenAIError(), service.RelayClientOpenAIError(c, providerError))
+		common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+		validationError := types.NewErrorWithStatusCode(errors.New("messages is required"), types.ErrorCodeInvalidRequest, http.StatusBadRequest)
+		assert.Equal(t, validationError.ToOpenAIError(), service.RelayClientOpenAIError(c, validationError))
+		blockedError := types.WithOpenAIError(types.OpenAIError{Message: "provider policy details", Code: "content_policy_violation"}, http.StatusBadRequest)
+		assert.Equal(t, types.OpenAIError{
+			Message: "The request was blocked by the model's content policy.", Type: "invalid_request_error", Code: "prompt_blocked",
+		}, service.RelayClientOpenAIError(c, blockedError))
+		routeError := types.NewError(errors.New("no available channel under internal group"), types.ErrorCodeGetChannelFailed)
+		assert.Equal(t, "This model is temporarily unavailable. Please try again later.", service.RelayClientOpenAIError(c, routeError).Message)
+	})
 }
 
 func TestStreamKeepAliveCancellation(t *testing.T) {

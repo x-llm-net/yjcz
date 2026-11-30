@@ -1540,6 +1540,18 @@ func renderTaskPluginQuery(
 		abortTaskPluginRouteError(c, status)
 		return
 	}
+	if !multiple && pinned.Plugin.Meta.Key == "hailuo" && renderer == "h3TaskStatus" &&
+		tasksByID[taskIDs[0]].Status == model.TaskStatusFailure &&
+		common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+		if reply, ok := result.(map[string]any); ok {
+			message := i18n.T(c, i18n.MsgDomesticVideoGenerationFailed)
+			if task, ok := reply["task"].(map[string]any); ok {
+				task["error"] = map[string]any{"message": message}
+			} else if _, exists := reply["error"]; exists {
+				reply["error"] = map[string]any{"type": "server_error", "message": message}
+			}
+		}
+	}
 	logger.LogDebug(
 		c,
 		"task_plugin subsystem=query event=render_complete generation=%d plugin=%q renderer=%q task_count=%d elapsed_ms=%d",

@@ -2633,6 +2633,37 @@ export function buildContentRequest() { return {url: "https://example.com/video.
 	assert.Contains(t, notReady.Body.String(), `"code":"task_not_found"`)
 }
 
+func TestDomesticProjectVideoFailureUsesPublicNativeMessage(t *testing.T) {
+	setupTaskPluginRouteDB(t)
+	require.NoError(t, appI18n.Init())
+	plugin := compileTaskRoutePlugin(t, sharedRouteTestPluginSource("hailuo", `["MiniMax-H3"]`, `[
+		{method: "GET", path: "/v2/query/video_generation/:task_id", type: "query", render: "h3TaskStatus"}
+	]`, `h3TaskStatus(ctx, task) { return {task: {id: task.task_id, status: "failed", error: {message: task.fail_reason, detail: "private route"}}}; },`))
+	insertTaskPluginRouteTask(t, &model.Task{
+		TaskID: "task_failed_video", UserId: 7, Platform: "hailuo", Status: model.TaskStatusFailure,
+		FailReason: "private supplier endpoint unavailable", PrivateData: model.TaskPrivateData{TokenId: 42},
+	})
+	pinned := jsplugin.PinnedRoute{Plugin: plugin}
+	for _, domestic := range []bool{true, false} {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/v2/query/video_generation/task_failed_video", nil)
+		ctx.Request.Header.Set("Accept-Language", "en")
+		common.SetContextKey(ctx, constant.ContextKeyUserId, 7)
+		common.SetContextKey(ctx, constant.ContextKeyTokenId, 42)
+		common.SetContextKey(ctx, constant.ContextKeyDomesticProjectKey, domestic)
+
+		renderTaskPluginQuery(ctx, pinned, jsplugin.RouteRequestContext{}, []string{"task_failed_video"}, "h3TaskStatus", false)
+
+		require.Equal(t, http.StatusOK, recorder.Code)
+		if domestic {
+			assert.JSONEq(t, `{"task":{"id":"task_failed_video","status":"failed","error":{"message":"Video generation failed."}}}`, recorder.Body.String())
+		} else {
+			assert.JSONEq(t, `{"task":{"id":"task_failed_video","status":"failed","error":{"message":"private supplier endpoint unavailable","detail":"private route"}}}`, recorder.Body.String())
+		}
+	}
+}
+
 // A native presenter answers with the vendor's own status by returning a reply
 // wrapper; anything else it returns is a 200 JSON body.
 func TestNativePresentersChooseTheVendorsStatus(t *testing.T) {

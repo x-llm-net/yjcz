@@ -36,6 +36,10 @@ const (
 	MsgDistributorNoAvailableChannelTaskPlugin = "distributor.no_available_channel_task_plugin"
 	MsgDistributorInvalidParseModel            = "distributor.invalid_request_parse_model"
 
+	MsgDomesticModelTemporarilyUnavailable = "domestic.model_temporarily_unavailable"
+	MsgDomesticModelContentBlocked         = "domestic.model_content_blocked"
+	MsgDomesticVideoGenerationFailed       = "domestic.video_generation_failed"
+
 	MsgQuotaDomesticWalletInsufficient   = "quota.domestic_wallet_insufficient"
 	MsgQuotaUserInsufficient             = "quota.user_insufficient"
 	MsgQuotaPreConsumeInsufficient       = "quota.pre_consume_insufficient"

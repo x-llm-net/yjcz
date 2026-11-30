@@ -10,7 +10,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -630,4 +632,61 @@ func TestOpenaiImageStreamHandlerRecordsUpstreamErrorEvent(t *testing.T) {
 	// is still forwarded in the data: payload (stream ID 77).
 	require.Contains(t, recorder.Body.String(), `event: upstream_error`)
 	require.Contains(t, recorder.Body.String(), `stream ID 77`)
+}
+
+func TestOpenaiImageStreamHandlerProjectsProjectKeyErrors(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	for _, tc := range []struct {
+		name        string
+		event       string
+		wantMessage string
+		wantCode    string
+	}{
+		{
+			name:        "structured error",
+			event:       `{"type":"upstream_error","error":{"message":"private provider detail","code":"private_provider_code","param":"private_parameter","metadata":{"provider":"private_provider"}}}`,
+			wantMessage: "This model is temporarily unavailable. Please try again later.",
+			wantCode:    "model_service_error",
+		},
+		{
+			name:        "flat moderation error",
+			event:       `{"type":"error","code":"content_moderation_failed","message":"private provider detail"}`,
+			wantMessage: "The request was blocked by the model's content policy.",
+			wantCode:    "prompt_blocked",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const partial = `{"type":"image_generation.partial_image","b64_json":"partial","error":null}`
+			const completed = `{"type":"image_generation.completed","b64_json":"complete","usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7}}`
+			body := "data: " + partial + "\n\ndata: " + completed + "\n\ndata: " + tc.event + "\n\ndata: [DONE]\n\n"
+			c, recorder, resp, info := newImageTestContext(t, body, "text/event-stream", true)
+			c.Request.Header.Set("Accept-Language", "en")
+			c.Set(common.RequestIdKey, "image-request")
+			common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
+
+			usage, apiErr := OpenaiImageStreamHandler(c, info, resp)
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			require.NotNil(t, info.StreamStatus)
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			assert.Equal(t, 7, usage.TotalTokens)
+			assert.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
+			require.Equal(t, 1, info.StreamStatus.TotalErrorCount())
+			assert.Equal(t, "private provider detail", info.StreamStatus.Errors[0].Message)
+
+			output := recorder.Body.String()
+			assert.Contains(t, output, "data: "+partial)
+			assert.Contains(t, output, "data: "+completed)
+			assert.Contains(t, output, "event: error\n")
+			assert.Contains(t, output, `"code":"`+tc.wantCode+`"`)
+			assert.Contains(t, output, tc.wantMessage+" (request id: image-request)")
+			assert.Contains(t, output, "data: [DONE]")
+			assert.NotContains(t, output, "private")
+			assert.NotContains(t, output, `"metadata"`)
+		})
+	}
 }

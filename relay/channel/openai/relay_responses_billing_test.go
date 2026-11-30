@@ -16,6 +16,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -760,6 +761,68 @@ func TestAzureHostedWebSearch(t *testing.T) {
 				}
 			}
 			assert.Equal(t, map[string]int{"bing_web_search": 5}, billed)
+		})
+	}
+}
+
+func TestDomesticResponsesStreamProjectsProviderError(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	const delta = `{"type":"response.output_text.delta","sequence_number":2,"delta":"existing output"}`
+	const flatError = `{"type":"error","sequence_number":3,"code":"private_vendor_code","message":"private_vendor_message","param":"private_vendor_parameter","metadata":{"private_vendor_id":"supplier-1"},"private_vendor_region":"test"}`
+	const failed = `{"type":"response.failed","sequence_number":4,"message":"private_vendor_message","response":{"id":"resp_1","status":"failed","model":"deepseek-v4","usage":{"input_tokens":7,"output_tokens":5,"total_tokens":12},"error":{"code":"content_policy_violation","message":"private_vendor_message","param":"private_vendor_parameter","metadata":{"private_vendor_id":"supplier-1"}}}}`
+	const failedViaDone = `{"type":"response.done","sequence_number":5,"response":{"id":"resp_2","status":"failed","model":"deepseek-v4","usage":{"input_tokens":7,"output_tokens":5,"total_tokens":12},"error":{"code":"private_vendor_code","message":"private_vendor_message","private_vendor_id":"supplier-1"}}}`
+	for _, test := range []struct {
+		name, event, upstream, providerCode, wantCode, wantMessage string
+		usage                                                      int
+		projectKey                                                 bool
+	}{
+		{"flat error", "error", flatError, "private_vendor_code", "model_service_error", "This model is temporarily unavailable. Please try again later.", 0, true},
+		{"failed safety", "response.failed", failed, "content_policy_violation", "prompt_blocked", "The request was blocked by the model's content policy.", 12, true},
+		{"done with failure", "response.done", failedViaDone, "private_vendor_code", "model_service_error", "This model is temporarily unavailable. Please try again later.", 12, true},
+		{"operator failure", "response.failed", failed, "content_policy_violation", "content_policy_violation", "private_vendor_message", 12, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			writer := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(writer)
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			ctx.Request.Header.Set("Accept-Language", "en")
+			common.SetContextKey(ctx, constant.ContextKeyDomesticProjectKey, test.projectKey)
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "deepseek-chat", RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses,
+				DisablePing: true, IsStream: true, StartTime: time.Now(),
+				ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "deepseek-v4", IsModelMapped: true},
+			}
+			source := fmt.Sprintf("data: %s\n\ndata: %s\n\n", delta, test.upstream)
+			usage, apiErr := OaiResponsesStreamHandler(ctx, info, &http.Response{
+				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+				Body: io.NopCloser(strings.NewReader(source)),
+			})
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			assert.Equal(t, http.StatusOK, writer.Code)
+			assert.Equal(t, relaycommon.ResponseOutcomeFailed, info.StreamStatus.OutcomeSnapshot().Response)
+			assert.Equal(t, test.providerCode, info.StreamStatus.OutcomeSnapshot().ErrorCode)
+			if test.usage > 0 {
+				assert.Equal(t, test.usage, usage.TotalTokens)
+			}
+			body := writer.Body.String()
+			assert.Contains(t, body, delta)
+			assert.Contains(t, body, "event: "+test.event+"\n")
+			assert.Contains(t, body, `"code":"`+test.wantCode+`"`)
+			assert.Contains(t, body, test.wantMessage)
+			if test.projectKey {
+				assert.NotContains(t, body, "private_vendor")
+				if test.usage > 0 {
+					assert.Contains(t, body, `"model":"deepseek-chat"`)
+					assert.Contains(t, body, `"total_tokens":12`)
+				}
+			} else {
+				assert.Contains(t, body, test.upstream)
+			}
 		})
 	}
 }

@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -110,6 +111,14 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			}
 			data = string(clientBody)
 		}
+		if common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) {
+			clientData, err := projectResponsesStreamFailure(c, streamResponse, data)
+			if err != nil {
+				sr.Stop(err)
+				return
+			}
+			data = clientData
+		}
 		if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
 			sr.Stop(err)
 			return
@@ -123,6 +132,62 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
 	info.StreamStatus.RequireTerminal()
 	return accumulator.Finish(), nil
+}
+
+// Project only the client frame. The usage accumulator receives the original
+// event, including the provider error code used for operator diagnostics.
+func projectResponsesStreamFailure(c *gin.Context, event dto.ResponsesStreamResponse, data string) (string, error) {
+	failureEvent := event.Type == "error" || event.Type == "response.error" || event.Type == "response.failed"
+	var nestedError *types.OpenAIError
+	if event.Response != nil {
+		nestedError = event.Response.GetOpenAIError()
+	}
+	if !failureEvent && nestedError == nil {
+		return data, nil
+	}
+
+	providerError := types.OpenAIError{Code: event.Code}
+	if nestedError != nil {
+		providerError = *nestedError
+	} else if raw := ojson.Get(data, "error"); raw.IsObject() {
+		_ = common.UnmarshalJsonStr(raw.Raw, &providerError)
+	}
+	code, _ := providerError.Code.(string)
+	if code == "" {
+		code = providerError.Type
+	}
+	providerError.Code = code
+	publicError := service.RelayClientOpenAIError(c, types.WithOpenAIError(providerError, http.StatusInternalServerError))
+
+	if !failureEvent {
+		errorBody, err := common.Marshal(gin.H{"code": publicError.Code, "message": publicError.Message})
+		if err != nil {
+			return "", err
+		}
+		return ojson.SetRaw(data, "response.error", string(errorBody))
+	}
+
+	frame := gin.H{"type": event.Type}
+	if event.SequenceNumber != nil {
+		frame["sequence_number"] = *event.SequenceNumber
+	}
+	if event.Response == nil {
+		frame["code"] = publicError.Code
+		frame["message"] = publicError.Message
+		frame["param"] = nil
+	} else {
+		errorBody, err := common.Marshal(gin.H{"code": publicError.Code, "message": publicError.Message})
+		if err != nil {
+			return "", err
+		}
+		response, err := ojson.SetRaw(ojson.Get(data, "response").Raw, "error", string(errorBody))
+		if err != nil {
+			return "", err
+		}
+		frame["response"] = json.RawMessage(response)
+	}
+	projected, err := common.Marshal(frame)
+	return string(projected), err
 }
 
 func rewriteSGLangResponsesCreatedAt(info *relaycommon.RelayInfo, payload []byte, path string, createdAt dto.IntValue) []byte {

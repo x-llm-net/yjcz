@@ -710,6 +710,95 @@ func TestDomesticResponsesWebSocketShowsPublicModel(t *testing.T) {
 	}
 }
 
+func TestDomesticResponsesWebSocketHidesProviderErrors(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	const publicModel = "qwen-max"
+	const privateRoute = "ep-private-vendor.example"
+	afterTerminal := make(chan struct{}, 1)
+	defer close(afterTerminal)
+	fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(ws *websocket.Conn, _ *http.Request) {
+		if _, _, err := ws.ReadMessage(); !assert.NoError(t, err) {
+			return
+		}
+		if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.created","stream_id":"main","response":{"id":"first","model":"ep-private-vendor.example"}}`))) {
+			return
+		}
+		if _, _, err := ws.ReadMessage(); !assert.NoError(t, err) {
+			return
+		}
+		if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"error","status":400,"event_id":"cancel","stream_id":"main","response_id":"wrong","error":{"code":"response_not_found","type":"invalid_request_error","message":"ep-private-vendor.example","metadata":{"raw":"ep-private-vendor.example"}}}`))) {
+			return
+		}
+		if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.failed","event_id":"terminal","stream_id":"main","sequence_number":4,"response":{"id":"first","model":"ep-private-vendor.example","status":"failed","error":{"code":"content_policy_violation","message":"ep-private-vendor.example","metadata":{"raw":"ep-private-vendor.example"}},"usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}}`))) {
+			return
+		}
+		<-afterTerminal
+		if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"error","status":503,"event_id":"idle","response_id":"first","code":"internal_lane_failure","message":"ep-private-vendor.example","provider":"ep-private-vendor.example"}`))) {
+			return
+		}
+		if _, _, err := ws.ReadMessage(); !assert.NoError(t, err) {
+			return
+		}
+		if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"id":"second","model":"ep-private-vendor.example","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}}`))) {
+			return
+		}
+		_, _, _ = ws.ReadMessage()
+	})
+
+	require.NoError(t, model.MigrateDomesticDiscounts(model.DB))
+	workspace, err := model.GetDomesticWorkspace(model.DB, fixture.user.Id)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Create(&model.DomesticProjectKey{
+		TokenID: fixture.token.Id, ProjectID: workspace.Projects[0].ID, CreatorUserID: fixture.user.Id, Kind: "personal",
+	}).Error)
+	require.NoError(t, model.DB.Model(fixture.channel).Updates(map[string]any{
+		"models": publicModel, "model_mapping": fmt.Sprintf(`{%q:%q}`, publicModel, privateRoute),
+	}).Error)
+	require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", fixture.channel.Id).Update("model", publicModel).Error)
+	require.NoError(t, model.DB.AutoMigrate(&model.Model{}, &model.Vendor{}))
+	withTieredBillingConfig(t, map[string]string{publicModel: "tiered_expr"}, map[string]string{publicModel: `tier("request", fixed(0.002))`})
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+
+	readPublicEvent := func() map[string]any {
+		event := readResponsesWSTestEvent(t, fixture.client)
+		body, err := common.Marshal(event)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), privateRoute)
+		return event
+	}
+	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"qwen-max","stream_id":"main","input":"hello"}`)))
+	assert.Equal(t, "response.created", readPublicEvent()["type"])
+	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.cancel","event_id":"cancel","stream_id":"main","response_id":"wrong"}`)))
+	cancel := readPublicEvent()
+	assert.Equal(t, "error", cancel["type"])
+	assert.Equal(t, float64(http.StatusBadRequest), cancel["status"])
+	assert.Equal(t, "cancel", cancel["event_id"])
+	assert.Equal(t, "main", cancel["stream_id"])
+	assert.Equal(t, "wrong", cancel["response_id"])
+	assert.Equal(t, "response_not_found", cancel["error"].(map[string]any)["code"])
+	terminal := readPublicEvent()
+	assert.Equal(t, "response.failed", terminal["type"])
+	assert.Equal(t, "terminal", terminal["event_id"])
+	assert.Equal(t, "main", terminal["stream_id"])
+	assert.Equal(t, float64(4), terminal["sequence_number"])
+	response := terminal["response"].(map[string]any)
+	assert.Equal(t, "first", response["id"])
+	assert.Equal(t, publicModel, response["model"])
+	assert.Equal(t, "prompt_blocked", response["error"].(map[string]any)["code"])
+	afterTerminal <- struct{}{}
+	idle := readPublicEvent()
+	assert.Equal(t, "idle", idle["event_id"])
+	assert.Equal(t, "first", idle["response_id"])
+	assert.Equal(t, float64(http.StatusServiceUnavailable), idle["status"])
+	assert.Equal(t, "model_service_error", idle["code"])
+	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"qwen-max","stream_id":"next","input":"again"}`)))
+	assert.Equal(t, "response.completed", readPublicEvent()["type"])
+	fixture.closeAndWait(t)
+	assert.Equal(t, int32(1), fixture.connections.Load())
+	assertResponsesWSAccounting(t, fixture, []int{1000, 1000})
+}
+
 // Both transports must reach the same upstream target with the same
 // credential placement and settle identically for every supported channel type.
 func TestResponsesWebSocketDialsNativeResponsesChannelTypes(t *testing.T) {
