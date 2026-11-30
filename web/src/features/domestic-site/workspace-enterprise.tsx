@@ -542,6 +542,7 @@ function EnterpriseMembers(props: {
         <DataTable
           headers={[t('Member'), t('Role'), t('Joined at'), t('Actions')]}
           empty={t('No matching members')}
+          paginationScope={JSON.stringify([query, role])}
           rows={filteredMembers.map((m) => ({
             id: String(m.user_id),
             cells: [
@@ -615,6 +616,7 @@ function EnterpriseMembers(props: {
         <DataTable
           headers={[t('Username'), t('Role'), t('Created at'), t('Actions')]}
           empty={invitationsEmpty}
+          paginationScope={query}
           rows={filteredPending.map((v) => ({
             id: String(v.id),
             cells: [
@@ -649,6 +651,7 @@ function EnterpriseMembers(props: {
         <DataTable
           headers={[company, t('Role'), t('Created at'), t('Actions')]}
           empty={invitationsEmpty}
+          paginationScope={query}
           rows={filteredReceived.map((v) => ({
             id: String(v.id),
             cells: [

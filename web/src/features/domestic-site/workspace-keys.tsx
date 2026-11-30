@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
+import { Download, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -504,6 +504,28 @@ function ProjectKeys(props: {
               autoComplete='off'
             />
             <CopyButton value={secret} aria-label={t('Copy secret key')} />
+            <Button
+              type='button'
+              variant='outline'
+              size='icon'
+              aria-label={t('Download')}
+              onClick={() => {
+                const file = new Blob([secret], {
+                  type: 'text/plain;charset=utf-8',
+                })
+                const url = URL.createObjectURL(file)
+                try {
+                  const anchor = document.createElement('a')
+                  anchor.href = url
+                  anchor.download = 'api-key.txt'
+                  anchor.click()
+                } finally {
+                  URL.revokeObjectURL(url)
+                }
+              }}
+            >
+              <Download />
+            </Button>
           </div>
         )}
         <Button onClick={() => setSecret('')}>{t('Close')}</Button>

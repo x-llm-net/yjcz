@@ -36,7 +36,13 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { ConsoleDialog, FormActions, PageTitle, Panel } from './console-ui'
+import {
+  ConsoleDialog,
+  FormActions,
+  PageTitle,
+  Panel,
+  SearchBox,
+} from './console-ui'
 import { ProjectAccess } from './project-access'
 import { ProjectEditDialog } from './project-edit-dialog'
 import type { WorkspaceChoice } from './use-project-scope'
@@ -170,6 +176,7 @@ export function DomesticWorkspacePage({
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [search, setSearch] = useState('')
   const [chosenID, setChosenID] = useState<number>()
   const [editingProjectId, setEditingProjectId] = useState<number>()
   const choices = useQuery({
@@ -200,6 +207,12 @@ export function DomesticWorkspacePage({
           : '/api/domestic/workspace',
         signal
       ),
+  })
+  const defaultProjectName = t('Default project', { defaultValue: '默认项目' })
+  const searchQuery = search.trim().toLowerCase()
+  const visibleProjects = (workspace.data?.projects ?? []).filter((project) => {
+    const projectName = project.is_default ? defaultProjectName : project.name
+    return !searchQuery || projectName.toLowerCase().includes(searchQuery)
   })
   const isEnterpriseAdmin =
     selected?.role === 'admin' && workspace.data?.membership?.role === 'admin'
@@ -317,6 +330,7 @@ export function DomesticWorkspacePage({
               setEditingProjectId(undefined)
               setName('')
               setDescription('')
+              setSearch('')
               setChosenID(Number(event.target.value))
             }}
           >
@@ -403,17 +417,29 @@ export function DomesticWorkspacePage({
         </Panel>
       )}
       {selected && workspace.isSuccess && (
+        <>
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            placeholder={t('Search projects')}
+          />
+          {visibleProjects.length === 0 && (
+            <p className='dc-empty' role='status'>
+              {t('No matching projects')}
+            </p>
+          )}
+        </>
+      )}
+      {selected && workspace.isSuccess && visibleProjects.length > 0 && (
         <div className='dc-projects'>
-          {workspace.data.projects.map((project) => (
+          {visibleProjects.map((project) => (
             <article className='dc-project' key={project.id}>
               <div>
                 <span className='dc-icon'>
                   <FolderOpen aria-hidden='true' />
                 </span>
                 <strong>
-                  {project.is_default
-                    ? t('Default project', { defaultValue: '默认项目' })
-                    : project.name}
+                  {project.is_default ? defaultProjectName : project.name}
                 </strong>
               </div>
               {project.description && <p>{project.description}</p>}
@@ -478,9 +504,7 @@ export function DomesticWorkspacePage({
                       userId={userId}
                       projectId={project.id}
                       projectName={
-                        project.is_default
-                          ? t('Default project', { defaultValue: '默认项目' })
-                          : project.name
+                        project.is_default ? defaultProjectName : project.name
                       }
                       isDefaultProject={project.is_default}
                       canManageProjectAdmins={

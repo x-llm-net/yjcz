@@ -138,6 +138,75 @@ test.each(['member', 'admin'] as const)(
   }
 )
 
+test('downloads the newly created key only while the success dialog is open', async () => {
+  const createObjectURL = vi.fn((_file: Blob) => 'blob:created-key')
+  const revokeObjectURL = vi.fn()
+  const originalURL = URL
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends originalURL {}, {
+      createObjectURL,
+      revokeObjectURL,
+    })
+  )
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toBe('api-key.txt')
+      expect(this.href).toBe('blob:created-key')
+    })
+
+  try {
+    openScope('keys', 'member', 9)
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Create API key' })
+    )
+    const createDialog = within(screen.getByRole('dialog'))
+    fireEvent.change(createDialog.getByLabelText('Name'), {
+      target: { value: 'Integration key' },
+    })
+    fireEvent.click(createDialog.getByRole('button', { name: 'Create' }))
+
+    const success = within(
+      await screen.findByRole('dialog', {
+        name: 'API Key created successfully',
+      })
+    )
+    expect(
+      success.getByRole('button', { name: 'Copy secret key' })
+    ).toBeVisible()
+    expect(createObjectURL).not.toHaveBeenCalled()
+    fireEvent.click(success.getByRole('button', { name: 'Download' }))
+    expect(createObjectURL).toHaveBeenCalledOnce()
+    const [file] = createObjectURL.mock.calls[0]
+    expect(file.type).toBe('text/plain;charset=utf-8')
+    const reader = new FileReader()
+    const plaintext = new Promise<string>((resolve, reject) => {
+      reader.addEventListener('load', () => resolve(String(reader.result)))
+      reader.addEventListener('error', () => reject(reader.error))
+    })
+    reader.readAsText(file)
+    expect(await plaintext).toBe('sk-one-time-test')
+    expect(click).toHaveBeenCalledOnce()
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:created-key')
+    expect(transport.post).toHaveBeenCalledOnce()
+
+    fireEvent.click(success.getByText('Close', { selector: 'button' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Download' })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      screen.queryByDisplayValue('sk-one-time-test')
+    ).not.toBeInTheDocument()
+  } finally {
+    click.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
 test('identically named enterprise keys show their member or project owner', async () => {
   openScope('keys', 'admin', 9)
   const personal = await screen.findByRole('row', { name: /1111/ })

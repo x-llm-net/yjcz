@@ -116,7 +116,10 @@ test('projects and account balance follow their authorized accounts when switchi
   ]
   const own = {
     account: { id: 8 },
-    projects: [{ id: 11, name: 'My own project' }],
+    projects: [
+      { id: 11, name: 'My own project' },
+      { id: 12, name: 'Integration' },
+    ],
   }
   const shared = {
     account: { id: 2 },
@@ -147,6 +150,18 @@ test('projects and account balance follow their authorized accounts when switchi
   )
   expect(await screen.findByText('My own project')).toBeVisible()
   expect(screen.getByRole('button', { name: '新建项目' })).toBeVisible()
+  const search = screen.getByRole('textbox', { name: 'Search projects' })
+  fireEvent.change(search, { target: { value: ' OWN ' } })
+  expect(screen.queryByText('Integration')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'API Keys' })).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=8&project_id=11'
+  )
+  fireEvent.change(search, { target: { value: 'missing project' } })
+  expect(screen.getByText('No matching projects')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'API Keys' })
+  ).not.toBeInTheDocument()
   const selector = screen.getByRole('combobox', { name: 'Workspaces' })
   expect(selector).toHaveValue('8')
   fireEvent.change(selector, { target: { value: '2' } })
@@ -157,6 +172,9 @@ test('projects and account balance follow their authorized accounts when switchi
   expect(screen.getByRole('status')).toBeVisible()
   releaseShared(ok(shared))
   expect(await screen.findByText('Company default')).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Search projects' })).toHaveValue(
+    ''
+  )
   expect(
     screen.queryByRole('button', { name: 'Project members' })
   ).not.toBeInTheDocument()

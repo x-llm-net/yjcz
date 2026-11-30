@@ -274,6 +274,111 @@ test('a personal account can accept an invitation received from an enterprise', 
   expect(await screen.findByText('暂无邀请')).toBeVisible()
 })
 
+test('changing or clearing member filters returns to page one and keeps the selected page size', async () => {
+  const members = [
+    { user_id: 4, username: 'Team owner', role: 'owner', created_at: 1000 },
+    ...Array.from({ length: 24 }, (_, index) => ({
+      user_id: index + 5,
+      username: `Employee ${index + 1}`,
+      role: index < 12 ? 'member' : 'admin',
+      created_at: 1000,
+    })),
+  ]
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
+    if (path === '/api/domestic/workspaces') return ok([])
+    if (path === '/api/domestic/invitations') return ok([])
+    return ok({ members, invitations: [] })
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  await screen.findByRole('cell', { name: 'Team owner' })
+  const pageSize = screen.getByRole('combobox', { name: '每页' })
+  const next = screen.getByRole('button', { name: '下一页' })
+  const previous = screen.getByRole('button', { name: '上一页' })
+  const search = screen.getByRole('textbox', {
+    name: 'Search by display name or username',
+  })
+
+  fireEvent.change(pageSize, { target: { value: '10' } })
+  fireEvent.click(next)
+  expect(screen.queryByRole('cell', { name: 'Team owner' })).toBeNull()
+  fireEvent.change(search, { target: { value: 'Employee' } })
+  expect(screen.getByRole('cell', { name: 'Employee 1' })).toBeVisible()
+  expect(previous).toBeDisabled()
+
+  fireEvent.click(next)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Role' }), {
+    target: { value: 'member' },
+  })
+  expect(screen.getByRole('cell', { name: 'Employee 1' })).toBeVisible()
+  expect(previous).toBeDisabled()
+
+  fireEvent.click(next)
+  fireEvent.change(search, { target: { value: '' } })
+  expect(screen.getByRole('cell', { name: 'Employee 1' })).toBeVisible()
+  expect(previous).toBeDisabled()
+  expect(pageSize).toHaveValue('10')
+  expect(screen.getByRole('button', { name: 'All members (25)' })).toBeVisible()
+})
+
+test('revoking the only invitation on the last page keeps the list on the available page after refresh', async () => {
+  const invitations = Array.from({ length: 11 }, (_, index) => ({
+    id: index + 1,
+    username: `Invitee ${index + 1}`,
+    status: 'pending',
+    created_at: 1000,
+  }))
+  let current = invitations
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
+    if (path === '/api/domestic/workspaces') return ok([])
+    if (path === '/api/domestic/invitations') return ok([])
+    return ok({ members: [], invitations: current })
+  })
+  transport.post.mockImplementation(async () => {
+    current = invitations.slice(0, 10)
+    return ok({})
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Pending invitations (11)' })
+  )
+  fireEvent.change(screen.getByRole('combobox', { name: '每页' }), {
+    target: { value: '10' },
+  })
+  const next = screen.getByRole('button', { name: '下一页' })
+  fireEvent.click(next)
+  expect(screen.getByRole('cell', { name: 'Invitee 11' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+  fireEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'Revoke',
+    })
+  )
+  expect(await screen.findByRole('cell', { name: 'Invitee 1' })).toBeVisible()
+  expect(next).toBeDisabled()
+
+  current = invitations
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await waitFor(() => expect(next).toBeEnabled())
+  expect(screen.getByRole('cell', { name: 'Invitee 1' })).toBeVisible()
+  expect(screen.queryByRole('cell', { name: 'Invitee 11' })).toBeNull()
+})
+
 test('an owner can appoint an administrator and an administrator in another enterprise can remove only ordinary members', async () => {
   const members = [
     { user_id: 4, username: 'company-owner', role: 'owner', created_at: 1000 },

@@ -127,17 +127,29 @@ export function DataTable({
   rows,
   empty,
   toolbar,
+  paginationScope,
 }: {
   headers: string[]
   rows: { id: string; cells: ReactNode[] }[]
   empty: string
   toolbar?: ReactNode
+  paginationScope?: string
 }) {
   const { t } = useTranslation()
   const [size, setSize] = useState(20)
-  const [page, setPage] = useState(1)
-  const last = Math.max(1, Math.ceil(rows.length / size)),
-    current = Math.min(page, last)
+  const [pagination, setPagination] = useState({
+    page: 1,
+    scope: paginationScope,
+  })
+  const last = Math.max(1, Math.ceil(rows.length / size))
+  const current =
+    pagination.scope === paginationScope ? Math.min(pagination.page, last) : 1
+  if (
+    paginationScope !== undefined &&
+    (pagination.scope !== paginationScope || pagination.page !== current)
+  ) {
+    setPagination({ page: current, scope: paginationScope })
+  }
   return (
     <div className='dc-tablebox'>
       {toolbar && <div className='dc-toolbar'>{toolbar}</div>}
@@ -175,7 +187,7 @@ export function DataTable({
             value={size}
             onChange={(e) => {
               setSize(Number(e.target.value))
-              setPage(1)
+              setPagination({ page: 1, scope: paginationScope })
             }}
           >
             {[10, 20, 50].map((s) => (
@@ -194,7 +206,9 @@ export function DataTable({
             type='button'
             disabled={current === 1}
             aria-label={t('Previous page', { defaultValue: '上一页' })}
-            onClick={() => setPage(current - 1)}
+            onClick={() =>
+              setPagination({ page: current - 1, scope: paginationScope })
+            }
           >
             <ChevronLeft size={15} />
           </button>
@@ -203,7 +217,9 @@ export function DataTable({
             type='button'
             disabled={current === last}
             aria-label={t('Next page', { defaultValue: '下一页' })}
-            onClick={() => setPage(current + 1)}
+            onClick={() =>
+              setPagination({ page: current + 1, scope: paginationScope })
+            }
           >
             <ChevronRight size={15} />
           </button>
