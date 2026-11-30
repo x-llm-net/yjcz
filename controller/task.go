@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MoeForge/moego/regexp"
 	"github.com/QuantumNous/new-api/common"
@@ -165,7 +166,8 @@ func legacySunoAudioClips(data json.RawMessage) []map[string]any {
 }
 
 func projectTaskArtifacts(task *model.Task) ([]relaychannel.TaskArtifact, error) {
-	if task == nil || task.Status != model.TaskStatusSuccess || !taskHasPluginExecution(task) || !task.ResultRetrievable() {
+	if task == nil || task.Status != model.TaskStatusSuccess || !taskHasPluginExecution(task) ||
+		(!task.ResultRetrievable() && !domesticSeedreamArtifactAvailable(task)) {
 		return []relaychannel.TaskArtifact{}, nil
 	}
 	adaptor := relay.GetTaskAdaptor(task.Platform)
@@ -181,6 +183,21 @@ func projectTaskArtifacts(task *model.Task) ([]relaychannel.TaskArtifact, error)
 		return nil, fmt.Errorf("%w: %v", errTaskArtifactPlugin, err)
 	}
 	return validateProjectedTaskArtifacts(artifacts)
+}
+
+// These synchronous image tasks remain hidden from protocol retrieval. Only
+// their compact URL snapshot is available to the artifact route.
+func domesticSeedreamArtifactAvailable(task *model.Task) bool {
+	if task == nil || task.Status != model.TaskStatusSuccess || task.ResultRetrievable() || len(task.Data) == 0 || task.FinishTime <= 0 ||
+		!taskHasPluginExecution(task) || task.PrivateData.Execution.TaskPlugin.Key != "doubao" {
+		return false
+	}
+	switch task.PrivateData.Execution.RequestPath {
+	case "/v1/images/generations", "/v1/images/edits":
+		return time.Now().Before(time.Unix(task.FinishTime, 0).Add(24 * time.Hour))
+	default:
+		return false
+	}
 }
 
 func validateProjectedTaskArtifacts(artifacts []relaychannel.TaskArtifact) ([]relaychannel.TaskArtifact, error) {
@@ -327,7 +344,7 @@ func TaskArtifactContent(c *gin.Context) {
 		return
 	}
 	artifactKey := strings.TrimSpace(c.Param("artifact_key"))
-	if !taskArtifactKeyPattern.MatchString(artifactKey) || !task.ResultRetrievable() {
+	if !taskArtifactKeyPattern.MatchString(artifactKey) || (!task.ResultRetrievable() && !domesticSeedreamArtifactAvailable(task)) {
 		writeTaskArtifactError(c, http.StatusNotFound, "artifact_not_found", "Task or artifact not found")
 		return
 	}
@@ -461,6 +478,9 @@ func tasksToDto(tasks []*model.Task, fillUser bool, viewerRole int) []*dto.TaskD
 		item := relay.TaskModel2Dto(task)
 		item.LegacyVideoAvailable = legacyVideoAvailable(task)
 		item.ResultDiscarded = task.PrivateData.ResultDiscarded
+		if item.ResultDiscarded {
+			item.Data = nil
+		}
 		if task.Status == model.TaskStatusSuccess {
 			item.ResultURL = ""
 			if taskFailReasonIsLegacyResultURL(task.FailReason) {

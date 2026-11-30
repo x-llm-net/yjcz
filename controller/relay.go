@@ -536,9 +536,10 @@ func RelayTaskFetch(c *gin.Context) {
 }
 
 type taskSubmissionOutcome struct {
-	Result    *relay.TaskSubmitResult
-	Task      *model.Task
-	RelayInfo *relaycommon.RelayInfo
+	Result            *relay.TaskSubmitResult
+	Task              *model.Task
+	RelayInfo         *relaycommon.RelayInfo
+	ImageArtifactURLs []string
 }
 
 func RelayTask(c *gin.Context) {
@@ -854,17 +855,26 @@ func executeTaskSubmissionWith(
 	// The presenter reads the in-memory snapshot. Asynchronous tasks also
 	// need it in storage for polling and retrieval.
 	var insertOmits []string
+	var imageArtifactURLs []string
 	immediateTerminal := result.Immediate != nil && (result.Immediate.Status == model.TaskStatusSuccess || result.Immediate.Status == model.TaskStatusFailure)
 	if pluginruntime.DiscardsImmediateResult(c) {
 		if immediateTerminal {
 			task.PrivateData.ResultDiscarded = true
-			insertOmits = append(insertOmits, "data")
+			pinned, _ := common.GetContextKeyType[pluginruntime.PinnedEndpoint](c, pluginruntime.ContextKeyPinnedEndpoint)
+			if pinned.Protocol == pluginruntime.ProtocolOpenAIImage && useDomesticSeedreamArtifacts(c, pinned) && task.Status == model.TaskStatusSuccess {
+				task.Data, imageArtifactURLs = seedreamArtifactSnapshot(result.TaskData)
+			}
+			if len(imageArtifactURLs) == 0 {
+				insertOmits = append(insertOmits, "data")
+			}
 		} else if pinned, ok := common.GetContextKeyType[pluginruntime.PinnedRoute](c, pluginruntime.ContextKeyPinnedRoute); ok {
 			logger.LogWarn(c, common.LogText("task plugin route %s %s declares retainResult: false but returned an asynchronous result; retaining task %s", pinned.Route.Method, pinned.Route.Path, task.TaskID))
 		}
 	}
 	diagnostics.insertStart(task)
-	if insertErr := task.InsertWithContext(c.Request.Context(), insertOmits...); insertErr != nil {
+	insertErr := task.InsertWithContext(c.Request.Context(), insertOmits...)
+	task.Data = result.TaskData
+	if insertErr != nil {
 		common.SysError(common.LogText("insert task error: %s", insertErr.Error()))
 		taskErr = service.TaskErrorWrapperLocal(errors.New("failed to persist task"), "task_insert_failed", http.StatusInternalServerError)
 		diagnostics.failed("insert", "database_error", taskErr, false)
@@ -904,7 +914,7 @@ func executeTaskSubmissionWith(
 	service.LogTaskConsumption(c, relayInfo, task)
 	diagnostics.complete(task, result.Quota)
 
-	return &taskSubmissionOutcome{Result: result, Task: task, RelayInfo: relayInfo}, nil
+	return &taskSubmissionOutcome{Result: result, Task: task, RelayInfo: relayInfo, ImageArtifactURLs: imageArtifactURLs}, nil
 }
 
 func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {

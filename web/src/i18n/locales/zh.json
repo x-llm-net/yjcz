@@ -6262,6 +6262,7 @@
     "Security verification has expired. Please verify again.": "安全验证已过期，请重新验证。",
     "Security verification is no longer valid. Please verify again.": "安全验证已失效，请重新验证。",
     "Seed": "随机种子",
+    "Seedream returns temporary image URLs by default. Each link expires 24 hours after the image is generated. Set response_format to b64_json to receive Base64-encoded images. An image that cannot be returned as Base64 may still come back as a temporary URL.": "Seedream 默认返回临时图片链接，链接在图片生成 24 小时后失效。将 response_format 设为 b64_json 可接收 Base64 编码的图片。个别图片无法以 Base64 返回时，仍可能返回临时链接。",
     "Select": "选择",
     "Select {{name}}": "选择 {{name}}",
     "Select a color": "选择颜色",

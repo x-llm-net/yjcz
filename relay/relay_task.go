@@ -173,12 +173,16 @@ func ApplyChannelPin(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError
 			if task == nil {
 				continue
 			}
+			var resultData []byte
+			if task.ResultRetrievable() {
+				resultData = append([]byte(nil), task.Data...)
+			}
 			refs = append(refs, relaycommon.OriginTaskRef{
 				TaskID:         task.TaskID,
 				UpstreamTaskID: task.GetUpstreamTaskID(),
 				Action:         task.Action,
 				Status:         string(task.Status),
-				Data:           append([]byte(nil), task.Data...),
+				Data:           resultData,
 			})
 		}
 		info.OriginTasks = refs

@@ -277,6 +277,19 @@ func TestDomesticShippedMediaBilling(t *testing.T) {
 			}
 			switch tc.name {
 			case "seedream-layers":
+				assert.False(t, task.ResultRetrievable())
+				assert.Empty(t, task.PrivateData.ResultURL)
+				assert.JSONEq(t, `{"data":[{"url":"https://cdn.example/one.png"},{"url":"https://cdn.example/two.png"}]}`, string(task.Data))
+				assert.JSONEq(t, tc.submit, string(outcome.Task.Data))
+				for _, role := range []int{common.RoleCommonUser, common.RoleRootUser} {
+					meta := tasksToDto([]*model.Task{&task}, false, role)[0]
+					assert.True(t, meta.ResultDiscarded)
+					assert.Empty(t, meta.Data)
+				}
+				common.SetContextKey(c, constant.ContextKeyOriginTasks, []*model.Task{&task})
+				require.Nil(t, relay.ApplyChannelPin(c, info))
+				require.Len(t, info.OriginTasks, 1)
+				assert.Empty(t, info.OriginTasks[0].Data)
 				item := ledger.Items[0]
 				require.NotNil(t, item.MediaUsage)
 				require.NotNil(t, item.MediaUsage.ImagesUpTo1_5K)

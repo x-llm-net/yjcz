@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -163,28 +165,93 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 	}
 	// response_format is host-owned: the plugin renders upstream URLs and the
 	// host inlines each image when the client asked for Base64.
-	if responseFormat == "b64_json" {
+	stationImages := useDomesticSeedreamArtifacts(c, pinned)
+	if responseFormat == "b64_json" || stationImages {
 		for _, entry := range data {
 			item, isObject := entry.(map[string]any)
 			if !isObject {
 				continue
 			}
 			encoded, _ := item["b64_json"].(string)
-			if url, _ := item["url"].(string); encoded == "" && strings.TrimSpace(url) != "" {
-				_, base64Data, downloadErr := deps.downloadImage(url)
+			imageURL, _ := item["url"].(string)
+			if responseFormat == "b64_json" && encoded == "" && strings.TrimSpace(imageURL) != "" {
+				_, base64Data, downloadErr := deps.downloadImage(imageURL)
 				if downloadErr != nil {
-					logger.LogWarn(c, common.LogText("task protocol image download failed; returning the upstream URL instead of b64_json: %s", common.MaskSensitiveInfo(downloadErr.Error(), common.UpstreamAddresses(c)...)))
-					continue
+					logger.LogWarn(c, common.LogText("task protocol image download failed: %s", common.MaskSensitiveInfo(downloadErr.Error(), common.UpstreamAddresses(c)...)))
+				} else {
+					encoded = base64Data
+					item["b64_json"] = encoded
 				}
-				encoded = base64Data
-				item["b64_json"] = encoded
 			}
 			if omitRedundantImageURL && strings.TrimSpace(encoded) != "" {
 				delete(item, "url")
+			} else if stationImages && imageURL != "" {
+				delete(item, "url")
+				if index := slices.Index(outcome.ImageArtifactURLs, strings.TrimSpace(imageURL)); index >= 0 {
+					contentURL, urlErr := deps.artifactContentURL(task.TaskID, fmt.Sprintf("image-%d", index+1))
+					if urlErr == nil {
+						item["url"] = contentURL
+						continue
+					}
+					logger.LogWarn(c, common.LogText("task protocol image URL could not be built: %s", urlErr.Error()))
+				}
+				if encoded == "" && responseFormat != "b64_json" {
+					if _, inline, downloadErr := deps.downloadImage(imageURL); downloadErr == nil && inline != "" {
+						item["b64_json"] = inline
+						continue
+					}
+				}
+				if encoded == "" {
+					item["error"] = gin.H{"code": "image_result_unavailable", "message": "Image output is unavailable"}
+				}
 			}
 		}
 	}
 	c.JSON(http.StatusOK, response)
+}
+
+func useDomesticSeedreamArtifacts(c *gin.Context, pinned pluginruntime.PinnedEndpoint) bool {
+	return common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) &&
+		pinned.Plugin != nil && pinned.Plugin.Meta.Key == "doubao"
+}
+
+// Seedream renders and lists artifacts from the same ordered URL entries.
+// Keep only those references in the completed task's existing data column.
+func seedreamArtifactSnapshot(raw common.RawMessage) (common.RawMessage, []string) {
+	type image struct {
+		URL          string `json:"url"`
+		OutputFormat string `json:"output_format,omitempty"`
+	}
+	var snapshot struct {
+		Data []image `json:"data"`
+	}
+	if common.Unmarshal(raw, &snapshot) != nil {
+		return nil, nil
+	}
+	images := snapshot.Data[:0]
+	var urls []string
+	for _, item := range snapshot.Data {
+		item.URL = strings.TrimSpace(item.URL)
+		parsed, err := url.Parse(item.URL)
+		if err != nil || len(item.URL) > 64<<10 || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" ||
+			(parsed.Scheme != "http" && parsed.Scheme != "https") {
+			continue
+		}
+		if item.OutputFormat != "png" && item.OutputFormat != "jpeg" {
+			item.OutputFormat = ""
+		}
+		images = append(images, item)
+		urls = append(urls, item.URL)
+	}
+	if len(urls) == 0 || len(urls) > 64 {
+		return nil, nil
+	}
+	snapshot.Data = images
+	encoded, err := common.Marshal(snapshot)
+	if err != nil || len(encoded) > 1<<20 {
+		return nil, nil
+	}
+	return encoded, urls
 }
 
 // waitTaskPluginImageTask polls an asynchronous image task inside the client

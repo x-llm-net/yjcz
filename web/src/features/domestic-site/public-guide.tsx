@@ -66,6 +66,7 @@ export function PublicGuide(props: {
       )
     ) ||
     guideModels[0]
+  const seedream = model?.id === 'doubao-seedream-5-0-pro-260628'
   const types = model?.record.supported_endpoint_types || []
   const textEndpoint = publicTextEndpoint(types)
   const configured =
@@ -91,7 +92,7 @@ export function PublicGuide(props: {
   } else if (model && types.includes('image-generation')) {
     endpoint = '/v1/images/generations'
     payload = { model: model.id, prompt: 'A river flowing through a forest' }
-    if (model.id === 'doubao-seedream-5-0-pro-260628') payload.size = '2K'
+    if (seedream) payload.size = '2K'
   } else if (model && textEndpoint) {
     endpoint = textEndpoint
     payload =
@@ -280,6 +281,13 @@ export function PublicGuide(props: {
             <code>{code}</code>
           </pre>
         </div>
+        {seedream && endpoint === '/v1/images/generations' && (
+          <p>
+            {t(
+              'Seedream returns temporary image URLs by default. Each link expires 24 hours after the image is generated. Set response_format to b64_json to receive Base64-encoded images. An image that cannot be returned as Base64 may still come back as a temporary URL.'
+            )}
+          </p>
+        )}
         {video && (
           <>
             <p>

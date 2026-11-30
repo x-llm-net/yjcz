@@ -6262,6 +6262,7 @@
     "Security verification has expired. Please verify again.": "La vérification de sécurité a expiré. Recommencez.",
     "Security verification is no longer valid. Please verify again.": "La vérification de sécurité n’est plus valide. Recommencez.",
     "Seed": "Graine",
+    "Seedream returns temporary image URLs by default. Each link expires 24 hours after the image is generated. Set response_format to b64_json to receive Base64-encoded images. An image that cannot be returned as Base64 may still come back as a temporary URL.": "Seedream renvoie par défaut des liens d’image temporaires. Chaque lien expire 24 heures après la génération de l’image. Pour recevoir les images encodées en Base64, définissez response_format sur b64_json. Si une image ne peut pas être renvoyée en Base64, un lien temporaire peut être fourni.",
     "Select": "Sélectionner",
     "Select {{name}}": "Sélectionner {{name}}",
     "Select a color": "Sélectionner une couleur",

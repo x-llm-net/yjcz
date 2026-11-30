@@ -73,6 +73,27 @@ test('the general quickstart starts with text and respects a media selection wit
   expect(screen.getByText('POST /v1/images/generations')).toBeVisible()
 })
 
+test('the quickstart shows temporary image URL guidance only for the Seedream image example', () => {
+  const seedream = guideModel('doubao-seedream-5-0-pro-260628', [
+    'image-generation',
+  ])
+  const image = guideModel('other-image-model', ['image-generation'])
+  const chat = guideModel('deepseek-chat', ['openai'])
+  render(<PublicGuide models={[seedream, image, chat]} preview={false} />)
+  const select = screen.getByRole('combobox')
+
+  expect(select).toHaveValue(chat.id)
+  expect(screen.queryByText(/24 hours/)).not.toBeInTheDocument()
+
+  fireEvent.change(select, { target: { value: seedream.id } })
+  expect(screen.getByText('POST /v1/images/generations')).toBeVisible()
+  expect(screen.getByText(/24 hours/)).toHaveTextContent('b64_json')
+
+  fireEvent.change(select, { target: { value: image.id } })
+  expect(screen.getByText('POST /v1/images/generations')).toBeVisible()
+  expect(screen.queryByText(/24 hours/)).not.toBeInTheDocument()
+})
+
 test('a Responses-only model offers a first request in each language, in the guide and on its detail page', () => {
   const model = guideModel('qwen-responses', ['openai-response'])
   const { rerender } = render(<PublicGuide models={[model]} preview={false} />)
