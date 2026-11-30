@@ -193,7 +193,7 @@ func domesticSeedreamArtifactAvailable(task *model.Task) bool {
 		return false
 	}
 	switch task.PrivateData.Execution.RequestPath {
-	case "/v1/images/generations", "/v1/images/edits":
+	case "/v1/images/generations", "/v1/images/edits", "/api/v3/images/generations", "/doubao/api/v3/images/generations":
 		return time.Now().Before(time.Unix(task.FinishTime, 0).Add(24 * time.Hour))
 	default:
 		return false

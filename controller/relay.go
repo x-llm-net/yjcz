@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -861,7 +862,9 @@ func executeTaskSubmissionWith(
 		if immediateTerminal {
 			task.PrivateData.ResultDiscarded = true
 			pinned, _ := common.GetContextKeyType[pluginruntime.PinnedEndpoint](c, pluginruntime.ContextKeyPinnedEndpoint)
-			if pinned.Protocol == pluginruntime.ProtocolOpenAIImage && useDomesticSeedreamArtifacts(c, pinned) && task.Status == model.TaskStatusSuccess {
+			native, _ := common.GetContextKeyType[pluginruntime.PinnedRoute](c, pluginruntime.ContextKeyPinnedRoute)
+			if task.Status == model.TaskStatusSuccess && !c.Writer.Written() &&
+				((pinned.Protocol == pluginruntime.ProtocolOpenAIImage && useDomesticSeedreamArtifacts(c, pinned)) || isDomesticArkImageRoute(c, native)) {
 				task.Data, imageArtifactURLs = seedreamArtifactSnapshot(result.TaskData)
 			}
 			if len(imageArtifactURLs) == 0 {
@@ -940,7 +943,10 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 				viewValue, valueErr := taskPluginProtocolJSONValue(view)
 				if valueErr == nil {
 					if body, callErr := pinned.Plugin.Engine.CallPath(c.Request.Context(), "native", []string{pinned.Route.Render}, requestContext.JSValue(), viewValue); callErr == nil {
-						projectDomesticArkImageModel(c, pinned, outcome, body)
+						if response, ok := body.(map[string]any); ok && isDomesticArkImageRoute(c, pinned) && outcome.Task.Status == model.TaskStatusSuccess {
+							projectDomesticArkImageModel(outcome.RelayInfo, response)
+							projectDomesticArkImageURLs(c, outcome, response)
+						}
 						if replyErr := middleware.WriteNativeReply(c, http.StatusOK, body); replyErr == nil {
 							diagnostics.present(outcome.Task, "native_presenter")
 							return
@@ -979,20 +985,49 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 	})
 }
 
-func projectDomesticArkImageModel(c *gin.Context, pinned pluginruntime.PinnedRoute, outcome *taskSubmissionOutcome, body any) {
-	if !common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) ||
-		pinned.Plugin.Meta.Key != "doubao" || pinned.Route.Method != http.MethodPost ||
-		(pinned.Route.Path != "/api/v3/images/generations" && pinned.Route.Path != "/doubao/api/v3/images/generations") ||
-		outcome.Result.Immediate == nil || outcome.Result.Immediate.Status != model.TaskStatusSuccess {
-		return
-	}
-	info := outcome.RelayInfo
+func isDomesticArkImageRoute(c *gin.Context, pinned pluginruntime.PinnedRoute) bool {
+	return common.GetContextKeyBool(c, constant.ContextKeyDomesticProjectKey) &&
+		pinned.Plugin != nil && pinned.Plugin.Meta.Key == "doubao" && pinned.Route.Method == http.MethodPost &&
+		(pinned.Route.Path == "/api/v3/images/generations" || pinned.Route.Path == "/doubao/api/v3/images/generations")
+}
+
+func projectDomesticArkImageModel(info *relaycommon.RelayInfo, response map[string]any) {
 	if info.ChannelMeta == nil || !info.IsModelMapped || info.OriginModelName == "" {
 		return
 	}
-	if response, ok := body.(map[string]any); ok {
-		if _, ok := response["model"].(string); ok {
-			response["model"] = info.OriginModelName
+	if _, ok := response["model"].(string); ok {
+		response["model"] = info.OriginModelName
+	}
+}
+
+func projectDomesticArkImageURLs(c *gin.Context, outcome *taskSubmissionOutcome, response map[string]any) {
+	items, _ := response["data"].([]any)
+	urls := outcome.ImageArtifactURLs
+	// Artifact keys count only retained URLs, even when Ark reports partial failures.
+	next := 0
+	for _, item := range items {
+		image, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		upstream, _ := image["url"].(string)
+		upstream = strings.TrimSpace(upstream)
+		if upstream == "" {
+			continue
+		}
+		delete(image, "url")
+		if index := slices.Index(urls[next:], upstream); index >= 0 {
+			next += index + 1
+			signed, err := service.BuildTaskArtifactContentURL(outcome.Task.TaskID, fmt.Sprintf("image-%d", next))
+			if err == nil {
+				image["url"] = signed
+				continue
+			}
+			logger.LogWarn(c, common.LogText("native Ark image URL could not be built: %s", err.Error()))
+		}
+		encoded, _ := image["b64_json"].(string)
+		if strings.TrimSpace(encoded) == "" && image["error"] == nil {
+			image["error"] = gin.H{"code": "image_result_unavailable", "message": "Image output is unavailable"}
 		}
 	}
 }

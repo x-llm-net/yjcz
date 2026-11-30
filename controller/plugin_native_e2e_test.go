@@ -34,6 +34,27 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestDomesticArkImageResponseHidesUnavailableURLs(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	const upstream = "https://cdn.example.net/seedream.png"
+	raw := map[string]any{"url": upstream, "size": "2048x2048"}
+	inline := map[string]any{"b64_json": "aW1hZ2U="}
+	failed := map[string]any{"error": map[string]any{"code": "GroupImageFailed", "message": "Image generation failed"}}
+	response := map[string]any{"data": []any{raw, inline, failed}}
+	// A task ID that cannot be signed lets the test exercise the response without
+	// relying on the configured public address.
+	projectDomesticArkImageURLs(c, &taskSubmissionOutcome{
+		Task:              &model.Task{},
+		ImageArtifactURLs: []string{upstream},
+	}, response)
+	assert.Equal(t, map[string]any{
+		"size":  "2048x2048",
+		"error": gin.H{"code": "image_result_unavailable", "message": "Image output is unavailable"},
+	}, raw)
+	assert.Equal(t, map[string]any{"b64_json": "aW1hZ2U="}, inline)
+	assert.Equal(t, map[string]any{"error": map[string]any{"code": "GroupImageFailed", "message": "Image generation failed"}}, failed)
+}
+
 type nativeRouteBilling struct {
 	events      []string
 	preConsumed int

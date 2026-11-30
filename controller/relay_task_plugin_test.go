@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -94,8 +95,16 @@ export function buildSubmitRequest(){return {}} export function parseSubmitRespo
 func TestPresentTaskSubmissionProjectsDomesticArkImageModel(t *testing.T) {
 	const publicModel = "doubao-seedream-5-0-pro-260628"
 	const upstreamModel = "ep-20261129000000-local"
+	const upstreamURL = "https://cdn.example/ep-20261129000000-local.png"
 	const vendorResult = `{"model":"ep-20261129000000-local","created":123,"usage":{"generated_images":1},"data":[{"url":"https://cdn.example/ep-20261129000000-local.png","size":"2048x2048"}]}`
 	const nativePath = "/api/v3/images/generations"
+	const taskID = "task_image"
+
+	previousPublicAddress := system_setting.TaskPublicAddress
+	system_setting.TaskPublicAddress = "https://gateway.example/prefix"
+	t.Cleanup(func() { system_setting.TaskPublicAddress = previousPublicAddress })
+	signedURL, err := service.BuildTaskArtifactContentURL(taskID, "image-1")
+	require.NoError(t, err)
 
 	generation := pluginruntime.DefaultRegistry.Generation()
 	require.NotNil(t, generation)
@@ -124,7 +133,7 @@ func TestPresentTaskSubmissionProjectsDomesticArkImageModel(t *testing.T) {
 			if tc.projectKey {
 				common.SetContextKey(c, constant.ContextKeyDomesticProjectKey, true)
 			}
-			task := &model.Task{TaskID: "task_image", Status: model.TaskStatusSuccess, Data: []byte(vendorResult)}
+			task := &model.Task{TaskID: taskID, Status: model.TaskStatusSuccess, Data: []byte(vendorResult)}
 			outcome := &taskSubmissionOutcome{
 				Task:   task,
 				Result: &relay.TaskSubmitResult{Immediate: &relaycommon.TaskInfo{Status: model.TaskStatusSuccess}},
@@ -134,10 +143,17 @@ func TestPresentTaskSubmissionProjectsDomesticArkImageModel(t *testing.T) {
 				},
 			}
 
+			if tc.projectKey {
+				outcome.ImageArtifactURLs = []string{upstreamURL}
+			}
 			presentTaskSubmission(c, outcome)
 
 			require.Equal(t, http.StatusOK, recorder.Code)
-			assert.JSONEq(t, strings.Replace(vendorResult, `"model":"`+upstreamModel+`"`, `"model":"`+tc.wantModel+`"`, 1), recorder.Body.String())
+			want := strings.Replace(vendorResult, `"model":"`+upstreamModel+`"`, `"model":"`+tc.wantModel+`"`, 1)
+			if tc.projectKey {
+				want = strings.Replace(want, upstreamURL, signedURL, 1)
+			}
+			assert.JSONEq(t, want, recorder.Body.String())
 			assert.JSONEq(t, vendorResult, string(task.Data))
 		})
 	}
