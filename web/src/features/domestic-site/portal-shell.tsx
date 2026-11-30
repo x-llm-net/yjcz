@@ -29,6 +29,7 @@ import {
   Gift,
   KeyRound,
   LayoutGrid,
+  LogOut,
   Menu,
   Search,
   ShieldCheck,
@@ -40,6 +41,7 @@ import {
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { SignOutDialog } from '@/components/sign-out-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ROLE } from '@/lib/roles'
@@ -97,6 +99,7 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
   const hasPreview =
     typeof window !== 'undefined' && Boolean(getDomesticPreview())
   const [searchOpen, setSearchOpen] = useState(false)
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const nav = [
     { path: '/portal', label: t('Home') },
     {
@@ -172,6 +175,12 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
                 <ChevronRight aria-hidden='true' />
               </Button>
             )}
+            {console && user && (
+              <Button variant='outline' onClick={() => setSignOutOpen(true)}>
+                <LogOut aria-hidden='true' />
+                {t('Sign out')}
+              </Button>
+            )}
           </div>
         </div>
         {searchOpen && (
@@ -188,6 +197,9 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
           </form>
         )}
       </header>
+      {console && user && (
+        <SignOutDialog open={signOutOpen} onOpenChange={setSignOutOpen} />
+      )}
       {children ?? <Outlet />}
       {!console && (
         <footer className='domestic-footer'>
