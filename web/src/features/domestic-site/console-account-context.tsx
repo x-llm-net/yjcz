@@ -59,6 +59,7 @@ import { workspaceAccountName } from './workspace-account-name'
 type AccountContextProps = {
   user: AuthUser
   section: string
+  accountScoped?: boolean
   sidebar?: boolean
   onSignOut?: () => void
 }
@@ -70,8 +71,9 @@ export function ConsoleAccountContext(props: AccountContextProps) {
   const [switchOpen, setSwitchOpen] = useState(false)
   const [switchToId, setSwitchToId] = useState<number>()
   const navigate = useNavigate()
-  const recharge = props.section === 'recharge'
-  const scope = useProjectScope(props.user.id, false, recharge)
+  const ownAccountOnly =
+    props.section === 'recharge' || props.accountScoped === false
+  const scope = useProjectScope(props.user.id, false, ownAccountOnly)
   const account = scope.workspace.data?.account
   const currentId = scope.accountId ?? account?.id
   const choices = scope.choices.data ?? []
@@ -335,7 +337,7 @@ export function ConsoleAccountContext(props: AccountContextProps) {
                       aria-current={active ? 'true' : undefined}
                       onClick={() => {
                         setProjectOpen(false)
-                        if (recharge) {
+                        if (ownAccountOnly) {
                           void navigate({
                             to: '/portal/$',
                             params: { _splat: 'account/projects' },
@@ -415,7 +417,7 @@ export function ConsoleAccountContext(props: AccountContextProps) {
             setSwitchOpen(false)
             if (next.id === currentId) return
             const nextId = next.role === 'owner' ? undefined : next.id
-            if (recharge) {
+            if (ownAccountOnly) {
               void navigate({
                 to: '/portal/$',
                 params: { _splat: 'account/profile' },

@@ -28,7 +28,6 @@ import {
   FolderOpen,
   Gift,
   KeyRound,
-  LogOut,
   Menu,
   Radio,
   Search,
@@ -43,7 +42,6 @@ import { useTranslation } from 'react-i18next'
 
 import { HtmlContent } from '@/components/html-content'
 import { SignOutDialog } from '@/components/sign-out-dialog'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ROLE } from '@/lib/roles'
@@ -116,7 +114,6 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
   const auth = pathname === '/portal/auth'
   const console = /^\/portal\/account(?:\/|$)/.test(pathname)
   const section = pathname.split('/')[3] ?? ''
-  const accountScoped = accountScopedSections.has(section)
   let layout = 'public'
   if (auth) layout = 'auth'
   if (console) layout = 'console'
@@ -216,23 +213,13 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
                 <ChevronRight aria-hidden='true' />
               </Button>
             )}
-            {console && user && accountScoped && (
+            {console && user && (
               <ConsoleAccountContext
                 user={user}
                 section={section}
+                accountScoped={accountScopedSections.has(section)}
                 onSignOut={() => setSignOutOpen(true)}
               />
-            )}
-            {console && user && !accountScoped && (
-              <Button
-                variant='ghost'
-                className='domestic-sign-out'
-                aria-label={t('Sign out')}
-                onClick={() => setSignOutOpen(true)}
-              >
-                <LogOut aria-hidden='true' />
-                <span>{t('Sign out')}</span>
-              </Button>
             )}
           </div>
         </div>
@@ -474,23 +461,14 @@ function ConsoleShell({ section }: { section: Section }) {
         id='domestic-account-sidebar'
         data-open={sidebarOpen}
       >
-        {user && accountScopedSections.has(section) && (
-          <ConsoleAccountContext user={user} section={section} sidebar />
+        {user && (
+          <ConsoleAccountContext
+            user={user}
+            section={section}
+            accountScoped={accountScopedSections.has(section)}
+            sidebar
+          />
         )}
-        {(section === 'channels' || section === 'model-pricing') &&
-          user?.role === ROLE.SUPER_ADMIN && (
-            <div className='domestic-account-label'>
-              <Avatar className='domestic-account-avatar'>
-                <AvatarFallback>
-                  <CircleUserRound aria-hidden='true' />
-                </AvatarFallback>
-              </Avatar>
-              <div className='domestic-account-identity'>
-                <strong>{user.display_name || user.username}</strong>
-                <span>{t('Super Admin')}</span>
-              </div>
-            </div>
-          )}
         <nav aria-label={t('Account management', { defaultValue: '账户管理' })}>
           {navigation.map(({ label, items }) => (
             <div

@@ -144,13 +144,17 @@ export default function DomesticModelPricing(props: {
             return {
               id: name,
               cells: [
-                <span key='name' className='font-medium break-all'>
+                <span
+                  key='name'
+                  className='font-medium break-all whitespace-normal'
+                >
                   {name}
                 </span>,
                 entry ? (
                   <ModelPriceCell
                     key='price'
                     model={modelPricingDisplay(entry)}
+                    options={{ tokenUnit: 'M' }}
                     showExpression={false}
                   />
                 ) : (
@@ -162,7 +166,7 @@ export default function DomesticModelPricing(props: {
                   size='sm'
                   onClick={() => selectModel(name)}
                 >
-                  {t('Edit model pricing')}
+                  {t('Edit')}
                 </Button>,
               ],
             }
@@ -172,7 +176,7 @@ export default function DomesticModelPricing(props: {
   }
 
   return (
-    <div className='grid gap-4'>
+    <div className='dc [&_td:last-child]:w-px [&_td:last-child]:text-end [&_th:last-child]:text-end'>
       <PageTitle title={t('Model Pricing')}>
         <Button variant='outline' onClick={() => setSyncOpen(true)}>
           <RefreshCw aria-hidden='true' />
@@ -187,14 +191,14 @@ export default function DomesticModelPricing(props: {
             if (!open) selectModel()
           }}
           title={props.modelName}
-          contentClassName='domestic-pricing-dialog sm:max-w-5xl'
+          contentClassName='domestic-pricing-dialog sm:max-w-2xl'
           titleClassName='break-all'
-          contentHeight='min(72dvh, 720px)'
-          bodyClassName='flex h-full flex-col'
+          bodyClassName='flex max-h-[min(72dvh,520px)] flex-col'
         >
           <ModelPricingPanel
             key={props.modelName}
             modelName={props.modelName}
+            compact
           />
         </Dialog>
       )}

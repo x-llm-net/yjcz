@@ -672,10 +672,6 @@
   .domestic-portal[data-layout='console'] .domestic-top-nav {
     gap: 11px;
   }
-  .domestic-portal[data-layout='console'] .domestic-search-trigger span,
-  .domestic-sign-out span {
-    display: none;
-  }
 }
 
 @media (max-width: 880px) {

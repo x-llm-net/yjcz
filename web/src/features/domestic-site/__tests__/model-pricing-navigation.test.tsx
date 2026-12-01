@@ -19,6 +19,10 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { PricingValues } from '@/features/model-pricing/pricing'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { DomesticPortalLayout, DomesticPortalPage } from '../portal-shell'
 
@@ -32,9 +36,13 @@ vi.mock('@/lib/api', () => ({ api: transport }))
 const flash = 'deepseek-v4.1-flash-1017'
 const pro = 'deepseek-v4-pro'
 
-async function openPortal(path: string, role: number = ROLE.SUPER_ADMIN) {
+async function openPortal(
+  path: string,
+  role: number = ROLE.SUPER_ADMIN,
+  initialPrices: Record<string, PricingValues> = {}
+) {
   useAuthStore.getState().auth.setUser({ id: 1, username: 'operator', role })
-  const savedPrices = new Map<string, PricingValues>()
+  const savedPrices = new Map(Object.entries(initialPrices))
   transport.post.mockImplementation(async (_url, payload) => ({
     data: { success: true, data: { effective: payload.pricing } },
   }))
@@ -79,7 +87,17 @@ async function openPortal(path: string, role: number = ROLE.SUPER_ADMIN) {
             effective: savedPrices.get(model) ?? {},
           })),
         }
-      } else if (url === '/api/status') {
+      } else if (url === '/api/domestic/workspace') {
+        data = {
+          account: { id: 1, name: 'Operator Workspace', kind: 'personal' },
+          membership: { role: 'owner' },
+          projects: [{ id: 2, name: 'default', is_default: true }],
+        }
+      } else if (url === '/api/domestic/workspaces') {
+        data = []
+      } else if (url === '/api/user/self') {
+        data = { quota: 100 }
+      } else if (url === '/api/status' || url === '/api/pricing') {
         data = {}
       } else {
         throw new Error(`Unexpected request: ${url}`)
@@ -118,7 +136,145 @@ async function openPortal(path: string, role: number = ROLE.SUPER_ADMIN) {
 
 afterEach(() => {
   useAuthStore.getState().auth.setUser(null)
+  useSystemConfigStore
+    .getState()
+    .setConfig({ currency: DEFAULT_CURRENCY_CONFIG })
   vi.clearAllMocks()
+})
+
+test('system pages use the account and project menus from the console header', async () => {
+  await openPortal('/portal/account/model-pricing?account_id=42&project_id=99')
+  const header = screen.getByRole('banner')
+  const account = await within(header).findByRole('button', {
+    name: /Operator Workspace/,
+  })
+  expect(
+    within(header).getByRole('button', { name: /Default project|默认项目/ })
+  ).toBeVisible()
+  expect(
+    within(header).queryByRole('button', { name: /Sign out|登出/i })
+  ).not.toBeInTheDocument()
+  fireEvent.click(account)
+  expect(
+    await screen.findByRole('button', { name: /Log out|退出登录|登出/i })
+  ).toBeVisible()
+  expect(transport.get).not.toHaveBeenCalledWith(
+    '/api/domestic/workspaces/42',
+    expect.anything()
+  )
+})
+
+test('an unset model starts with blank prices and cannot be saved as an untouched free rate', async () => {
+  await openPortal(`/portal/account/model-pricing?model=${flash}`)
+  const dialog = await screen.findByRole('dialog', { name: flash })
+  expect(
+    await within(dialog).findByRole('textbox', {
+      name: /Input price|输入价格/,
+    })
+  ).toHaveValue('')
+  expect(
+    within(dialog).getByRole('button', {
+      name: /Save model prices|保存模型价格/,
+    })
+  ).toBeDisabled()
+})
+
+test('the portal editor shows amount fields in the same currency as the table and omits obsolete controls', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'CNY',
+      usdExchangeRate: 7.3,
+    },
+  })
+  await openPortal(
+    `/portal/account/model-pricing?model=${pro}`,
+    ROLE.SUPER_ADMIN,
+    {
+      [pro]: {
+        'billing_setting.billing_mode': 'tiered_expr',
+        'billing_setting.billing_expr':
+          'tier("base", p * 0.27 + c * 0.27 + cr * 0.0675)',
+      },
+    }
+  )
+  const dialog = await screen.findByRole('dialog', { name: pro })
+  expect(
+    await within(dialog).findByRole('textbox', {
+      name: /Input price|输入价格/,
+    })
+  ).toHaveValue('1.971')
+  const cacheSettings = within(dialog).getByRole('button', {
+    name: /Cache billing method|缓存计费方式/,
+  })
+  expect(cacheSettings).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(cacheSettings)
+  expect(cacheSettings).toHaveAttribute('aria-expanded', 'true')
+  expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole('button', {
+      name: /Restore default pricing|恢复默认价格/,
+    })
+  ).not.toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole('region', { name: /Current Billing|当前计费/ })
+  ).not.toBeInTheDocument()
+  fireEvent.change(
+    within(dialog).getByRole('textbox', {
+      name: /Input price|输入价格/,
+    }),
+    { target: { value: '7.3' } }
+  )
+  fireEvent.click(
+    within(dialog).getByRole('button', {
+      name: /Save model prices|保存模型价格/,
+    })
+  )
+  await waitFor(() =>
+    expect(transport.patch).toHaveBeenCalledWith('/api/option/model_pricing', {
+      changes: [
+        expect.objectContaining({
+          pricing: expect.objectContaining({
+            'billing_setting.billing_expr':
+              'tier("base", p * 1 + c * 0.27 + cr * 0.0675)',
+          }),
+        }),
+      ],
+    })
+  )
+})
+
+test('an existing fixed rate can be converted without showing obsolete modes or saving a draft automatically', async () => {
+  const expression = 'tier("base", fixed(0.01))'
+  transport.post.mockResolvedValueOnce({
+    data: {
+      success: true,
+      data: { expression, effective: { ModelPrice: 0.01 } },
+    },
+  })
+  await openPortal(
+    `/portal/account/model-pricing?model=${pro}`,
+    ROLE.SUPER_ADMIN,
+    {
+      [pro]: { ModelPrice: 0.01 },
+    }
+  )
+  const dialog = await screen.findByRole('dialog', { name: pro })
+  const convert = await within(dialog).findByRole('button', {
+    name: /Convert to expression|转换为计费表达式/,
+  })
+  expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument()
+  fireEvent.click(convert)
+  const preview = await screen.findByRole('alertdialog')
+  fireEvent.click(
+    within(preview).getByRole('button', { name: /Apply to draft|应用到草稿/ })
+  )
+  expect(
+    await within(dialog).findByRole('textbox', {
+      name: /Price per request|每次请求价格|按次价格/,
+    })
+  ).toHaveValue('0.01')
+  expect(transport.patch).not.toHaveBeenCalled()
 })
 
 test('a super administrator can price models from a disabled channel in the portal', async () => {

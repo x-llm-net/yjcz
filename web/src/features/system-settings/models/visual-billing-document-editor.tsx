@@ -51,12 +51,14 @@ import {
   getCachePricingMode,
   type CachePricingMode,
 } from '@/features/pricing/lib/cache-pricing'
+import { cn } from '@/lib/utils'
 
 import { TierPriceFields } from './tier-price-fields'
 import { VisualConditionTree } from './visual-condition-tree'
 
 type PricingNodeProps = {
   modelName?: string
+  compact?: boolean
   imageCount?: boolean
   node: VisualPricingNode
   source: string
@@ -78,19 +80,26 @@ function PricingTierFields(
     (issue) => issue.id === node.id || issue.id.startsWith(`${node.id}:`)
   )
   return (
-    <div className='min-w-0 space-y-3'>
-      <div className='flex flex-wrap items-center justify-between gap-2'>
-        <div className='flex min-w-0 items-center gap-2'>
-          <Badge variant='secondary'>{t('Tier')}</Badge>
-          <Input
-            aria-label={t('Tier name')}
-            value={node.label}
-            onChange={(event) =>
-              props.onChange({ ...node, label: event.target.value })
-            }
-            className='w-40 max-w-full'
-          />
-        </div>
+    <div className='flex min-w-0 flex-col gap-3'>
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2',
+          props.compact ? 'order-last' : 'justify-between'
+        )}
+      >
+        {!props.compact && (
+          <div className='flex min-w-0 items-center gap-2'>
+            <Badge variant='secondary'>{t('Tier')}</Badge>
+            <Input
+              aria-label={t('Tier name')}
+              value={node.label}
+              onChange={(event) =>
+                props.onChange({ ...node, label: event.target.value })
+              }
+              className='w-40 max-w-full'
+            />
+          </div>
+        )}
         <Button
           type='button'
           variant='outline'
@@ -117,6 +126,7 @@ function PricingTierFields(
         </Button>
       </div>
       <TierPriceFields
+        compact={props.compact}
         cacheMode={props.cacheMode}
         onCacheModeChange={props.onCacheModeChange}
         imageCount={props.imageCount}
@@ -184,6 +194,8 @@ function PricingRuleCard(
 ) {
   const { t, i18n } = useTranslation()
   const node = props.node
+  const compact =
+    props.compact && props.first && !props.fallback && node.kind === 'tier'
   const [open, setOpen] = useState(props.first)
   const tier = node.kind === 'tier' ? node : node.yes
   const [cacheMode, setCacheMode] = useState(() =>
@@ -237,7 +249,7 @@ function PricingRuleCard(
 
   return (
     <Collapsible
-      open={open || hasIssues}
+      open={compact || open || hasIssues}
       onOpenChange={setOpen}
       render={
         <section
@@ -245,85 +257,94 @@ function PricingRuleCard(
           aria-label={t('Pricing tier {{name}}', { name })}
         />
       }
-      className='bg-background min-w-0 overflow-hidden rounded-xl border data-open:border-blue-300 dark:data-open:border-blue-800'
+      className={cn(
+        'bg-background min-w-0',
+        !compact &&
+          'overflow-hidden rounded-xl border data-open:border-blue-300 dark:data-open:border-blue-800'
+      )}
     >
-      <div className='flex items-start gap-1 p-3'>
-        <CollapsibleTrigger
-          aria-label={t('Edit pricing rule {{name}}', { name })}
-          className='flex min-w-0 flex-1 items-start gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2'
-        >
-          <Badge variant='secondary' className='mt-0.5 shrink-0 tabular-nums'>
-            {props.number}
-          </Badge>
-          <span className='min-w-0 flex-1 space-y-2'>
-            <span className='flex flex-wrap items-center gap-2 font-medium'>
-              <span className='break-all'>{name}</span>
-              {props.fallback && (
-                <Badge variant='outline'>{t('Fallback tier')}</Badge>
-              )}
-            </span>
-            <span className='text-muted-foreground block text-sm break-words'>
-              {matchDescription}
-            </span>
-            {tier.kind === 'tier' && (
-              <span className='flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums'>
-                {tier.billingUnit === 'request' ? (
-                  <span>
-                    {props.imageCount
-                      ? t('Price per image')
-                      : t('Price per request')}
-                    :{' '}
-                    {formatPricingAmount(tier.fixedPrice, props.currency) ||
-                      '—'}
-                    /{props.imageCount ? t('image') : t('request')}
-                  </span>
-                ) : (
-                  <>
-                    {tier.prices.map((price) => {
-                      const variable = BILLING_VARS.find(
-                        (variable) => variable.key === price.variable
-                      )
-                      return (
-                        <span key={price.variable}>
-                          {t(
-                            variable
-                              ? getCachePriceLabels(variable, cacheMode)
-                                  .shortLabel
-                              : price.variable
-                          )}
-                          :{' '}
-                          {formatPricingAmount(price.value, props.currency) ||
-                            '—'}
-                        </span>
-                      )
-                    })}
-                    <span className='text-muted-foreground'>
-                      /{t('1M token')}
-                    </span>
-                  </>
+      {!compact && (
+        <div className='flex items-start gap-1 p-3'>
+          <CollapsibleTrigger
+            aria-label={t('Edit pricing rule {{name}}', { name })}
+            className='flex min-w-0 flex-1 items-start gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2'
+          >
+            <Badge variant='secondary' className='mt-0.5 shrink-0 tabular-nums'>
+              {props.number}
+            </Badge>
+            <span className='min-w-0 flex-1 space-y-2'>
+              <span className='flex flex-wrap items-center gap-2 font-medium'>
+                <span className='break-all'>{name}</span>
+                {props.fallback && (
+                  <Badge variant='outline'>{t('Fallback tier')}</Badge>
                 )}
               </span>
-            )}
-          </span>
-          <ChevronDown
-            aria-hidden='true'
-            className={`mt-1 size-4 shrink-0 transition-transform ${open || hasIssues ? 'rotate-180' : ''}`}
-          />
-        </CollapsibleTrigger>
-        {node.kind === 'branch' && (
-          <DataTableRowActionMenu
-            ariaLabel={t('Branch actions {{path}}', { path: props.number })}
-          >
-            <DropdownMenuItem
-              variant='destructive'
-              onClick={() => props.onChange(node.no)}
+              <span className='text-muted-foreground block text-sm break-words'>
+                {matchDescription}
+              </span>
+              {tier.kind === 'tier' && (
+                <span className='flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums'>
+                  {tier.billingUnit === 'request' ? (
+                    <span>
+                      {props.imageCount
+                        ? t('Price per image')
+                        : t('Price per request')}
+                      :{' '}
+                      {formatPricingAmount(tier.fixedPrice, props.currency) ||
+                        '—'}
+                      /{props.imageCount ? t('image') : t('request')}
+                    </span>
+                  ) : (
+                    <>
+                      {tier.prices.map((price) => {
+                        const variable = BILLING_VARS.find(
+                          (variable) => variable.key === price.variable
+                        )
+                        return (
+                          <span key={price.variable}>
+                            {t(
+                              variable
+                                ? getCachePriceLabels(variable, cacheMode)
+                                    .shortLabel
+                                : price.variable
+                            )}
+                            :{' '}
+                            {formatPricingAmount(price.value, props.currency) ||
+                              '—'}
+                          </span>
+                        )
+                      })}
+                      <span className='text-muted-foreground'>
+                        /{t('1M token')}
+                      </span>
+                    </>
+                  )}
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              aria-hidden='true'
+              className={`mt-1 size-4 shrink-0 transition-transform ${open || hasIssues ? 'rotate-180' : ''}`}
+            />
+          </CollapsibleTrigger>
+          {node.kind === 'branch' && (
+            <DataTableRowActionMenu
+              ariaLabel={t('Branch actions {{path}}', { path: props.number })}
             >
-              {t('Remove branch')}
-            </DropdownMenuItem>
-          </DataTableRowActionMenu>
-        )}
-      </div>
-      <CollapsibleContent keepMounted className='border-t p-3'>
+              <DropdownMenuItem
+                variant='destructive'
+                onClick={() => props.onChange(node.no)}
+              >
+                {t('Remove branch')}
+              </DropdownMenuItem>
+            </DataTableRowActionMenu>
+          )}
+        </div>
+      )}
+      <CollapsibleContent
+        keepMounted
+        className={compact ? undefined : 'border-t p-3'}
+      >
         <div className='space-y-4'>
           {node.kind === 'branch' && (
             <div className='space-y-2'>
@@ -339,6 +360,7 @@ function PricingRuleCard(
           {tier.kind === 'tier' ? (
             <PricingTierFields
               {...props}
+              compact={compact}
               node={tier}
               cacheMode={cacheMode}
               onCacheModeChange={(mode) => {
@@ -399,6 +421,7 @@ function PricingRuleList(props: PricingNodeProps & { prefix: string }) {
           <PricingRuleCard
             {...props}
             node={node}
+            compact={props.compact && rules.length === 1 && props.prefix === ''}
             number={`${props.prefix}${index + 1}`}
             first={index === 0}
             fallback={index > 0 && node.kind === 'tier'}
@@ -419,6 +442,7 @@ function PricingRuleList(props: PricingNodeProps & { prefix: string }) {
 
 export function VisualBillingDocumentEditor(props: {
   modelName?: string
+  compact?: boolean
   document: VisualBillingDocument
   currency: PricingCurrency
   issues: VisualBillingIssue[]
@@ -436,6 +460,7 @@ export function VisualBillingDocumentEditor(props: {
       )}
       <PricingRuleList
         modelName={props.modelName}
+        compact={props.compact}
         imageCount={props.document.imageCount}
         node={props.document.root}
         prefix=''

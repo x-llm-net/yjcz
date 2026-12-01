@@ -34,6 +34,7 @@ import {
 import {
   ModelPricingEditorPanel,
   type ModelPricingEditorPanelHandle,
+  type ModelRatioData,
 } from '@/features/system-settings/models/model-pricing-sheet'
 import { handleServerError } from '@/lib/handle-server-error'
 import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
@@ -54,6 +55,7 @@ import { modelPricingDisplay, pricingFromDraft, pricingRow } from './pricing'
 
 export function ModelPricingPanel(props: {
   modelName: string
+  compact?: boolean
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const { t } = useTranslation()
@@ -67,7 +69,7 @@ export function ModelPricingPanel(props: {
   const [entry, setEntry] = useState<ModelPricingEntry | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const editor = useRef<ModelPricingEditorPanelHandle>(null)
-  const editData = useMemo(() => {
+  const editData = useMemo((): ModelRatioData | null => {
     if (!entry) return null
     const values = { ...entry.configured }
     if (entry.effective['billing_setting.billing_mode'] === 'tiered_expr') {
@@ -75,8 +77,16 @@ export function ModelPricingPanel(props: {
       values['billing_setting.billing_expr'] =
         entry.effective['billing_setting.billing_expr']
     }
-    return pricingRow(entry.model_name, values)
-  }, [entry])
+    const row = pricingRow(entry.model_name, values)
+    if (!props.compact || row.billingMode === 'tiered_expr') return row
+    // Effective pricing can come from a legacy wildcard. Auxiliary fallback
+    // ratios alone do not make a model priced.
+    const legacyPrice = values.ModelPrice ?? entry.effective.ModelPrice
+    const legacyRatio = values.ModelRatio ?? entry.effective.ModelRatio
+    if (legacyPrice !== undefined) return { ...row, billingMode: 'per-request' }
+    if (legacyRatio !== undefined) return { ...row, billingMode: 'per-token' }
+    return { ...row, billingMode: 'tiered_expr' }
+  }, [entry, props.compact])
 
   useEffect(() => {
     const loaded = query.data?.entries.find(
@@ -161,6 +171,7 @@ export function ModelPricingPanel(props: {
     <div className='flex min-h-0 min-w-0 flex-1 flex-col gap-3'>
       <ModelPricingEditorPanel
         embedded
+        compact={props.compact}
         ref={editor}
         editData={editData}
         usageSchema={entry.usage_schema}
@@ -170,103 +181,113 @@ export function ModelPricingPanel(props: {
         isSaving={save.isPending}
         className='rounded-none border-0'
         scrollHeader={
-          <>
-            <div className='flex flex-wrap items-center justify-between gap-2'>
-              <div className='min-w-0 flex-1 break-words'>
-                <p className='text-muted-foreground text-xs'>
-                  {Object.keys(entry.configured).length
-                    ? t('Stored configuration with effective defaults')
-                    : t('Using built-in or default pricing')}
-                </p>
-              </div>
-              <Button
-                variant='outline'
-                size='sm'
-                onClick={() => setResetOpen(true)}
-                disabled={save.isPending}
-              >
-                {t('Restore default pricing')}
-              </Button>
-            </div>
-            <section
-              aria-label={t('Current Billing')}
-              className='space-y-3 border-b pb-3'
-            >
-              <h3 className='text-muted-foreground text-xs'>
-                {!effectivePricing.billing_usage_schema &&
-                entry.plugin_variants?.length ? (
-                  <>{t('Default price')} · </>
-                ) : null}
-                {t('Current Billing')}
-              </h3>
-              <div className='max-w-xs'>
-                <ModelPriceCell
-                  model={effectivePricing}
-                  options={{ tokenUnit: 'M' }}
-                  showExpression={false}
-                />
-              </div>
-              {isDynamicPricingModel(effectivePricing) ? (
-                <DynamicPricingBreakdown
-                  modelName={effectivePricing.model_name}
-                  compact
-                  billingExpr={effectivePricing.billing_expr}
-                  usageSchema={effectivePricing.billing_usage_schema}
-                />
-              ) : (
-                effectivePricing.quota_type === 0 &&
-                Number.isFinite(effectivePricing.model_ratio) && (
-                  <dl className='grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3'>
-                    {details.map((row) => (
-                      <div key={row.key}>
-                        <dt className='text-muted-foreground'>{row.label}</dt>
-                        <dd className='mt-1 font-mono tabular-nums'>
-                          {row.value}
-                          {row.unit !== 'none' && ' / 1M'}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )
+          !props.compact || save.isError ? (
+            <>
+              {!props.compact && (
+                <>
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <div className='min-w-0 flex-1 break-words'>
+                      <p className='text-muted-foreground text-xs'>
+                        {Object.keys(entry.configured).length
+                          ? t('Stored configuration with effective defaults')
+                          : t('Using built-in or default pricing')}
+                      </p>
+                    </div>
+                    <Button
+                      variant='outline'
+                      size='sm'
+                      onClick={() => setResetOpen(true)}
+                      disabled={save.isPending}
+                    >
+                      {t('Restore default pricing')}
+                    </Button>
+                  </div>
+                  <section
+                    aria-label={t('Current Billing')}
+                    className='space-y-3 border-b pb-3'
+                  >
+                    <h3 className='text-muted-foreground text-xs'>
+                      {!effectivePricing.billing_usage_schema &&
+                      entry.plugin_variants?.length ? (
+                        <>{t('Default price')} · </>
+                      ) : null}
+                      {t('Current Billing')}
+                    </h3>
+                    <div className='max-w-xs'>
+                      <ModelPriceCell
+                        model={effectivePricing}
+                        options={{ tokenUnit: 'M' }}
+                        showExpression={false}
+                      />
+                    </div>
+                    {isDynamicPricingModel(effectivePricing) ? (
+                      <DynamicPricingBreakdown
+                        modelName={effectivePricing.model_name}
+                        compact
+                        billingExpr={effectivePricing.billing_expr}
+                        usageSchema={effectivePricing.billing_usage_schema}
+                      />
+                    ) : (
+                      effectivePricing.quota_type === 0 &&
+                      Number.isFinite(effectivePricing.model_ratio) && (
+                        <dl className='grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3'>
+                          {details.map((row) => (
+                            <div key={row.key}>
+                              <dt className='text-muted-foreground'>
+                                {row.label}
+                              </dt>
+                              <dd className='mt-1 font-mono tabular-nums'>
+                                {row.value}
+                                {row.unit !== 'none' && ' / 1M'}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )
+                    )}
+                  </section>
+                </>
               )}
-            </section>
-            {save.isError && (
-              <div>
-                <p role='alert' className='text-destructive mb-2 text-sm'>
-                  {save.error?.message}
-                </p>
-                <Button
-                  variant='outline'
-                  size='sm'
-                  onClick={async () => {
-                    const refreshed = await query.refetch()
-                    const loaded = refreshed.data?.entries.find(
-                      (item) => item.model_name === props.modelName
-                    )
-                    if (loaded) {
-                      setEntry(loaded)
-                      save.reset()
-                    }
-                  }}
-                >
-                  {t('Reload pricing')}
-                </Button>
-              </div>
-            )}
-          </>
+              {save.isError && (
+                <div>
+                  <p role='alert' className='text-destructive mb-2 text-sm'>
+                    {save.error?.message}
+                  </p>
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    onClick={async () => {
+                      const refreshed = await query.refetch()
+                      const loaded = refreshed.data?.entries.find(
+                        (item) => item.model_name === props.modelName
+                      )
+                      if (loaded) {
+                        setEntry(loaded)
+                        save.reset()
+                      }
+                    }}
+                  >
+                    {t('Reload pricing')}
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : undefined
         }
       />
-      <ConfirmDialog
-        open={resetOpen}
-        onOpenChange={setResetOpen}
-        title={t('Restore default pricing')}
-        desc={t(
-          'Remove this model’s custom pricing and use the built-in defaults. A model without a default may become unpriced.'
-        )}
-        confirmText={t('Restore defaults')}
-        isLoading={save.isPending}
-        handleConfirm={() => void persist(true)}
-      />
+      {!props.compact && (
+        <ConfirmDialog
+          open={resetOpen}
+          onOpenChange={setResetOpen}
+          title={t('Restore default pricing')}
+          desc={t(
+            'Remove this model’s custom pricing and use the built-in defaults. A model without a default may become unpriced.'
+          )}
+          confirmText={t('Restore defaults')}
+          isLoading={save.isPending}
+          handleConfirm={() => void persist(true)}
+        />
+      )}
     </div>
   )
 }

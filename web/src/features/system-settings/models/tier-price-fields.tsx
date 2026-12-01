@@ -24,6 +24,11 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
 import {
@@ -113,6 +118,7 @@ function PriceField({
 }
 
 type TierPriceFieldsProps = {
+  compact?: boolean
   imageCount?: boolean
   billingUnit?: 'token' | 'request'
   fixedPrice?: string
@@ -164,7 +170,7 @@ export function TierPriceFields(props: TierPriceFieldsProps) {
         key={variable.key}
         currency={props.currency}
         label={label}
-        value={props.prices[variable.key] ?? 0}
+        value={props.prices[variable.key] ?? (props.compact ? '' : 0)}
         onChange={(value) => props.onChange(variable.key, value)}
         included={
           props.onInclude ? props.prices[variable.key] !== undefined : undefined
@@ -228,6 +234,62 @@ export function TierPriceFields(props: TierPriceFieldsProps) {
       </>
     )
   }
+  const cacheBillingSettings = (
+    <Field>
+      <FieldLabel
+        id={cacheModeId}
+        className={props.compact ? 'sr-only' : undefined}
+      >
+        {t('Cache billing method')}
+      </FieldLabel>
+      <ToggleGroup
+        aria-labelledby={cacheModeId}
+        value={[props.cacheMode]}
+        spacing={2}
+        variant='outline'
+        className='grid w-full grid-cols-2 sm:grid-cols-4'
+        onValueChange={(values) => {
+          const mode = values[0] as CachePricingMode | undefined
+          if (!mode || mode === props.cacheMode) return
+          const removesPrices = CACHE_PRICE_VARS.some(
+            (variable) =>
+              props.prices[variable.key] !== undefined &&
+              !CACHE_PRICING_MODES[mode].variables.includes(variable.key)
+          )
+          if (removesPrices) setPendingCacheMode(mode)
+          else props.onCacheModeChange(mode)
+        }}
+      >
+        {Object.entries(CACHE_PRICING_MODES).map(([mode, option]) => (
+          <ToggleGroupItem
+            key={mode}
+            value={mode}
+            aria-label={t(option.label)}
+            className='aria-pressed:border-primary aria-pressed:bg-accent h-auto min-h-14 min-w-0 flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal'
+          >
+            <span className='text-xs font-medium'>{t(option.label)}</span>
+            <span className='text-muted-foreground text-xs font-normal'>
+              {t(option.hint)}
+            </span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <FieldDescription>
+        {t(CACHE_PRICING_MODES[props.cacheMode].description)}
+      </FieldDescription>
+    </Field>
+  )
+  const cacheStorageNotice = props.cacheMode === 'generic' && (
+    <Alert role='note'>
+      <AlertTitle>{t('Explicit cache storage charges')}</AlertTitle>
+      <AlertDescription>
+        {t(
+          'Gemini explicit cache storage is charged by cached tokens and retention time and must be accounted for separately.'
+        )}
+      </AlertDescription>
+    </Alert>
+  )
+
   return (
     <>
       {billingControl}
@@ -240,72 +302,52 @@ export function TierPriceFields(props: TierPriceFieldsProps) {
         </div>
 
         <div className='space-y-3'>
-          <div className='flex flex-wrap gap-x-4 gap-y-2'>
+          <div
+            className={
+              props.compact
+                ? 'grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap'
+                : 'flex flex-wrap gap-x-4 gap-y-2'
+            }
+          >
             {renderPriceVariable({ key: 'p', label: 'Input price' })}
             {renderPriceVariable({ key: 'c', label: 'Output price' })}
           </div>
 
           <div className='space-y-3'>
-            <Field>
-              <FieldLabel id={cacheModeId}>
-                {t('Cache billing method')}
-              </FieldLabel>
-              <ToggleGroup
-                aria-labelledby={cacheModeId}
-                value={[props.cacheMode]}
-                spacing={2}
-                variant='outline'
-                className='grid w-full grid-cols-2 sm:grid-cols-4'
-                onValueChange={(values) => {
-                  const mode = values[0] as CachePricingMode | undefined
-                  if (!mode || mode === props.cacheMode) return
-                  const removesPrices = CACHE_PRICE_VARS.some(
-                    (variable) =>
-                      props.prices[variable.key] !== undefined &&
-                      !CACHE_PRICING_MODES[mode].variables.includes(
-                        variable.key
-                      )
-                  )
-                  if (removesPrices) setPendingCacheMode(mode)
-                  else props.onCacheModeChange(mode)
-                }}
-              >
-                {Object.entries(CACHE_PRICING_MODES).map(([mode, option]) => (
-                  <ToggleGroupItem
-                    key={mode}
-                    value={mode}
-                    aria-label={t(option.label)}
-                    className='aria-pressed:border-primary aria-pressed:bg-accent h-auto min-h-14 min-w-0 flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal'
-                  >
-                    <span className='text-xs font-medium'>
-                      {t(option.label)}
-                    </span>
-                    <span className='text-muted-foreground text-xs font-normal'>
-                      {t(option.hint)}
-                    </span>
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <FieldDescription>
-                {t(CACHE_PRICING_MODES[props.cacheMode].description)}
-              </FieldDescription>
-            </Field>
-            <div className='flex flex-wrap items-end gap-x-4 gap-y-2'>
+            {!props.compact && cacheBillingSettings}
+            <div
+              className={
+                props.compact
+                  ? 'grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap'
+                  : 'flex flex-wrap items-end gap-x-4 gap-y-2'
+              }
+            >
               {CACHE_PRICE_VARS.filter((variable) =>
                 CACHE_PRICING_MODES[props.cacheMode].variables.includes(
                   variable.key
                 )
               ).map(renderPriceVariable)}
             </div>
-            {props.cacheMode === 'generic' && (
-              <Alert role='note'>
-                <AlertTitle>{t('Explicit cache storage charges')}</AlertTitle>
-                <AlertDescription>
-                  {t(
-                    'Gemini explicit cache storage is charged by cached tokens and retention time and must be accounted for separately.'
-                  )}
-                </AlertDescription>
-              </Alert>
+            {props.compact ? (
+              <Collapsible>
+                <CollapsibleTrigger
+                  render={
+                    <Button variant='ghost' size='sm' className='group px-0' />
+                  }
+                >
+                  {t('Cache billing method')}
+                  <ChevronDown
+                    aria-hidden='true'
+                    className='size-4 transition-transform group-aria-expanded:rotate-180'
+                  />
+                </CollapsibleTrigger>
+                <CollapsibleContent className='space-y-3 pt-2'>
+                  {cacheBillingSettings}
+                  {cacheStorageNotice}
+                </CollapsibleContent>
+              </Collapsible>
+            ) : (
+              cacheStorageNotice
             )}
           </div>
         </div>
