@@ -1,0 +1,399 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { getChannels, searchChannels } from '@/features/channels/api'
+import {
+  CHANNEL_STATUS,
+  CHANNEL_STATUS_CONFIG,
+} from '@/features/channels/constants'
+import {
+  channelsQueryKeys,
+  handleTestChannel,
+  handleToggleChannelStatus,
+} from '@/features/channels/lib/channel-actions'
+import { getChannelTypeLabel } from '@/features/channels/lib/channel-utils'
+import { parseModelsString } from '@/features/channels/lib/model-mapping-validation'
+import type { Channel } from '@/features/channels/types'
+import { useDebounce } from '@/hooks/use-debounce'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+
+import { DomesticChannelEditor } from './channel-editor'
+import {
+  domesticChannelPresets,
+  getDomesticChannelPreset,
+  type DomesticChannelPreset,
+} from './channel-presets'
+import { PageTitle, SearchBox } from './console-ui'
+
+const PAGE_SIZE = 20
+
+type Editor = { preset: DomesticChannelPreset; channel?: Channel }
+
+export default function DomesticChannels(props: { userId: number }) {
+  const { t } = useTranslation()
+  const client = useQueryClient()
+  const [keyword, setKeyword] = useState('')
+  const [searchField, setSearchField] = useState('name')
+  const [type, setType] = useState('')
+  const [status, setStatus] = useState('')
+  const [pagination, setPagination] = useState({ key: '', page: 1 })
+  const [editor, setEditor] = useState<Editor>()
+  const [passedTests, setPassedTests] = useState<Set<number>>(() => new Set())
+  const term = useDebounce(keyword.trim(), 250)
+  const pageKey = `${searchField}|${term}|${type}|${status}`
+  const page = pagination.key === pageKey ? pagination.page : 1
+  const filters = {
+    p: page,
+    page_size: PAGE_SIZE,
+    status,
+    type: type ? Number(type) : undefined,
+  }
+  const channels = useQuery({
+    queryKey: channelsQueryKeys.list({
+      ...filters,
+      portalUser: props.userId,
+      searchField,
+      term,
+    }),
+    queryFn: async () => {
+      const response = term
+        ? await searchChannels({
+            ...filters,
+            ...(searchField === 'models' ? { model: term } : { keyword: term }),
+          })
+        : await getChannels(filters)
+      return requireServerSuccess(response).data
+    },
+    placeholderData: keepPreviousData,
+  })
+
+  function setTestResult(id: number, passed: boolean) {
+    setPassedTests((previous) => {
+      const next = new Set(previous)
+      if (passed) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  const operation = useMutation({
+    mutationFn: async (request: {
+      action: 'test' | 'status'
+      channel: Channel
+    }) => {
+      const { action, channel } = request
+      if (action === 'test') {
+        await handleTestChannel(
+          channel.id,
+          {
+            channelName: channel.name,
+            testModel: getDomesticChannelPreset(channel)
+              ? parseModelsString(channel.models)[0]
+              : undefined,
+          },
+          (passed) => {
+            setTestResult(channel.id, passed)
+            if (passed) {
+              void client.invalidateQueries({
+                queryKey: channelsQueryKeys.lists(),
+              })
+            }
+          }
+        )
+        return
+      }
+      await handleToggleChannelStatus(channel.id, channel.status, client, () =>
+        setTestResult(channel.id, false)
+      )
+    },
+  })
+
+  const labels = {
+    tokenhub: t('Tencent TokenHub'),
+    siliconflow: t('SiliconFlow'),
+    bailian: t('Ali'),
+  }
+  const items = channels.data?.items ?? []
+  const total = channels.data?.total ?? 0
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const readOnly = channels.isPlaceholderData
+
+  function onSaved(channelId?: number) {
+    if (editor?.channel) setTestResult(editor.channel.id, false)
+    setEditor(undefined)
+    if (channelId) {
+      void client.invalidateQueries({
+        queryKey: channelsQueryKeys.detail(channelId),
+      })
+    }
+    void client.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+  }
+
+  return (
+    <div className='grid gap-4'>
+      <PageTitle
+        title={t('Channel Management')}
+        description={t(
+          'Enabled channels can receive requests. Set customer prices in model management.'
+        )}
+      >
+        <Button
+          className='dc-primary'
+          onClick={() => setEditor({ preset: 'tokenhub' })}
+        >
+          <Plus aria-hidden='true' />
+          {t('Create Channel')}
+        </Button>
+      </PageTitle>
+      <div className='flex flex-wrap items-center gap-2'>
+        <SearchBox
+          value={keyword}
+          onChange={setKeyword}
+          placeholder={
+            searchField === 'models' ? t('Search models') : t('Search channels')
+          }
+        />
+        <NativeSelect
+          aria-label={t('Search by')}
+          value={searchField}
+          onChange={(event) => setSearchField(event.target.value)}
+        >
+          <NativeSelectOption value='name'>
+            {t('Channel Name')}
+          </NativeSelectOption>
+          <NativeSelectOption value='models'>{t('Models')}</NativeSelectOption>
+        </NativeSelect>
+        <NativeSelect
+          aria-label={t('Provider')}
+          value={type}
+          onChange={(event) => setType(event.target.value)}
+        >
+          <NativeSelectOption value=''>{t('All providers')}</NativeSelectOption>
+          <NativeSelectOption value={domesticChannelPresets.tokenhub.type}>
+            {t('Tencent')}
+          </NativeSelectOption>
+          <NativeSelectOption value={domesticChannelPresets.siliconflow.type}>
+            {labels.siliconflow}
+          </NativeSelectOption>
+          <NativeSelectOption value={domesticChannelPresets.bailian.type}>
+            {labels.bailian}
+          </NativeSelectOption>
+        </NativeSelect>
+        <NativeSelect
+          aria-label={t('Status')}
+          value={status}
+          onChange={(event) => setStatus(event.target.value)}
+        >
+          <NativeSelectOption value=''>{t('All Status')}</NativeSelectOption>
+          <NativeSelectOption value='enabled'>
+            {t('Enabled')}
+          </NativeSelectOption>
+          <NativeSelectOption value='disabled'>
+            {t('Disabled')}
+          </NativeSelectOption>
+        </NativeSelect>
+      </div>
+
+      {channels.isError && (
+        <div role='alert' className='flex flex-wrap items-center gap-2'>
+          <p className='text-destructive'>
+            {getServerErrorMessage(channels.error)}
+          </p>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => void channels.refetch()}
+          >
+            {t('Retry')}
+          </Button>
+        </div>
+      )}
+      <div className='dc-tablebox' aria-busy={channels.isFetching}>
+        <Table>
+          <TableHeader className='bg-muted/50'>
+            <TableRow>
+              <TableHead>{t('Channel Name')}</TableHead>
+              <TableHead>{t('Provider')}</TableHead>
+              <TableHead>{t('Models')}</TableHead>
+              <TableHead>{t('Status')}</TableHead>
+              <TableHead>{t('Actions')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((channel) => {
+              const preset = getDomesticChannelPreset(channel)
+              const canEdit = preset && !channel.channel_info?.is_multi_key
+              const enabled = channel.status === CHANNEL_STATUS.ENABLED
+              const statusLabel =
+                CHANNEL_STATUS_CONFIG[
+                  channel.status as keyof typeof CHANNEL_STATUS_CONFIG
+                ]?.label ?? 'Unknown'
+              const testingPassed = passedTests.has(channel.id)
+              return (
+                <TableRow key={channel.id}>
+                  <TableCell className='font-medium'>{channel.name}</TableCell>
+                  <TableCell>
+                    {preset
+                      ? labels[preset]
+                      : t(getChannelTypeLabel(channel.type))}
+                  </TableCell>
+                  <TableCell className='max-w-80 [overflow-wrap:anywhere] whitespace-normal'>
+                    {parseModelsString(channel.models).join(', ') || '—'}
+                  </TableCell>
+                  <TableCell>
+                    <span
+                      className={
+                        enabled ? 'text-success' : 'text-muted-foreground'
+                      }
+                    >
+                      <span
+                        aria-hidden='true'
+                        className='me-1.5 inline-block size-1.5 rounded-full bg-current align-middle'
+                      />
+                      {t(statusLabel)}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      variant='ghost'
+                      size='sm'
+                      disabled={operation.isPending || readOnly}
+                      onClick={() =>
+                        operation.mutate({ action: 'test', channel })
+                      }
+                    >
+                      {testingPassed ? t('Connection successful') : t('Test')}
+                    </Button>
+                    {canEdit ? (
+                      <Button
+                        variant='ghost'
+                        size='sm'
+                        disabled={operation.isPending || readOnly}
+                        onClick={() => setEditor({ preset, channel })}
+                      >
+                        {t('Edit')}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant='ghost'
+                        size='sm'
+                        render={
+                          <a
+                            href={`/channels?filter=${encodeURIComponent(String(channel.id))}`}
+                          />
+                        }
+                      >
+                        {t('Edit')}
+                      </Button>
+                    )}
+                    <Button
+                      variant='ghost'
+                      size='sm'
+                      disabled={
+                        operation.isPending ||
+                        readOnly ||
+                        (!!canEdit && !enabled && !testingPassed)
+                      }
+                      title={
+                        canEdit && !enabled && !testingPassed
+                          ? t('Test the connection before enabling.')
+                          : undefined
+                      }
+                      onClick={() =>
+                        operation.mutate({ action: 'status', channel })
+                      }
+                    >
+                      {enabled ? t('Disable') : t('Enable')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+            {!items.length && !channels.isError && (
+              <TableRow>
+                <TableCell colSpan={5} className='dc-empty'>
+                  {channels.isPending ? t('Loading…') : t('No channels found')}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+        <div className='text-muted-foreground flex items-center justify-between gap-2 border-t px-3 py-2 text-xs'>
+          <span>{t('{{count}} records', { count: total })}</span>
+          {lastPage > 1 && (
+            <div className='flex items-center gap-2'>
+              <Button
+                variant='outline'
+                size='icon-sm'
+                aria-label={t('Previous page')}
+                disabled={page <= 1 || readOnly}
+                onClick={() => setPagination({ key: pageKey, page: page - 1 })}
+              >
+                <ChevronLeft aria-hidden='true' />
+              </Button>
+              <span>
+                {page} / {lastPage}
+              </span>
+              <Button
+                variant='outline'
+                size='icon-sm'
+                aria-label={t('Next page')}
+                disabled={page >= lastPage || readOnly}
+                onClick={() => setPagination({ key: pageKey, page: page + 1 })}
+              >
+                <ChevronRight aria-hidden='true' />
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+      {editor && (
+        <DomesticChannelEditor
+          channel={editor.channel}
+          initialPreset={editor.preset}
+          onClose={() => setEditor(undefined)}
+          onSaved={onSaved}
+        />
+      )}
+    </div>
+  )
+}

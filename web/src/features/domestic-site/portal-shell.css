@@ -12,6 +12,8 @@
 :is(
   .domestic-portal[data-layout='console'],
   .dc-dialog,
+  .domestic-channel-sheet,
+  .domestic-channel-popup,
   .domestic-key-create-dialog,
   .domestic-key-select-options
 ) {
@@ -43,6 +45,7 @@
 :is(
     .domestic-portal[data-layout='console'],
     .dc-dialog,
+    .domestic-channel-sheet,
     .domestic-key-create-dialog
   )
   :is(

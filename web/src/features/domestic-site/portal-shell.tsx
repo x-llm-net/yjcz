@@ -29,6 +29,7 @@ import {
   KeyRound,
   LogOut,
   Menu,
+  Radio,
   Search,
   ShieldCheck,
   Tags,
@@ -36,11 +37,12 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { HtmlContent } from '@/components/html-content'
 import { SignOutDialog } from '@/components/sign-out-dialog'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ROLE } from '@/lib/roles'
@@ -66,6 +68,8 @@ import { DomesticWorkspaceUsage } from './workspace-usage'
 
 import './portal-shell.css'
 
+const DomesticChannels = lazy(() => import('./workspace-channels'))
+
 const consoleSections = [
   'overview',
   'identity',
@@ -79,6 +83,7 @@ const consoleSections = [
   'reviews',
   'bank-reconciliation',
   'discounts',
+  'channels',
 ] as const
 
 type Section = (typeof consoleSections)[number]
@@ -285,6 +290,18 @@ function ConsoleShell({ section }: { section: Section }) {
     content = <DomesticBankReconciliation />
   } else if (section === 'discounts') {
     content = <DomesticDiscounts />
+  } else if (section === 'channels') {
+    content =
+      user?.role === ROLE.SUPER_ADMIN ? (
+        <Suspense fallback={<p role='status'>{t('Loading…')}</p>}>
+          <DomesticChannels key={user.id} userId={user.id} />
+        </Suspense>
+      ) : (
+        <div className='domestic-account-gate'>
+          <ShieldCheck aria-hidden='true' />
+          <h1>{t('Unauthorized, insufficient privileges')}</h1>
+        </div>
+      )
   } else {
     content = <DomesticConsolePages section={section} />
   }
@@ -402,6 +419,7 @@ function ConsoleShell({ section }: { section: Section }) {
         },
         ...(user?.role === ROLE.SUPER_ADMIN
           ? [
+              { id: 'channels', text: t('Channel Management'), icon: Radio },
               {
                 id: 'bank-reconciliation',
                 text: t('Bank reconciliation'),
@@ -441,6 +459,19 @@ function ConsoleShell({ section }: { section: Section }) {
         {user && accountScopedSections.has(section) && (
           <ConsoleAccountContext user={user} section={section} sidebar />
         )}
+        {section === 'channels' && user?.role === ROLE.SUPER_ADMIN && (
+          <div className='domestic-account-label'>
+            <Avatar className='domestic-account-avatar'>
+              <AvatarFallback>
+                <CircleUserRound aria-hidden='true' />
+              </AvatarFallback>
+            </Avatar>
+            <div className='domestic-account-identity'>
+              <strong>{user.display_name || user.username}</strong>
+              <span>{t('Super Admin')}</span>
+            </div>
+          </div>
+        )}
         <nav aria-label={t('Account management', { defaultValue: '账户管理' })}>
           {navigation.map(({ label, items }) => (
             <div
@@ -459,7 +490,9 @@ function ConsoleShell({ section }: { section: Section }) {
                       id === 'overview' ? 'account/profile' : `account/${id}`,
                   }}
                   search={(current: Record<string, unknown>) => {
-                    if (!user || id === 'recharge') return {}
+                    if (!user || id === 'recharge' || id === 'channels') {
+                      return {}
+                    }
                     return {
                       account_id: current.account_id,
                       project_id: current.project_id,
