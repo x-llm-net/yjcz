@@ -396,7 +396,10 @@
   border-color: #d5c4fc;
   background: #f8f5ff;
 }
-.domestic-switch-option > span {
+.domestic-switch-option > [data-slot='radio-group-item'] {
+  flex: none;
+}
+.domestic-switch-option > span:not([data-slot]) {
   display: grid;
   flex: 1;
   min-width: 0;
