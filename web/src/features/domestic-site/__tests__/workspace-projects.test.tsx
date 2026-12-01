@@ -450,10 +450,26 @@ test('the topbar project link opens the authorized enterprise dialog and clears 
     if (path === '/api/domestic/workspaces/2/enterprise/members') {
       return ok({
         members: [
-          { user_id: 23, username: 'Current admin', role: 'admin' },
-          { user_id: 32, username: 'Company owner', role: 'owner' },
-          { user_id: 43, username: 'Project engineer', role: 'member' },
-          { user_id: 44, username: 'Other engineer', role: 'member' },
+          { user_id: 23, username: 'Current admin', role: 'admin', status: 1 },
+          { user_id: 32, username: 'Company owner', role: 'owner', status: 1 },
+          {
+            user_id: 43,
+            username: 'Project engineer',
+            role: 'member',
+            status: 1,
+          },
+          {
+            user_id: 44,
+            username: 'Other engineer',
+            role: 'member',
+            status: 1,
+          },
+          {
+            user_id: 45,
+            username: 'Disabled engineer',
+            role: 'member',
+            status: 2,
+          },
         ],
       })
     }
@@ -511,6 +527,10 @@ test('the topbar project link opens the authorized enterprise dialog and clears 
   const engineer = await screen.findByRole('checkbox', {
     name: 'Project engineer',
   })
+  expect(
+    screen.queryByRole('checkbox', { name: 'Disabled engineer' })
+  ).not.toBeInTheDocument()
+  expect(engineer).not.toBeChecked()
   expect(screen.getAllByRole('checkbox')).toHaveLength(2)
   fireEvent.click(engineer)
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))

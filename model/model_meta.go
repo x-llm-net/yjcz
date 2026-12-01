@@ -107,7 +107,7 @@ func resolveModelMetadata(records []Model, names []string) map[string]*Model {
 
 // FillModelSquareStates applies the same metadata policy as the public catalog
 // to live routes, then aggregates concrete models for metadata rule rows.
-func FillModelSquareStates(rows []*Model, configured map[string][]int, connections []ModelConnection) error {
+func FillModelSquareStates(rows []*Model, configured map[string][]int, connections []ModelConnection, domesticVisible map[string]bool) error {
 	var metadata []Model
 	if err := DB.Find(&metadata).Error; err != nil {
 		return err
@@ -128,7 +128,9 @@ func FillModelSquareStates(rows []*Model, configured map[string][]int, connectio
 	resolved := resolveModelMetadata(metadata, names)
 	available := make(map[string]bool)
 	for _, connection := range connections {
-		available[connection.Model] = true
+		if DomesticModelFamily(connection.Model) == "" || domesticVisible[connection.Model] {
+			available[connection.Model] = true
+		}
 	}
 	states := make(map[string]ModelSquareState, len(names))
 	for _, name := range names {

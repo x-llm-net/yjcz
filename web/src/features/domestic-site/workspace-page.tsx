@@ -26,6 +26,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
+import { USER_STATUS } from '@/features/users/constants'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import {
@@ -186,11 +187,13 @@ function WorkspacePage({
           user_id: number
           username: string
           role: WorkspaceChoice['role']
+          status: number
         }[]
       }>(`/api/domestic/workspaces/${enterpriseId}/enterprise/members`, signal),
   })
   const candidates = team.data?.members.filter(
-    (member) => member.role === 'member' && member.user_id !== userId
+    (member) =>
+      member.role === 'member' && member.status === USER_STATUS.ENABLED
   )
   const roleNames = {
     owner: t('Owner'),
@@ -503,7 +506,9 @@ function WorkspacePage({
                   </div>
                 ) : (
                   <p className='text-muted-foreground text-sm'>
-                    {t('No matching members')}
+                    {t(
+                      'Active members can be added after accepting their invitations.'
+                    )}
                   </p>
                 ))}
             </fieldset>

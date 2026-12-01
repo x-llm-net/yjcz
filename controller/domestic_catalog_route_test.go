@@ -237,6 +237,7 @@ func TestDomesticCatalogAdvertisesCallableGeminiActions(t *testing.T) {
 	const nativeModel = "deepseek-ai/deepseek-chat-native"
 	const literalColonModel = "deepseek-chat:custom"
 	const nativeColonModel = "deepseek-chat:native"
+	modes, prices := map[string]string{}, map[string]string{}
 	for _, fixture := range []struct {
 		modelName  string
 		geminiPath string
@@ -250,6 +251,7 @@ func TestDomesticCatalogAdvertisesCallableGeminiActions(t *testing.T) {
 		{literalColonModel, geminiPrefix + literalColonModel + ":generateContent"},
 		{nativeColonModel, ""},
 	} {
+		modes[fixture.modelName], prices[fixture.modelName] = "tiered_expr", "p + c"
 		channel := model.Channel{Type: constant.ChannelTypeGemini, Group: "default", Models: fixture.modelName, Status: common.ChannelStatusEnabled}
 		if fixture.geminiPath != "" {
 			channel.Type = constant.ChannelTypeAdvancedCustom
@@ -263,6 +265,7 @@ func TestDomesticCatalogAdvertisesCallableGeminiActions(t *testing.T) {
 		require.NoError(t, db.Create(&channel).Error)
 		require.NoError(t, db.Create(&model.Ability{Group: channel.Group, Model: fixture.modelName, ChannelId: channel.Id, Enabled: true}).Error)
 	}
+	withTieredBillingConfig(t, modes, prices)
 	model.InvalidatePricingCache()
 
 	recorder := httptest.NewRecorder()
@@ -346,7 +349,7 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	}
 	addChannel("default", source)
 
-	readCatalog := func() domesticCatalogModel {
+	readCatalog := func() []domesticCatalogModel {
 		t.Helper()
 		recorder := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(recorder)
@@ -359,9 +362,14 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 		}
 		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 		require.True(t, response.Success)
-		require.Len(t, response.Data, 1)
-		require.Equal(t, alias, response.Data[0].ModelName)
-		return response.Data[0]
+		return response.Data
+	}
+	listedModel := func() domesticCatalogModel {
+		t.Helper()
+		rows := readCatalog()
+		require.Len(t, rows, 1)
+		require.Equal(t, alias, rows[0].ModelName)
+		return rows[0]
 	}
 	modelsFor := func(limit map[string]bool) []dto.OpenAIModels {
 		t.Helper()
@@ -376,7 +384,7 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 		return decodeListModelsPayload(t, recorder).Data
 	}
 
-	initial := readCatalog()
+	initial := listedModel()
 	require.True(t, initial.PricingAvailable)
 	assert.Equal(t, []domesticMediaRate{{Kind: "output_video", USDPerUnit: 0.01}}, initial.MediaPrices)
 	quoteContext, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -393,7 +401,7 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	overrides, err := common.Marshal(map[string]string{"hailuo::" + source: overridePrice})
 	require.NoError(t, err)
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.plugin_billing_expr": string(overrides)}))
-	updated := readCatalog()
+	updated := listedModel()
 	require.True(t, updated.PricingAvailable)
 	assert.Equal(t, []domesticMediaRate{{Kind: "output_video", USDPerUnit: 0.04}}, updated.MediaPrices)
 
@@ -410,21 +418,15 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.plugin_billing_expr": string(overrides)}))
 	addChannel("default", foreignModel)
-	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
+	assert.Equal(t, updated.MediaPrices, listedModel().MediaPrices)
 	addChannel("unlisted-catalog-group", mappedEndpoint)
-	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
+	assert.Equal(t, updated.MediaPrices, listedModel().MediaPrices)
 	require.Nil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
 	addChannel("vip", mappedEndpoint)
-	sharedQuote := readCatalog()
-	assert.False(t, sharedQuote.PricingAvailable)
-	assert.Empty(t, sharedQuote.MediaPrices)
-	assert.Contains(t, sharedQuote.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+	assert.Empty(t, readCatalog())
 	require.NotNil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
 	addChannel("default", mappedEndpoint)
-	conflicting := readCatalog()
-	assert.False(t, conflicting.PricingAvailable)
-	assert.Empty(t, conflicting.MediaPrices)
-	assert.Contains(t, conflicting.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+	assert.Empty(t, readCatalog())
 	require.Len(t, modelsFor(map[string]bool{alias: true}), 1)
 	for _, endpoint := range []constant.EndpointType{constant.EndpointTypeOpenAIVideo, ""} {
 		apiErr := checkDomesticMediaQuote(quoteContext, alias, endpoint)
@@ -441,6 +443,6 @@ func TestDomesticMediaAliasUsesEligibleChannelPrices(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.plugin_billing_expr": string(overrides)}))
-	assert.Equal(t, updated.MediaPrices, readCatalog().MediaPrices)
+	assert.Equal(t, updated.MediaPrices, listedModel().MediaPrices)
 	require.Nil(t, checkDomesticMediaQuote(quoteContext, alias, constant.EndpointTypeOpenAIVideo))
 }

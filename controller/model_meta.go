@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,7 +54,7 @@ func listModelsMeta(c *gin.Context, keyword, vendor string) {
 		common.ApiError(c, err)
 		return
 	}
-	if err := enrichModels(modelsMeta); err != nil {
+	if err := enrichModels(c.Request.Context(), modelsMeta); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -97,7 +99,7 @@ func GetModelMeta(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if err := enrichModels([]*model.Model{&m}); err != nil {
+	if err := enrichModels(c.Request.Context(), []*model.Model{&m}); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -275,7 +277,7 @@ func BatchDeleteModelMeta(c *gin.Context) {
 
 // enrichModels keeps configured endpoints intact and derives connections from
 // enabled routes, including hidden or unpriced models absent from the catalog.
-func enrichModels(models []*model.Model) error {
+func enrichModels(ctx context.Context, models []*model.Model) error {
 	if len(models) == 0 {
 		return nil
 	}
@@ -302,7 +304,19 @@ func enrichModels(models []*model.Model) error {
 	if err != nil {
 		return err
 	}
-	if err := model.FillModelSquareStates(models, configured, connections); err != nil {
+	domesticVisible := make(map[string]bool)
+	if slices.ContainsFunc(connections, func(connection model.ModelConnection) bool {
+		return connection.Group == "default" && model.DomesticModelFamily(connection.Model) != ""
+	}) {
+		catalog, err := loadDomesticCatalog(ctx, "default", "default")
+		if err != nil {
+			return err
+		}
+		for _, item := range catalog {
+			domesticVisible[item.ModelName] = true
+		}
+	}
+	if err := model.FillModelSquareStates(models, configured, connections, domesticVisible); err != nil {
 		return err
 	}
 	for _, metadata := range models {

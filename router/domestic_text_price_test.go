@@ -75,8 +75,7 @@ func TestDomesticProjectKeyRequiresPublishableTextPricing(t *testing.T) {
 	}
 
 	catalogModel := readCatalog()
-	require.True(t, catalogModel.Exists())
-	require.False(t, catalogModel.Get("pricing_available").Bool())
+	require.False(t, catalogModel.Exists())
 	status, models := makeRequest(http.MethodGet, "/v1/models", "")
 	require.Equal(t, http.StatusOK, status)
 	require.False(t, gjson.Get(models, `data.#(id=="deepseek-chat")`).Exists())

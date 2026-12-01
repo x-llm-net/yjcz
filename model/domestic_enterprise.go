@@ -48,6 +48,7 @@ type DomesticEnterpriseMemberView struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name,omitempty"`
 	Role        string `json:"role"`
+	Status      int    `json:"status"`
 	CreatedAt   int64  `json:"created_at"`
 }
 
@@ -239,7 +240,7 @@ func ListDomesticAccountMembers(db *gorm.DB, actorID, accountID int) (DomesticMe
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(&DomesticAccountMember{}).Select("domestic_account_members.user_id, users.username, users.display_name, domestic_account_members.role, domestic_account_members.created_at").Joins("JOIN users ON users.id = domestic_account_members.user_id").Where("account_id = ? AND users.deleted_at IS NULL", account.ID).Order("domestic_account_members.created_at ASC, domestic_account_members.user_id ASC").Scan(&result.Members).Error; err != nil {
+		if err := tx.Model(&DomesticAccountMember{}).Select("domestic_account_members.user_id, users.username, users.display_name, users.status, domestic_account_members.role, domestic_account_members.created_at").Joins("JOIN users ON users.id = domestic_account_members.user_id").Where("account_id = ? AND users.deleted_at IS NULL", account.ID).Order("domestic_account_members.created_at ASC, domestic_account_members.user_id ASC").Scan(&result.Members).Error; err != nil {
 			return err
 		}
 		return tx.Where("account_id = ? AND status = ?", account.ID, "pending").Order("id DESC").Find(&result.Invitations).Error

@@ -51,7 +51,7 @@ export function ModelSquareStatus(props: { model: Model; detail?: boolean }) {
     case 'partial':
       label = t('Partly shown')
       description = t(
-        'Some matching models are hidden or have no available channel.'
+        'Some matching models are hidden or lack an eligible route or a publishable price.'
       )
       variant = 'warning'
       break
@@ -59,7 +59,7 @@ export function ModelSquareStatus(props: { model: Model; detail?: boolean }) {
       label = t('Unavailable')
       variant = 'warning'
       description = t(
-        'No channel is currently available. This model will not appear in the model square.'
+        'Check enabled channels, account routing, and the model price before listing.'
       )
       if (props.model.configured_channel_count === 0) {
         description = t(

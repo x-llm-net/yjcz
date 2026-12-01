@@ -679,7 +679,9 @@ it('opens the warning icon’s own model reason and closes it on an outside clic
   expect(icon).not.toBeNull()
   await user.click(icon as SVGElement)
   const popup = await screen.findByRole('dialog', { name: 'Unavailable' })
-  expect(popup).toHaveTextContent('No channel is currently available.')
+  expect(popup).toHaveTextContent(
+    'Check enabled channels, account routing, and the model price before listing.'
+  )
   expect(popup).not.toHaveTextContent('No channel is configured.')
   expect(
     screen.getByRole('checkbox', { name: 'Select channel-only' })

@@ -36,6 +36,7 @@ func TestDomesticModelSpecsDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, legacy.PublicDescription, migrated.PublicDescription)
 			assert.Nil(t, migrated.PublicDisplayName)
 			const exact, sibling = "deepseek-chat-specs", "deepseek-chat-specs-sibling"
+			withTieredBillingConfig(t, map[string]string{exact: "tiered_expr", sibling: "tiered_expr"}, map[string]string{exact: "p + c", sibling: "p + c"})
 			channel := model.Channel{Type: constant.ChannelTypeOpenAI, Group: "default",
 				Models: exact + "," + sibling, Status: common.ChannelStatusEnabled}
 			require.NoError(t, db.Create(&channel).Error)

@@ -668,6 +668,46 @@ export function parseTaskResult() { return {}; }
 				require.True(t, detail.Success)
 				assert.Equal(t, model.ModelSquarePartial, detail.Data.SquareState)
 			})
+			t.Run("domestic_square_state_requires_a_default_route_and_public_price", func(t *testing.T) {
+				const publicModel, restrictedModel = "deepseek-chat-square-test", "qwen-square-restricted"
+				channels := []model.Channel{
+					{Type: constant.ChannelTypeOpenAI, Group: "default", Models: publicModel, Status: common.ChannelStatusEnabled, Key: "fixture"},
+					{Type: constant.ChannelTypeOpenAI, Group: "vip", Models: restrictedModel, Status: common.ChannelStatusEnabled, Key: "fixture"},
+				}
+				for i := range channels {
+					require.NoError(t, channels[i].Insert())
+				}
+				t.Cleanup(func() {
+					ids := []int{channels[0].Id, channels[1].Id}
+					require.NoError(t, db.Where("channel_id IN ?", ids).Delete(&model.Ability{}).Error)
+					require.NoError(t, db.Where("id IN ?", ids).Delete(&model.Channel{}).Error)
+					model.InvalidatePricingCache()
+				})
+				squareStates := func() map[string]model.ModelSquareState {
+					t.Helper()
+					var response struct {
+						Success bool
+						Data    struct{ Items []model.Model }
+					}
+					modelManagementRequest(t, SearchModelsMeta, "GET", "/api/models/search?include_channel_models=true&keyword=square-", nil, &response)
+					require.True(t, response.Success)
+					states := make(map[string]model.ModelSquareState)
+					for _, row := range response.Data.Items {
+						states[row.ModelName] = row.SquareState
+					}
+					return states
+				}
+				assert.Equal(t, model.ModelSquareUnavailable, squareStates()[publicModel])
+				withTieredBillingConfig(t,
+					map[string]string{publicModel: "tiered_expr", restrictedModel: "tiered_expr"},
+					map[string]string{publicModel: "p + c", restrictedModel: "p + c"},
+				)
+				model.InvalidatePricingCache()
+				assert.Equal(t, map[string]model.ModelSquareState{
+					publicModel:     model.ModelSquareVisible,
+					restrictedModel: model.ModelSquareUnavailable,
+				}, squareStates())
+			})
 			t.Run("channel_model_listing", func(t *testing.T) {
 				exact := model.Model{ModelName: "listing-exact", Status: 1, SyncOfficial: 1}
 				catalog := model.Model{ModelName: "listing-catalog", Status: 1}
@@ -925,7 +965,7 @@ export function parseTaskResult() { return {}; }
 				exact := &model.Model{ModelName: "matrix-hidden-unpriced", Status: 0, SyncOfficial: 0}
 				require.NoError(t, exact.Insert())
 				rule := &model.Model{ModelName: "matrix-hidden-", NameRule: model.NameRulePrefix}
-				enrichModels([]*model.Model{exact, rule})
+				require.NoError(t, enrichModels(t.Context(), []*model.Model{exact, rule}))
 				assert.Equal(t, []string{"available"}, exact.EnableGroups)
 				assert.Equal(t, []model.BoundChannel{{Name: "Active route", Type: 1}}, exact.BoundChannels)
 				assert.Equal(t, []string{"matrix-hidden-unpriced"}, rule.MatchedModels)
@@ -939,7 +979,7 @@ export function parseTaskResult() { return {}; }
 				assert.Contains(t, response.Body.String(), `"success":true`)
 				var reloaded model.Model
 				require.NoError(t, db.First(&reloaded, exact.Id).Error)
-				enrichModels([]*model.Model{&reloaded})
+				require.NoError(t, enrichModels(t.Context(), []*model.Model{&reloaded}))
 				assert.Equal(t, exact.Endpoints, reloaded.Endpoints)
 				assert.Empty(t, reloaded.BoundChannels)
 				prices, err := model.GetModelPricingSnapshot([]string{"matrix-hidden-unpriced", "matrix-renamed"})
@@ -959,6 +999,7 @@ export function parseTaskResult() { return {}; }
 				t.Cleanup(model.InvalidatePricingCache)
 				require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
 				const exactName, siblingName = "deepseek-chat-description", "deepseek-chat-description-sibling"
+				withTieredBillingConfig(t, map[string]string{exactName: "tiered_expr", siblingName: "tiered_expr"}, map[string]string{exactName: "p + c", siblingName: "p + c"})
 				channel := model.Channel{Type: constant.ChannelTypeOpenAI, Group: "default",
 					Models: exactName + "," + siblingName, Status: common.ChannelStatusEnabled}
 				require.NoError(t, db.Create(&channel).Error)

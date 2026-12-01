@@ -2,6 +2,7 @@ package controller
 
 import (
 	"cmp"
+	"context"
 	"maps"
 	"net/http"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -47,31 +49,46 @@ func GetDomesticCatalog(c *gin.Context) {
 		// A new account's project key inherits the registration group.
 		group = "default"
 	}
-	prices := model.DomesticListedPricing(slices.Collect(maps.Keys(service.GetUserUsableGroups(group))))
 	var endpointGroups []string
 	if c.GetInt("role") < common.RoleRootUser {
 		endpointGroups = []string{group}
 	}
-	if err := model.CompleteDomesticMediaEndpoints(c.Request.Context(), prices, endpointGroups...); err != nil {
+	result, err := loadDomesticCatalog(c.Request.Context(), group, endpointGroups...)
+	if err != nil {
 		common.SysError("domestic catalog endpoints: " + err.Error())
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false})
 		return
 	}
-	result := make([]domesticCatalogModel, 0, len(prices))
-	for _, price := range prices {
-		if item, ok := domesticPublicModel(price); ok && len(item.SupportedEndpointTypes) > 0 {
-			item.PublicDisplayName = price.PublicDisplayName
-			item.PublicDescription = price.PublicDescription
-			item.ContextLength = price.ContextLength
-			item.MaxOutputTokens = price.MaxOutputTokens
-			if len(price.InputModalities) > 0 {
-				item.InputModalities = price.InputModalities
-			}
-			result = append(result, item)
-		}
-	}
 	slices.SortFunc(result, func(a, b domesticCatalogModel) int { return cmp.Compare(a.ModelName, b.ModelName) })
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}
+
+func loadDomesticCatalog(ctx context.Context, group string, endpointGroups ...string) ([]domesticCatalogModel, error) {
+	prices := model.DomesticListedPricing(slices.Collect(maps.Keys(service.GetUserUsableGroups(group))))
+	if err := model.CompleteDomesticMediaEndpoints(ctx, prices, endpointGroups...); err != nil {
+		return nil, err
+	}
+	result := make([]domesticCatalogModel, 0, len(prices))
+	for _, price := range prices {
+		item, ok := domesticPublicModel(price)
+		if !ok || !item.PricingAvailable || len(item.SupportedEndpointTypes) == 0 {
+			continue
+		}
+		media := slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeImageGeneration) ||
+			slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeOpenAIVideo)
+		if !media && !helper.DomesticTextPriceAvailable(price.ModelName) {
+			continue
+		}
+		item.PublicDisplayName = price.PublicDisplayName
+		item.PublicDescription = price.PublicDescription
+		item.ContextLength = price.ContextLength
+		item.MaxOutputTokens = price.MaxOutputTokens
+		if len(price.InputModalities) > 0 {
+			item.InputModalities = price.InputModalities
+		}
+		result = append(result, item)
+	}
+	return result, nil
 }
 
 // Ordinary routing metadata and free-text provider descriptions have no place

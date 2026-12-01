@@ -59,9 +59,25 @@ func MigrateDomesticKeys(db *gorm.DB) error {
 		return err
 	}
 	// The previous portal could only issue a project key as the account owner.
-	owner := db.Table("domestic_projects AS p").Select("a.owner_user_id").Joins("JOIN domestic_accounts AS a ON a.id = p.account_id").Where("p.id = domestic_project_keys.project_id")
-	return db.Model(&DomesticProjectKey{}).Where("kind IS NULL OR kind = ''").
-		Updates(map[string]any{"creator_user_id": owner, "kind": "personal"}).Error
+	return db.Transaction(func(tx *gorm.DB) error {
+		owner := tx.Table("domestic_projects AS p").Select("a.owner_user_id").Joins("JOIN domestic_accounts AS a ON a.id = p.account_id").Where("p.id = domestic_project_keys.project_id")
+		if err := tx.Model(&DomesticProjectKey{}).Where("kind IS NULL OR kind = ''").
+			Updates(map[string]any{"creator_user_id": owner, "kind": "personal"}).Error; err != nil {
+			return err
+		}
+
+		// Default projects used to grant implicit access to ordinary members.
+		// Record that access loss so a future grant cannot revive the old key.
+		implicit := tx.Table("domestic_projects AS p").Select("1").
+			Joins("JOIN domestic_accounts AS a ON a.id = p.account_id AND a.kind = ?", "enterprise").
+			Joins("JOIN domestic_account_members AS m ON m.account_id = a.id AND m.role = ?", "member").
+			Joins("LEFT JOIN domestic_project_grants AS g ON g.project_id = p.id AND g.user_id = m.user_id AND g.role IN ?", []string{"admin", "member"}).
+			Where("p.is_default = ? AND m.user_id <> a.owner_user_id AND g.user_id IS NULL", true).
+			Where("p.id = domestic_project_keys.project_id AND m.user_id = domestic_project_keys.creator_user_id")
+		return tx.Model(&DomesticProjectKey{}).
+			Where("kind = ? AND COALESCE(revoked_at, 0) = 0 AND EXISTS (?)", "personal", implicit).
+			Update("revoked_at", common.GetTimestamp()).Error
+	})
 }
 
 func domesticKeyView(mapping DomesticProjectKey, token Token) DomesticKeyView {
