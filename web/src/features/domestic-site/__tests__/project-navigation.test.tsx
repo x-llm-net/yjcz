@@ -179,6 +179,52 @@ test('the sidebar sends an account manager to all keys while preserving project 
   )
 })
 
+test('the account key overview links directly to the current project key page', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  await openUsagePage(
+    '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
+  )
+  const entry = await screen.findByRole('link', {
+    name: 'Get a project API key',
+  })
+  expect(entry).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=28&project_id=9'
+  )
+  fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
+    target: { value: '11' },
+  })
+  expect(entry).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=28&project_id=11'
+  )
+  expect(screen.queryByRole('button', { name: 'Create API key' })).toBeNull()
+})
+
+test('selecting a project from the header leaves the account key overview and allows key creation', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  const router = await openUsagePage(
+    '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
+  )
+  const header = within(screen.getAllByRole('banner')[0])
+  fireEvent.click(
+    await header.findByRole('button', { name: /Project: Studio/ })
+  )
+  const popover = await screen.findByRole('dialog', { name: 'Project' })
+  fireEvent.click(within(popover).getByRole('button', { name: 'Production' }))
+  expect(
+    await screen.findByRole('button', { name: 'Create API key' })
+  ).toBeVisible()
+  expect(router.state.location.search).toEqual({
+    account_id: 28,
+    project_id: 11,
+  })
+  expect(transport.get).toHaveBeenCalledWith(
+    '/api/domestic/projects/11/keys',
+    expect.anything()
+  )
+})
+
 test('an explicit project keys URL still opens project key creation for an account manager', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage('/portal/account/keys?account_id=28&project_id=11')

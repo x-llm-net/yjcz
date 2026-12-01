@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import {
   fireEvent,
   render,
   screen,
@@ -49,11 +56,6 @@ function openKeys(
   search: string,
   onlyDefaultProject = false
 ) {
-  window.history.replaceState(
-    null,
-    '',
-    `/portal/account/keys?account_id=${workspaceID}&${search}`
-  )
   let serviceKeyEnabled = true
   let serviceKeyDeleted = false
   transport.get.mockImplementation(async (path: string) => {
@@ -111,19 +113,32 @@ function openKeys(
     serviceKeyDeleted = true
     return { data: { success: true } }
   })
+  const root = createRootRoute()
+  const portal = createRoute({
+    getParentRoute: () => root,
+    path: '/portal/$',
+    component: () => <DomesticWorkspaceKeys userId={6} />,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([portal]),
+    history: createMemoryHistory({
+      initialEntries: [
+        `/portal/account/keys?account_id=${workspaceID}&${search}`,
+      ],
+    }),
+  })
   render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <DomesticWorkspaceKeys userId={6} />
+      <RouterProvider router={router} />
     </QueryClientProvider>
   )
 }
 
 afterEach(() => {
-  window.history.replaceState(null, '', '/')
   vi.resetAllMocks()
 })
 

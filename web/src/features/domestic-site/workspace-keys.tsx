@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   ArrowLeft,
   ChevronLeft,
@@ -129,6 +130,17 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
       /^\/portal\/models\/[^/]+$/.test(quickstartURL.pathname))
       ? (returnTarget ?? undefined)
       : undefined
+  const entryProject = allProjects
+    ? (projects.find((item) => item.id === filteredProjectId) ??
+      project ??
+      projects.find((item) => item.is_default) ??
+      projects[0])
+    : undefined
+  const projectEntrySearch = entryProject && {
+    account_id: scope.accountId,
+    project_id: entryProject.id,
+    return_to: quickstart,
+  }
   const projectControl = (
     <NativeSelect
       aria-label={t('Project')}
@@ -183,6 +195,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
             accountChoices?.find((choice) => choice.id === account.id)?.name
           }
           projectControl={projectControl}
+          projectEntrySearch={projectEntrySearch}
         />
       ) : (
         <>
@@ -224,6 +237,11 @@ function ProjectKeys(props: {
   quickstart?: string
   accountName?: string
   projectControl: ReactNode
+  projectEntrySearch?: {
+    account_id?: number
+    project_id: number
+    return_to?: string
+  }
 }) {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
@@ -429,6 +447,17 @@ function ProjectKeys(props: {
             : t('Create and manage credentials for the current project.')
         }
       >
+        {props.projectEntrySearch && (
+          <Link
+            className={buttonVariants({ variant: 'outline' })}
+            to='/portal/$'
+            params={{ _splat: 'account/keys' }}
+            search={props.projectEntrySearch}
+          >
+            <Folder aria-hidden='true' size={16} />
+            {t('Get a project API key')}
+          </Link>
+        )}
         {!allProjects && (
           <Button
             className='dc-primary'

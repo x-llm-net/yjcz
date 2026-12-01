@@ -331,6 +331,21 @@ export function ConsoleAccountContext(props: AccountContextProps) {
                             params: { _splat: 'account/projects' },
                             search: { project_id: project.id },
                           })
+                        } else if (
+                          props.section === 'keys' &&
+                          scope.searchParams.get('key_scope') === 'account'
+                        ) {
+                          void navigate({
+                            to: '/portal/$',
+                            params: { _splat: 'account/keys' },
+                            search: {
+                              account_id: scope.accountId,
+                              project_id: project.id,
+                              return_to:
+                                scope.searchParams.get('return_to') ||
+                                undefined,
+                            },
+                          })
                         } else {
                           scope.select(scope.accountId, project.id)
                         }
