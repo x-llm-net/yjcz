@@ -9,7 +9,11 @@
   --domestic-muted: #5d687d;
 }
 
-:is(.domestic-portal[data-layout='console'], .dc-dialog) {
+:is(
+  .domestic-portal[data-layout='console'],
+  .dc-dialog,
+  .domestic-key-create-dialog
+) {
   color-scheme: light;
   --background: #fff;
   --foreground: #172237;
@@ -35,7 +39,11 @@
   --radius: 0.4rem;
 }
 
-:is(.domestic-portal[data-layout='console'], .dc-dialog)
+:is(
+    .domestic-portal[data-layout='console'],
+    .dc-dialog,
+    .domestic-key-create-dialog
+  )
   :is(
     input[data-slot='input'],
     select[data-slot='native-select'],

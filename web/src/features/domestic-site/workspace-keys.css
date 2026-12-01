@@ -347,16 +347,21 @@
   color: #5f667e;
 }
 
-.domestic-key-owner [aria-pressed='true'] {
-  background: white;
-  color: #181a27;
-  box-shadow: 0 1px 3px #151b3515;
+.domestic-key-owner
+  [data-slot='toggle-group-item'][aria-pressed='false']:hover {
+  background: var(--border);
+  color: var(--foreground);
 }
 
 .domestic-key-owner [data-slot='toggle-group-item'][aria-pressed='true'] {
-  background: white;
-  color: #181a27;
+  background: var(--background);
+  color: var(--foreground);
   box-shadow: 0 1px 3px #151b3515;
+}
+
+.domestic-key-owner [data-slot='toggle-group-item']:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 .domestic-key-owner-name {
