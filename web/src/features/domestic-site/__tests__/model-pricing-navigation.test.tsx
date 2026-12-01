@@ -35,6 +35,7 @@ vi.mock('@/lib/api', () => ({ api: transport }))
 
 const flash = 'deepseek-v4.1-flash-1017'
 const pro = 'deepseek-v4-pro'
+const chat = 'deepseek-chat'
 
 async function openPortal(
   path: string,
@@ -73,7 +74,7 @@ async function openPortal(
               name: 'TokenHub',
               type: 23,
               status: 2,
-              models: `${flash},${pro}`,
+              models: `${flash},${pro},${chat}`,
             },
           ],
         }
@@ -244,13 +245,111 @@ test('the portal editor shows amount fields in the same currency as the table an
   )
 })
 
-test('an existing fixed rate can be converted without showing obsolete modes or saving a draft automatically', async () => {
-  const expression = 'tier("base", fixed(0.01))'
+test('editing a model with legacy token rates opens directly on the prefilled prices', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'CNY',
+      usdExchangeRate: 7.3,
+    },
+  })
+  const prices = { ModelRatio: 0.135, CompletionRatio: 1, CacheRatio: 0.25 }
   transport.post.mockResolvedValueOnce({
     data: {
       success: true,
-      data: { expression, effective: { ModelPrice: 0.01 } },
+      data: {
+        expression: 'tier("standard", p * 0.27 + c * 0.27 + cr * 0.0675)',
+        effective: prices,
+      },
     },
+  })
+  await openPortal('/portal/account/model-pricing', ROLE.SUPER_ADMIN, {
+    [chat]: prices,
+  })
+  const row = await screen.findByRole('row', { name: new RegExp(chat) })
+  fireEvent.click(within(row).getByRole('button', { name: /Edit|编辑/ }))
+  const dialog = await screen.findByRole('dialog', { name: chat })
+  expect(
+    await within(dialog).findByRole('textbox', {
+      name: /Input price|输入价格/,
+    })
+  ).toHaveValue('1.971')
+  expect(
+    within(dialog).getByRole('textbox', { name: /Output price|输出价格/ })
+  ).toHaveValue('1.971')
+  expect(
+    within(dialog).getByRole('textbox', {
+      name: /Cache read price|缓存读取单价/,
+    })
+  ).toHaveValue('0.49275')
+  expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(transport.post).toHaveBeenCalledWith(
+    '/api/option/model_pricing/convert',
+    {
+      model_name: chat,
+      pricing: prices,
+    }
+  )
+  expect(transport.patch).not.toHaveBeenCalled()
+  fireEvent.click(
+    within(dialog).getByRole('button', {
+      name: /Save model prices|保存模型价格/,
+    })
+  )
+  await waitFor(() =>
+    expect(transport.patch).toHaveBeenCalledWith('/api/option/model_pricing', {
+      changes: [
+        expect.objectContaining({
+          model_name: chat,
+          expected_version: 'v1',
+          pricing: {
+            ...prices,
+            'billing_setting.billing_mode': 'tiered_expr',
+            'billing_setting.billing_expr':
+              'tier("standard", p * 0.27 + c * 0.27 + cr * 0.0675)',
+          },
+        }),
+      ],
+    })
+  )
+})
+
+test('a failed price draft can be retried to open an existing fixed rate', async () => {
+  transport.post
+    .mockRejectedValueOnce(new Error('Could not read the stored price'))
+    .mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          expression: 'tier("base", fixed(0.01))',
+          effective: { ModelPrice: 0.01 },
+        },
+      },
+    })
+  await openPortal(
+    `/portal/account/model-pricing?model=${pro}`,
+    ROLE.SUPER_ADMIN,
+    {
+      [pro]: { ModelPrice: 0.01 },
+    }
+  )
+  const dialog = await screen.findByRole('dialog', { name: pro })
+  fireEvent.click(
+    await within(dialog).findByRole('button', { name: /Retry|重试/i })
+  )
+  expect(
+    await within(dialog).findByRole('textbox', {
+      name: /Price per request|每次请求价格|按次价格/,
+    })
+  ).toHaveValue('0.01')
+  expect(transport.patch).not.toHaveBeenCalled()
+})
+
+test('an unsupported legacy rate can be configured manually after explaining why', async () => {
+  const unsupported = 'Video pricing must be converted manually.'
+  transport.post.mockResolvedValueOnce({
+    data: { success: true, data: { unsupported_reason: unsupported } },
   })
   await openPortal(
     `/portal/account/model-pricing?model=${pro}`,
@@ -260,20 +359,22 @@ test('an existing fixed rate can be converted without showing obsolete modes or 
     }
   )
   const dialog = await screen.findByRole('dialog', { name: pro })
-  const convert = await within(dialog).findByRole('button', {
-    name: /Convert to expression|转换为计费表达式/,
-  })
-  expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument()
-  fireEvent.click(convert)
-  const preview = await screen.findByRole('alertdialog')
+  expect(await within(dialog).findByText(unsupported)).toBeVisible()
   fireEvent.click(
-    within(preview).getByRole('button', { name: /Apply to draft|应用到草稿/ })
+    within(dialog).getByRole('button', {
+      name: /Enter prices manually|手动填写价格/,
+    })
   )
   expect(
     await within(dialog).findByRole('textbox', {
-      name: /Price per request|每次请求价格|按次价格/,
+      name: /Input price|输入价格/,
     })
-  ).toHaveValue('0.01')
+  ).toHaveValue('')
+  expect(
+    within(dialog).getByRole('button', {
+      name: /Save model prices|保存模型价格/,
+    })
+  ).toBeDisabled()
   expect(transport.patch).not.toHaveBeenCalled()
 })
 

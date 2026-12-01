@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -41,6 +42,7 @@ import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
+  previewModelPricingConversion,
   useCanEditModelPricing,
   useModelPricing,
   useSaveModelPricing,
@@ -68,7 +70,46 @@ export function ModelPricingPanel(props: {
   const save = useSaveModelPricing()
   const [entry, setEntry] = useState<ModelPricingEntry | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
+  const [manualPricingVersion, setManualPricingVersion] = useState<string>()
   const editor = useRef<ModelPricingEditorPanelHandle>(null)
+  const legacyEntry =
+    props.compact &&
+    entry &&
+    entry.effective['billing_setting.billing_mode'] !== 'tiered_expr' &&
+    (entry.effective.ModelPrice !== undefined ||
+      entry.effective.ModelRatio !== undefined ||
+      entry.configured.ModelPrice !== undefined ||
+      entry.configured.ModelRatio !== undefined)
+      ? entry
+      : null
+  const conversion = useQuery({
+    queryKey: [
+      'model-pricing-edit-draft',
+      legacyEntry?.model_name,
+      legacyEntry?.version,
+    ],
+    queryFn:
+      canEdit && legacyEntry
+        ? async () => {
+            const draft = await previewModelPricingConversion({
+              model_name: legacyEntry.model_name,
+              pricing: legacyEntry.configured,
+            })
+            if (!draft?.expression?.trim() && !draft?.unsupported_reason) {
+              throw new Error(t('Failed to prepare pricing conversion'))
+            }
+            return draft
+          }
+        : skipToken,
+    // Keep the draft tied to the loaded price version while the form is open.
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    meta: { errorToast: false },
+  })
+  const convertedExpression = legacyEntry
+    ? conversion.data?.expression
+    : undefined
   const editData = useMemo((): ModelRatioData | null => {
     if (!entry) return null
     const values = { ...entry.configured }
@@ -76,17 +117,12 @@ export function ModelPricingPanel(props: {
       values['billing_setting.billing_mode'] = 'tiered_expr'
       values['billing_setting.billing_expr'] =
         entry.effective['billing_setting.billing_expr']
+    } else if (props.compact) {
+      values['billing_setting.billing_mode'] = 'tiered_expr'
+      values['billing_setting.billing_expr'] = convertedExpression
     }
-    const row = pricingRow(entry.model_name, values)
-    if (!props.compact || row.billingMode === 'tiered_expr') return row
-    // Effective pricing can come from a legacy wildcard. Auxiliary fallback
-    // ratios alone do not make a model priced.
-    const legacyPrice = values.ModelPrice ?? entry.effective.ModelPrice
-    const legacyRatio = values.ModelRatio ?? entry.effective.ModelRatio
-    if (legacyPrice !== undefined) return { ...row, billingMode: 'per-request' }
-    if (legacyRatio !== undefined) return { ...row, billingMode: 'per-token' }
-    return { ...row, billingMode: 'tiered_expr' }
-  }, [entry, props.compact])
+    return pricingRow(entry.model_name, values)
+  }, [entry, props.compact, convertedExpression])
 
   useEffect(() => {
     const loaded = query.data?.entries.find(
@@ -140,6 +176,38 @@ export function ModelPricingPanel(props: {
   }
   if (!editData || !entry) return <LoadingState />
   const effectivePricing = modelPricingDisplay(entry)
+  if (legacyEntry && conversion.isError) {
+    return (
+      <ErrorState
+        title={t('Failed to load model pricing')}
+        description={conversion.error.message}
+        className='min-h-0 px-4 py-6'
+        onRetry={() => void conversion.refetch()}
+      />
+    )
+  }
+  if (legacyEntry && conversion.isPending) return <LoadingState />
+  if (
+    legacyEntry &&
+    conversion.data?.unsupported_reason &&
+    manualPricingVersion !== entry.version
+  ) {
+    return (
+      <div className='space-y-4 px-4 pb-3'>
+        <ModelPriceCell
+          model={effectivePricing}
+          options={{ tokenUnit: 'M' }}
+          showExpression={false}
+        />
+        <p role='status' className='text-muted-foreground text-sm'>
+          {t(conversion.data.unsupported_reason)}
+        </p>
+        <Button onClick={() => setManualPricingVersion(entry.version)}>
+          {t('Enter prices manually')}
+        </Button>
+      </div>
+    )
+  }
   const siteCurrency = getSitePricingCurrency(currencyConfig)
   const currency =
     currencyPreference === 'site' && isValidPricingCurrency(siteCurrency)
@@ -181,7 +249,7 @@ export function ModelPricingPanel(props: {
         isSaving={save.isPending}
         className='rounded-none border-0'
         scrollHeader={
-          !props.compact || save.isError ? (
+          !props.compact || save.isError || convertedExpression ? (
             <>
               {!props.compact && (
                 <>
@@ -247,6 +315,13 @@ export function ModelPricingPanel(props: {
                     )}
                   </section>
                 </>
+              )}
+              {convertedExpression && (
+                <p className='text-muted-foreground text-xs leading-relaxed'>
+                  {t(
+                    'Saving applies the new pricing format. Individual charges may round differently.'
+                  )}
+                </p>
               )}
               {save.isError && (
                 <div>
