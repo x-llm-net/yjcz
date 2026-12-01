@@ -12,7 +12,8 @@
 :is(
   .domestic-portal[data-layout='console'],
   .dc-dialog,
-  .domestic-key-create-dialog
+  .domestic-key-create-dialog,
+  .domestic-key-select-options
 ) {
   color-scheme: light;
   --background: #fff;

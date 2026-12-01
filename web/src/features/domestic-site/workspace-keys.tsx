@@ -29,7 +29,7 @@ import {
   Search,
   UserRound,
 } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -52,6 +52,14 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -233,6 +241,7 @@ function ProjectKeys(props: {
   defaultKeyProjectId?: number
 }) {
   const { t } = useTranslation()
+  const createFieldId = useId()
   const [creating, setCreating] = useState(false)
   const [targetProjectId, setTargetProjectId] = useState<number>()
   const [name, setName] = useState('')
@@ -370,6 +379,20 @@ function ProjectKeys(props: {
       project.is_default ? t('Default project') : project.name,
     ])
   )
+  const projectOptions = Array.from(projectNames, ([value, label]) => ({
+    value,
+    label,
+  }))
+  const expiryOptions = [
+    { value: 0, label: t('Never expires') },
+    { value: hourSeconds, label: t('1 hour') },
+    { value: daySeconds, label: t('1 Day') },
+    { value: 7 * daySeconds, label: t('7 Days') },
+    { value: 30 * daySeconds, label: t('30 days') },
+    { value: 90 * daySeconds, label: t('90 days') },
+    { value: 180 * daySeconds, label: t('180 days') },
+    { value: 365 * daySeconds, label: t('1 year') },
+  ]
   const ownerChoices = new Map<string, string>()
   for (const row of keys.data ?? []) {
     const ownerName =
@@ -762,69 +785,76 @@ function ProjectKeys(props: {
                 {nameBytes}/{t('{{bytes}} bytes', { bytes: maxKeyNameBytes })}
               </small>
               {allProjects && props.projects.length > 1 ? (
-                <label>
-                  {t('Project')}
-                  <NativeSelect
-                    className='w-full'
-                    value={hasKeyProject ? keyProjectId : ''}
-                    onChange={(event) =>
-                      setTargetProjectId(Number(event.target.value))
-                    }
+                <div className='domestic-key-select-field'>
+                  <label htmlFor={`${createFieldId}-project`}>
+                    {t('Project')}
+                  </label>
+                  <Select
+                    items={projectOptions}
+                    value={hasKeyProject ? (keyProjectId ?? null) : null}
+                    onValueChange={(value) => {
+                      if (value !== null) setTargetProjectId(value)
+                    }}
                     disabled={create.isPending}
                   >
-                    {!hasKeyProject && (
-                      <NativeSelectOption value='' disabled>
-                        {t('No matching projects')}
-                      </NativeSelectOption>
-                    )}
-                    {props.projects.map((project) => (
-                      <NativeSelectOption key={project.id} value={project.id}>
-                        {projectNames.get(project.id)}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </label>
+                    <SelectTrigger
+                      id={`${createFieldId}-project`}
+                      className='w-full min-w-0'
+                    >
+                      <SelectValue placeholder={t('No matching projects')} />
+                    </SelectTrigger>
+                    <SelectContent
+                      alignItemWithTrigger={false}
+                      className='domestic-key-select-options'
+                    >
+                      <SelectGroup>
+                        {projectOptions.map(({ value, label }) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
               ) : (
                 <div className='domestic-key-project'>
                   <span>{t('Project')}</span>
                   <strong>{projectNames.get(keyProjectId ?? 0)}</strong>
                 </div>
               )}
-              <label>
-                {t('Expires at')}
-                <NativeSelect
-                  className='w-full'
+              <div className='domestic-key-select-field'>
+                <label htmlFor={`${createFieldId}-expiry`}>
+                  {t('Expires at')}
+                </label>
+                <Select
+                  items={expiryOptions}
                   value={expirySeconds}
-                  onChange={(event) =>
-                    setExpirySeconds(Number(event.target.value))
-                  }
+                  onValueChange={(value) => {
+                    if (value !== null) setExpirySeconds(value)
+                  }}
+                  disabled={create.isPending}
                 >
-                  <NativeSelectOption value={0}>
-                    {t('Never expires')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value={hourSeconds}>
-                    {t('1 hour')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value={daySeconds}>
-                    {t('1 Day')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value={7 * daySeconds}>
-                    {t('7 Days')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value={30 * daySeconds}>
-                    {t('30 days')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value={90 * daySeconds}>
-                    {t('90 days')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value={180 * daySeconds}>
-                    {t('180 days')}
-                  </NativeSelectOption>
-                  <NativeSelectOption value={365 * daySeconds}>
-                    {t('1 year')}
-                  </NativeSelectOption>
-                </NativeSelect>
-              </label>
+                  <SelectTrigger
+                    id={`${createFieldId}-expiry`}
+                    className='w-full min-w-0'
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent
+                    alignItemWithTrigger={false}
+                    className='domestic-key-select-options'
+                  >
+                    <SelectGroup>
+                      {expiryOptions.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
               {create.isError && (
                 <p role='alert'>{getServerErrorMessage(create.error)}</p>
               )}

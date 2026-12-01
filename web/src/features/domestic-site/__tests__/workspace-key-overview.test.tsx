@@ -13,6 +13,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { DomesticWorkspaceKeys } from '../workspace-keys'
@@ -185,14 +186,26 @@ test('an account admin can see a masked project key with no write actions', asyn
 
 test('an account owner can issue a project-owned key in a different project from the overview', async () => {
   openKeys('owner', 'key_scope=account&project_id=12')
+  const user = userEvent.setup()
   fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
   const dialog = within(
     await screen.findByRole('dialog', { name: 'Create API key' })
   )
   const project = dialog.getByRole('combobox', { name: 'Project' })
-  expect(project).toHaveValue('9')
+  expect(project).toHaveTextContent('Default project')
   expect(dialog.queryByRole('button', { name: 'Me' })).not.toBeInTheDocument()
-  fireEvent.change(project, { target: { value: '12' } })
+  project.focus()
+  await user.keyboard('{ArrowDown}')
+  const options = within(await screen.findByRole('listbox'))
+  expect(
+    options.getByRole('option', { name: 'Default project' })
+  ).toHaveAttribute('aria-selected', 'true')
+  await user.keyboard('{Escape}')
+  expect(project).toHaveFocus()
+  expect(project).toHaveAttribute('aria-expanded', 'false')
+  await user.click(project)
+  await user.click(await screen.findByRole('option', { name: 'Production' }))
+  expect(project).toHaveTextContent('Production')
   fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
     target: { value: 'Project integration' },
   })

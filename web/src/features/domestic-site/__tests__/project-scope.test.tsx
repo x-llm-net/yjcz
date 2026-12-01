@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { DomesticWorkspaceKeys } from '../workspace-keys'
@@ -315,6 +316,7 @@ test('identically named enterprise keys show their member or project owner', asy
 
 test('project keys show permanent and stored expiry dates and default to never expiring', async () => {
   openScope('keys', 'admin', 9, undefined, true)
+  const user = userEvent.setup()
   const permanent = await screen.findByRole('row', { name: /1111/ })
   const expired = screen.getByRole('row', { name: /2222/ })
   expect(within(permanent).getByText('Never expires')).toBeVisible()
@@ -331,9 +333,10 @@ test('project keys show permanent and stored expiry dates and default to never e
     target: { value: 'Trial' },
   })
   const expiry = dialog.getByRole('combobox', { name: 'Expires at' })
-  expect(expiry).toHaveDisplayValue('Never expires')
+  expect(expiry).toHaveTextContent('Never expires')
+  await user.click(expiry)
   expect(
-    within(expiry)
+    within(await screen.findByRole('listbox'))
       .getAllByRole('option')
       .map((option) => option.textContent)
   ).toEqual([
@@ -346,6 +349,7 @@ test('project keys show permanent and stored expiry dates and default to never e
     '180 days',
     '1 year',
   ])
+  await user.keyboard('{Escape}')
   fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
@@ -366,16 +370,15 @@ test.each([
   ['1 year', 1_931_536_000],
 ] as const)('submits the absolute expiry for %s', async (preset, expiry) => {
   openScope('keys', 'admin', 9, undefined, true)
+  const user = userEvent.setup()
   fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
   const dialog = within(screen.getByRole('dialog'))
   fireEvent.change(dialog.getByLabelText('Name'), {
     target: { value: 'Temporary' },
   })
   const select = dialog.getByRole('combobox', { name: 'Expires at' })
-  const option = within(select).getByRole<HTMLOptionElement>('option', {
-    name: preset,
-  })
-  fireEvent.change(select, { target: { value: option.value } })
+  await user.click(select)
+  await user.click(await screen.findByRole('option', { name: preset }))
   const now = vi.spyOn(Date, 'now').mockReturnValue(1_900_000_000_456)
   try {
     fireEvent.click(dialog.getByRole('button', { name: 'Create' }))

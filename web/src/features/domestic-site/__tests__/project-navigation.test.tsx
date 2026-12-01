@@ -188,9 +188,9 @@ test('the account key overview opens creation with the filtered project selected
   fireEvent.change(filter, { target: { value: '11' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create API key' }))
   const dialog = await screen.findByRole('dialog', { name: 'Create API key' })
-  expect(within(dialog).getByRole('combobox', { name: 'Project' })).toHaveValue(
-    '11'
-  )
+  expect(
+    within(dialog).getByRole('combobox', { name: 'Project' })
+  ).toHaveTextContent('Production')
   expect(router.state.location.search).toMatchObject({ key_scope: 'account' })
 })
 

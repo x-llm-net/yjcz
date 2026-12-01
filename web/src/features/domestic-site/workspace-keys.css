@@ -232,18 +232,27 @@
   gap: 26px;
 }
 
-.domestic-key-create-fields label {
+.domestic-key-create-fields label,
+.domestic-key-select-field {
   display: grid;
   gap: 5px;
   min-width: 0;
 }
 
 .domestic-key-create-fields input,
-.domestic-key-create-fields select {
+.domestic-key-select-field [data-slot='select-trigger'] {
   height: 36px;
   border-color: #d6d8e8;
   border-radius: 6px;
   font-size: 13px;
+}
+
+.domestic-key-select-field [data-slot='select-value'],
+.domestic-key-select-options [data-slot='select-item-text'] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .domestic-key-create-fields small {
@@ -251,7 +260,7 @@
 }
 
 .domestic-key-create-fields input:disabled,
-.domestic-key-create-fields select:disabled {
+.domestic-key-select-field [data-slot='select-trigger']:disabled {
   cursor: not-allowed;
   opacity: 0.58;
 }
