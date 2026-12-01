@@ -23,10 +23,12 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
@@ -78,6 +80,12 @@ export default function DomesticChannels(props: { userId: number }) {
   const [pagination, setPagination] = useState({ key: '', page: 1 })
   const [editor, setEditor] = useState<Editor>()
   const [passedTests, setPassedTests] = useState<Set<number>>(() => new Set())
+  const [testFailure, setTestFailure] = useState<{
+    channelName: string
+    model?: string
+    message: string
+    needsPrice: boolean
+  }>()
   const term = useDebounce(keyword.trim(), 250)
   const pageKey = `${searchField}|${term}|${type}|${status}`
   const page = pagination.key === pageKey ? pagination.page : 1
@@ -122,19 +130,33 @@ export default function DomesticChannels(props: { userId: number }) {
     }) => {
       const { action, channel } = request
       if (action === 'test') {
+        setTestFailure(undefined)
+        const firstModel = parseModelsString(channel.models)[0]
+        const testModel = getDomesticChannelPreset(channel)
+          ? firstModel
+          : channel.test_model?.trim() || firstModel
         await handleTestChannel(
           channel.id,
           {
             channelName: channel.name,
-            testModel: getDomesticChannelPreset(channel)
-              ? parseModelsString(channel.models)[0]
-              : undefined,
+            testModel,
+            silent: true,
           },
-          (passed) => {
+          (passed, _time, error, errorCode) => {
             setTestResult(channel.id, passed)
             if (passed) {
               void client.invalidateQueries({
                 queryKey: channelsQueryKeys.lists(),
+              })
+            } else {
+              const needsPrice = errorCode === 'model_price_error'
+              setTestFailure({
+                channelName: channel.name,
+                model: testModel,
+                message: needsPrice
+                  ? t('This model needs a price before it can be tested.')
+                  : error || t('Test failed'),
+                needsPrice,
               })
             }
           }
@@ -159,6 +181,7 @@ export default function DomesticChannels(props: { userId: number }) {
 
   function onSaved(channelId?: number) {
     if (editor?.channel) setTestResult(editor.channel.id, false)
+    setTestFailure(undefined)
     setEditor(undefined)
     if (channelId) {
       void client.invalidateQueries({
@@ -172,18 +195,57 @@ export default function DomesticChannels(props: { userId: number }) {
     <div className='grid gap-4'>
       <PageTitle
         title={t('Channel Management')}
-        description={t(
-          'Enabled channels can receive requests. Set customer prices in model management.'
-        )}
+        description={t('Test the connection before enabling.')}
       >
-        <Button
-          className='dc-primary'
-          onClick={() => setEditor({ preset: 'tokenhub' })}
-        >
-          <Plus aria-hidden='true' />
-          {t('Create Channel')}
-        </Button>
+        <div className='flex flex-wrap justify-end gap-2'>
+          <Button
+            variant='outline'
+            render={
+              <Link
+                to='/portal/$'
+                params={{ _splat: 'account/model-pricing' }}
+                search={{}}
+              />
+            }
+          >
+            {t('Model Pricing')}
+          </Button>
+          <Button
+            className='dc-primary'
+            onClick={() => setEditor({ preset: 'tokenhub' })}
+          >
+            <Plus aria-hidden='true' />
+            {t('Create Channel')}
+          </Button>
+        </div>
       </PageTitle>
+      {testFailure && (
+        <Alert variant='destructive'>
+          <AlertTitle>
+            {t('{{target}} test failed', {
+              target: testFailure.model
+                ? t('Channel {{name}} model {{model}}', {
+                    name: testFailure.channelName,
+                    model: testFailure.model,
+                  })
+                : t('Channel {{name}}', { name: testFailure.channelName }),
+            })}
+          </AlertTitle>
+          <AlertDescription className='flex flex-wrap gap-x-3'>
+            {testFailure.message}
+            {testFailure.needsPrice && (
+              <Link
+                to='/portal/$'
+                params={{ _splat: 'account/model-pricing' }}
+                search={testFailure.model ? { model: testFailure.model } : {}}
+                className='font-medium underline'
+              >
+                {t('Model Pricing')}
+              </Link>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       <div className='flex flex-wrap items-center gap-2'>
         <SearchBox
           value={keyword}

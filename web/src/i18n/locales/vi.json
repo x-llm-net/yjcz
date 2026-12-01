@@ -7267,6 +7267,7 @@
     "This model is billed by usage, but the administrator has not configured its pricing yet.": "Mô hình này được tính phí theo mức sử dụng, nhưng quản trị viên chưa cấu hình giá.",
     "This model is currently unavailable in the playground.": "Hiện chưa thể dùng mô hình này trong trang trải nghiệm.",
     "This model is not available in any group, or no group pricing information is configured.": "Mô hình này không khả dụng trong bất kỳ nhóm nào, hoặc thông tin giá nhóm chưa được cấu hình.",
+    "This model needs a price before it can be tested.": "Hãy đặt giá cho mô hình này rồi thử lại.",
     "This month": "Tháng này",
     "This OAuth provider still has linked users and cannot be deleted. Unbind all users first.": "Nhà cung cấp OAuth này vẫn còn người dùng liên kết nên không thể xóa. Hãy hủy liên kết tất cả người dùng trước.",
     "This OpenRouter Claude price derives cache-write usage from upstream cost and must be converted manually.": "Giá OpenRouter Claude này suy ra lượng ghi bộ nhớ đệm từ chi phí nhà cung cấp và cần chuyển đổi thủ công.",

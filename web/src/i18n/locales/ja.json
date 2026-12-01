@@ -7267,6 +7267,7 @@
     "This model is billed by usage, but the administrator has not configured its pricing yet.": "このモデルは使用量に基づいて課金されますが、管理者がまだ料金を設定していません。",
     "This model is currently unavailable in the playground.": "このモデルは現在プレイグラウンドで利用できません。",
     "This model is not available in any group, or no group pricing information is configured.": "このモデルはどのグループでも利用できないか、グループの料金情報が設定されていません。",
+    "This model needs a price before it can be tested.": "このモデルの料金を設定してから、再度テストしてください。",
     "This month": "今月",
     "This OAuth provider still has linked users and cannot be deleted. Unbind all users first.": "この OAuth プロバイダーには連携中のユーザーがいるため削除できません。先にすべてのユーザーの連携を解除してください。",
     "This OpenRouter Claude price derives cache-write usage from upstream cost and must be converted manually.": "このOpenRouter Claude料金は上流の費用からキャッシュ書き込み使用量を逆算するため、手動で変換してください。",

@@ -21,6 +21,7 @@ import {
   Activity,
   BookOpen,
   Building2,
+  Calculator,
   ChevronRight,
   CircleUserRound,
   FileText,
@@ -69,6 +70,7 @@ import { DomesticWorkspaceUsage } from './workspace-usage'
 import './portal-shell.css'
 
 const DomesticChannels = lazy(() => import('./workspace-channels'))
+const DomesticModelPricing = lazy(() => import('./workspace-model-pricing'))
 
 const consoleSections = [
   'overview',
@@ -84,6 +86,7 @@ const consoleSections = [
   'bank-reconciliation',
   'discounts',
   'channels',
+  'model-pricing',
 ] as const
 
 type Section = (typeof consoleSections)[number]
@@ -290,11 +293,21 @@ function ConsoleShell({ section }: { section: Section }) {
     content = <DomesticBankReconciliation />
   } else if (section === 'discounts') {
     content = <DomesticDiscounts />
-  } else if (section === 'channels') {
+  } else if (section === 'channels' || section === 'model-pricing') {
     content =
       user?.role === ROLE.SUPER_ADMIN ? (
         <Suspense fallback={<p role='status'>{t('Loading…')}</p>}>
-          <DomesticChannels key={user.id} userId={user.id} />
+          {section === 'channels' ? (
+            <DomesticChannels key={user.id} userId={user.id} />
+          ) : (
+            <DomesticModelPricing
+              key={user.id}
+              userId={user.id}
+              modelName={
+                location.searchParams.get('model')?.trim() || undefined
+              }
+            />
+          )}
         </Suspense>
       ) : (
         <div className='domestic-account-gate'>
@@ -421,6 +434,11 @@ function ConsoleShell({ section }: { section: Section }) {
           ? [
               { id: 'channels', text: t('Channel Management'), icon: Radio },
               {
+                id: 'model-pricing',
+                text: t('Model Pricing'),
+                icon: Calculator,
+              },
+              {
                 id: 'bank-reconciliation',
                 text: t('Bank reconciliation'),
                 icon: Building2,
@@ -459,19 +477,20 @@ function ConsoleShell({ section }: { section: Section }) {
         {user && accountScopedSections.has(section) && (
           <ConsoleAccountContext user={user} section={section} sidebar />
         )}
-        {section === 'channels' && user?.role === ROLE.SUPER_ADMIN && (
-          <div className='domestic-account-label'>
-            <Avatar className='domestic-account-avatar'>
-              <AvatarFallback>
-                <CircleUserRound aria-hidden='true' />
-              </AvatarFallback>
-            </Avatar>
-            <div className='domestic-account-identity'>
-              <strong>{user.display_name || user.username}</strong>
-              <span>{t('Super Admin')}</span>
+        {(section === 'channels' || section === 'model-pricing') &&
+          user?.role === ROLE.SUPER_ADMIN && (
+            <div className='domestic-account-label'>
+              <Avatar className='domestic-account-avatar'>
+                <AvatarFallback>
+                  <CircleUserRound aria-hidden='true' />
+                </AvatarFallback>
+              </Avatar>
+              <div className='domestic-account-identity'>
+                <strong>{user.display_name || user.username}</strong>
+                <span>{t('Super Admin')}</span>
+              </div>
             </div>
-          </div>
-        )}
+          )}
         <nav aria-label={t('Account management', { defaultValue: '账户管理' })}>
           {navigation.map(({ label, items }) => (
             <div
@@ -490,7 +509,12 @@ function ConsoleShell({ section }: { section: Section }) {
                       id === 'overview' ? 'account/profile' : `account/${id}`,
                   }}
                   search={(current: Record<string, unknown>) => {
-                    if (!user || id === 'recharge' || id === 'channels') {
+                    if (
+                      !user ||
+                      id === 'recharge' ||
+                      id === 'channels' ||
+                      id === 'model-pricing'
+                    ) {
                       return {}
                     }
                     return {

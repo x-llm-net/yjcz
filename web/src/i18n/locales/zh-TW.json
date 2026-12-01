@@ -7267,6 +7267,7 @@
     "This model is billed by usage, but the administrator has not configured its pricing yet.": "此模型按用量計費，但管理員尚未設定價格。",
     "This model is currently unavailable in the playground.": "此模型目前無法在體驗頁使用。",
     "This model is not available in any group, or no group pricing information is configured.": "此模型在任何分組中均不可用，或未設定分組定價資訊。",
+    "This model needs a price before it can be tested.": "請為此模型設定價格，再重新測試。",
     "This month": "本月獲得",
     "This OAuth provider still has linked users and cannot be deleted. Unbind all users first.": "該 OAuth 供應商仍有使用者綁定，無法刪除。請先解除所有使用者綁定。",
     "This OpenRouter Claude price derives cache-write usage from upstream cost and must be converted manually.": "此 OpenRouter Claude 定價根據上游費用反推快取寫入用量，需要手動轉換。",
