@@ -28,6 +28,7 @@ import {
   ChevronRight,
   Download,
   Filter,
+  Info,
   Plus,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -188,6 +189,157 @@ const beijingDate = new Intl.DateTimeFormat('sv-SE', {
   day: '2-digit',
 })
 
+function BillingMonths(props: {
+  userId: number
+  path: string
+  currentMonth: string
+  selectedMonth: string
+  canRead: boolean
+  onSelect: (month: string) => void
+  onViewDetails: () => void
+}) {
+  const { t } = useTranslation()
+  const previousMonth = dayjs(`${props.currentMonth}-01`)
+    .subtract(1, 'month')
+    .format('YYYY-MM')
+  const months = [props.currentMonth, previousMonth]
+  const monthly = useQuery({
+    queryKey: ['domestic-billing-months', props.userId, props.path, ...months],
+    enabled: props.canRead,
+    queryFn: ({ signal }) =>
+      Promise.all(
+        months.map(async (month) => {
+          const start = `${month}-01`
+          const end = dayjs(start).add(1, 'month').format('YYYY-MM-DD')
+          const { data } = await api.get<Result<Usage>>(props.path, {
+            signal,
+            skipErrorHandler: true,
+            params: {
+              start_timestamp: Date.parse(`${start}T00:00:00+08:00`) / 1000,
+              end_timestamp: Date.parse(`${end}T00:00:00+08:00`) / 1000,
+              skip_filter_options: true,
+              page: 1,
+              page_size: 1,
+            },
+          })
+          const totals = requireServerSuccess(data).data
+          if (!totals) throw new Error('Invalid response')
+          return { month, totals }
+        })
+      ),
+  })
+  const current = monthly.data?.[0]?.totals
+
+  return (
+    <>
+      <div className='dc-bills-current'>
+        <h2>{t('Current month')}</h2>
+        <Metrics
+          items={[
+            {
+              label: t('Charges'),
+              value: current ? formatLogQuota(current.charged_quota) : '—',
+              icon: <ArrowUpRight aria-hidden='true' />,
+            },
+            {
+              label: t('Refunds'),
+              value: current ? formatLogQuota(current.refunded_quota) : '—',
+              icon: <ArrowDownLeft aria-hidden='true' />,
+            },
+            {
+              label: t('Net charges'),
+              value: current ? formatLogQuota(current.net_quota) : '—',
+              icon: <Calculator aria-hidden='true' />,
+            },
+          ]}
+        />
+        <p className='dc-bills-note'>
+          <Info size={13} aria-hidden='true' />
+          {t('Totals update as charges and refunds are recorded.')}
+        </p>
+      </div>
+      <div className='dc-bills-section'>
+        <h2>{t('Monthly statements')}</h2>
+        <Panel className='dc-bills-monthly'>
+          <div className='dc-bills-toolbar'>
+            <label className='dc-bills-month'>
+              <span>{t('Billing month')}</span>
+              <Input
+                type='month'
+                value={props.selectedMonth}
+                onChange={(event) => props.onSelect(event.target.value)}
+              />
+            </label>
+          </div>
+          {monthly.isPending && props.canRead && (
+            <p role='status' className='dc-bills-note'>
+              {t('Loading…')}
+            </p>
+          )}
+          {monthly.isError && (
+            <p role='alert' className='dc-bills-note'>
+              {getServerErrorMessage(monthly.error)}
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => void monthly.refetch()}
+              >
+                {t('Retry')}
+              </Button>
+            </p>
+          )}
+          {monthly.data && (
+            <div
+              className='dc-bills-table-scroll'
+              role='region'
+              tabIndex={0}
+              aria-label={t('Monthly statements')}
+            >
+              <Table withContainer={false} aria-label={t('Monthly statements')}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('Billing month')}</TableHead>
+                    <TableHead>{t('Charges')}</TableHead>
+                    <TableHead>{t('Refunds')}</TableHead>
+                    <TableHead>{t('Net charges')}</TableHead>
+                    <TableHead>{t('Actions')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {monthly.data.map(({ month, totals }) => (
+                    <TableRow key={month}>
+                      <TableCell>{month.replace('-', '/')}</TableCell>
+                      <TableCell>
+                        {formatLogQuota(totals.charged_quota)}
+                      </TableCell>
+                      <TableCell>
+                        {formatLogQuota(totals.refunded_quota)}
+                      </TableCell>
+                      <TableCell>{formatLogQuota(totals.net_quota)}</TableCell>
+                      <TableCell>
+                        <Button
+                          size='sm'
+                          variant='link'
+                          onClick={() => {
+                            props.onSelect(month)
+                            props.onViewDetails()
+                          }}
+                        >
+                          {t('View details')}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </Panel>
+      </div>
+    </>
+  )
+}
+
 function UsageIdFilter(props: {
   id: 'usage-request-id' | 'usage-task-id'
   label: string
@@ -337,6 +489,7 @@ export function DomesticWorkspaceUsage(props: {
   const end = report?.end ?? defaultEnd
   const startInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLSelectElement>(null)
+  const billingDetails = useRef<HTMLHeadingElement>(null)
   const [pageSize, setPageSize] = useState(20)
   const projectNames = new Map(
     projects.map((item) => [
@@ -357,6 +510,7 @@ export function DomesticWorkspaceUsage(props: {
     ? Date.parse(`${end}T00:00:00+08:00`) / 1000 + daySeconds
     : undefined
   const showDailyTrend =
+    usageMode &&
     startTimestamp !== undefined &&
     endTimestamp !== undefined &&
     !invalidRange &&
@@ -585,13 +739,28 @@ export function DomesticWorkspaceUsage(props: {
     dateStyle: 'short',
     timeStyle: 'medium',
   })
-  const netCharges = {
-    label: t('Net charges'),
-    value: result ? formatLogQuota(result.net_quota) : '',
-    icon: <Calculator size={16} aria-hidden='true' />,
-  }
+  const exportButton = (
+    <Button
+      variant='outline'
+      disabled={!canRead || invalidRange || !result || exportCsv.isPending}
+      aria-busy={exportCsv.isPending}
+      onClick={() => exportCsv.mutate()}
+    >
+      <Download aria-hidden='true' size={16} />
+      {exportCsv.isPending
+        ? t('Exporting CSV…', { defaultValue: '正在导出 CSV…' })
+        : t('Export CSV', { defaultValue: '导出 CSV' })}
+    </Button>
+  )
   return (
-    <section className={usageMode ? 'dc dc-usage' : 'dc'}>
+    <section className={usageMode ? 'dc dc-usage' : 'dc dc-bills'}>
+      {!usageMode && (
+        <p className='dc-breadcrumb'>
+          {t('Account management')}
+          <ChevronRight size={12} aria-hidden='true' />
+          <b>{t('Bills')}</b>
+        </p>
+      )}
       <PageTitle
         title={usageMode ? t('Usage analytics') : t('Bills')}
         description={
@@ -599,7 +768,7 @@ export function DomesticWorkspaceUsage(props: {
             ? t('Recorded usage and billing for API keys in your projects.', {
                 defaultValue: '账户下项目密钥的实际用量与计费流水。',
               })
-            : t('Totals update as charges and refunds are recorded.')
+            : undefined
         }
       >
         {usageMode && !focusedReceipt && (
@@ -629,18 +798,35 @@ export function DomesticWorkspaceUsage(props: {
             </Button>
           </div>
         )}
-        <Button
-          variant='outline'
-          disabled={!canRead || invalidRange || !result || exportCsv.isPending}
-          aria-busy={exportCsv.isPending}
-          onClick={() => exportCsv.mutate()}
-        >
-          <Download aria-hidden='true' size={16} />
-          {exportCsv.isPending
-            ? t('Exporting CSV…', { defaultValue: '正在导出 CSV…' })
-            : t('Export CSV', { defaultValue: '导出 CSV' })}
-        </Button>
+        {usageMode && exportButton}
       </PageTitle>
+      {!usageMode && !focusedReceipt && (
+        <BillingMonths
+          userId={props.userId}
+          path={path}
+          currentMonth={monthLabel(now)}
+          selectedMonth={billingMonth}
+          canRead={canRead}
+          onSelect={(month) => {
+            const firstDay = month ? `${month}-01` : ''
+            setReport({
+              start: firstDay,
+              end: firstDay
+                ? dayjs(firstDay).endOf('month').format('YYYY-MM-DD')
+                : '',
+            })
+          }}
+          onViewDetails={() => billingDetails.current?.focus()}
+        />
+      )}
+      {!usageMode && (
+        <div className='dc-bills-details-heading'>
+          <h2 ref={billingDetails} tabIndex={-1}>
+            {t('Consumption details')}
+          </h2>
+          {exportButton}
+        </div>
+      )}
       {exportCsv.isError && (
         <p role='alert'>
           {getServerErrorMessage(exportCsv.error, t('Failed to export logs'))}
@@ -671,7 +857,7 @@ export function DomesticWorkspaceUsage(props: {
           </Button>
         </div>
       )}
-      <Panel className={usageMode ? 'dc-usage-filters' : ''}>
+      <Panel className={usageMode ? 'dc-usage-filters' : 'dc-bills-filters'}>
         <div
           id='domestic-usage-controls'
           hidden={!showControls && workspace.isSuccess && scope.canRead}
@@ -733,7 +919,7 @@ export function DomesticWorkspaceUsage(props: {
                     ))}
                   </NativeSelect>
                 </label>
-                {!usageMode && (
+                {!usageMode && focusedReceipt && (
                   <label className='grid gap-1 text-sm'>
                     {t('Billing month')}
                     <Input
@@ -1088,7 +1274,7 @@ export function DomesticWorkspaceUsage(props: {
                   )}
                 </p>
               )}
-              {usageMode ? (
+              {usageMode && (
                 <dl className='dc-usage-summary'>
                   <div>
                     <dt>{t('Net charges')}</dt>
@@ -1104,22 +1290,6 @@ export function DomesticWorkspaceUsage(props: {
                     </dd>
                   </div>
                 </dl>
-              ) : (
-                <Metrics
-                  items={[
-                    {
-                      label: t('Charges', { defaultValue: '扣费' }),
-                      value: formatLogQuota(result.charged_quota),
-                      icon: <ArrowUpRight size={16} />,
-                    },
-                    {
-                      label: t('Refunds', { defaultValue: '退款' }),
-                      value: formatLogQuota(result.refunded_quota),
-                      icon: <ArrowDownLeft size={16} />,
-                    },
-                    netCharges,
-                  ]}
-                />
               )}
               {usageMode && !focusedReceipt && !showDailyTrend && (
                 <div className='dc-usage-trend-hint'>
@@ -1132,7 +1302,7 @@ export function DomesticWorkspaceUsage(props: {
                   )}
                 </div>
               )}
-              {result.daily && (hasDailyCosts || !usageMode) && (
+              {usageMode && result.daily && hasDailyCosts && (
                 <WorkspaceUsageTrend
                   rows={result.daily}
                   onViewDate={(date) => {
@@ -1245,19 +1415,29 @@ export function DomesticWorkspaceUsage(props: {
                     </Table>
                   </Panel>
                 )}
-              <Panel className={usageMode ? 'dc-usage-records' : ''}>
+              <Panel
+                className={usageMode ? 'dc-usage-records' : 'dc-bills-records'}
+              >
                 {usageMode && (
                   <header className='dc-usage-records-header'>
                     <h2>{t('API usage records')}</h2>
                   </header>
                 )}
                 <div
-                  className={usageMode ? 'dc-usage-records-scroll' : undefined}
-                  tabIndex={usageMode ? 0 : undefined}
-                  role={usageMode ? 'region' : undefined}
-                  aria-label={usageMode ? t('API usage records') : undefined}
+                  className={
+                    usageMode
+                      ? 'dc-usage-records-scroll'
+                      : 'dc-bills-table-scroll'
+                  }
+                  tabIndex={0}
+                  role='region'
+                  aria-label={
+                    usageMode
+                      ? t('API usage records')
+                      : t('Consumption details')
+                  }
                 >
-                  <Table withContainer={!usageMode}>
+                  <Table withContainer={false}>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('Time')}</TableHead>

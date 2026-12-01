@@ -18,6 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import {
   act,
   fireEvent,
   render,
@@ -224,7 +231,7 @@ test('opening a scoped project list shows the authorized enterprise after a refr
   window.history.replaceState(
     null,
     '',
-    '/portal/account/projects?account_id=28&project_id=9'
+    '/portal/account/projects?account_id=28&project_id=9&create_project=1'
   )
   const ok = (data: unknown) => ({ data: { success: true, data } })
   transport.get.mockImplementation(async (path: string) => {
@@ -271,6 +278,7 @@ test('opening a scoped project list shows the authorized enterprise after a refr
     expect(
       screen.queryByRole('button', { name: '新建项目' })
     ).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   } finally {
     window.history.replaceState(null, '', original)
   }
@@ -411,8 +419,12 @@ test('a project administrator can edit a non-default project and retry a duplica
   )
 })
 
-test('an enterprise administrator creates a project in the selected enterprise', async () => {
+test('the topbar project link opens the authorized enterprise dialog and clears the request on dismissal or creation', async () => {
   const ok = (data: unknown) => ({ data: { success: true, data } })
+  let releaseEnterprise!: (response: ReturnType<typeof ok>) => void
+  const enterprisePending = new Promise<ReturnType<typeof ok>>((resolve) => {
+    releaseEnterprise = resolve
+  })
   transport.get.mockImplementation(async (path: string) => {
     if (path === '/api/domestic/workspaces') {
       return ok([
@@ -433,11 +445,7 @@ test('an enterprise administrator creates a project in the selected enterprise',
       })
     }
     if (path === '/api/domestic/workspaces/2') {
-      return ok({
-        account: { id: 2 },
-        membership: { role: 'admin' },
-        projects: [],
-      })
+      return enterprisePending
     }
     if (path === '/api/domestic/workspaces/2/enterprise/members') {
       return ok({
@@ -455,9 +463,20 @@ test('an enterprise administrator creates a project in the selected enterprise',
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  const history = createMemoryHistory({
+    initialEntries: ['/portal/account/projects'],
+  })
+  const root = createRootRoute()
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: '/portal/account/projects',
+    component: () => <DomesticWorkspacePage projects userId={23} />,
+  })
+  const router = createRouter({ routeTree: root.addChildren([route]), history })
+  await router.load()
   render(
     <QueryClientProvider client={client}>
-      <DomesticWorkspacePage projects userId={23} />
+      <RouterProvider router={router} />
     </QueryClientProvider>
   )
   fireEvent.click(await screen.findByRole('button', { name: '新建项目' }))
@@ -470,11 +489,22 @@ test('an enterprise administrator creates a project in the selected enterprise',
     )
   ).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
-  fireEvent.change(
-    await screen.findByRole('combobox', { name: 'Workspaces' }),
-    { target: { value: '2' } }
-  )
-  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }))
+  const createProjectUrl =
+    '/portal/account/projects?account_id=2&create_project=1'
+  await act(async () => history.push(createProjectUrl))
+  expect(await screen.findByText('Loading…')).toBeVisible()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await act(async () => {
+    releaseEnterprise(
+      ok({ account: { id: 2 }, membership: { role: 'admin' }, projects: [] })
+    )
+  })
+  expect(await screen.findByRole('dialog', { name: '新建项目' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(history.location.search).toBe('?account_id=2')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await act(async () => history.push(createProjectUrl))
+  expect(await screen.findByRole('dialog', { name: '新建项目' })).toBeVisible()
   fireEvent.change(screen.getByRole('textbox', { name: '项目名称' }), {
     target: { value: 'Enterprise research' },
   })
@@ -491,4 +521,6 @@ test('an enterprise administrator creates a project in the selected enterprise',
       expect.anything()
     )
   )
+  await waitFor(() => expect(history.location.search).toBe('?account_id=2'))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

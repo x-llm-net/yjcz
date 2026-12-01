@@ -230,12 +230,24 @@ test('member search combines with role and invitation tabs search their own rows
   expect(screen.getByRole('cell', { name: /小林 SouthDev/ })).toBeVisible()
   expect(screen.queryByRole('cell', { name: 'NorthLead' })).toBeNull()
   fireEvent.change(memberSearch, { target: { value: ' NORTH ' } })
-  fireEvent.change(screen.getByRole('combobox', { name: 'Role' }), {
-    target: { value: 'member' },
-  })
+  const filter = screen.getByRole('button', { name: 'Role' })
+  fireEvent.click(filter)
+  const roleOptions = within(screen.getByRole('dialog', { name: 'Role' }))
+  const memberFilter = roleOptions.getByRole('checkbox', { name: 'Member' })
+  const ownerFilter = roleOptions.getByRole('checkbox', { name: 'Owner' })
+  expect(
+    roleOptions.getByRole('checkbox', { name: 'Administrator' })
+  ).not.toBeChecked()
+  fireEvent.click(memberFilter)
   expect(screen.getByRole('cell', { name: /小林 NorthDev/ })).toBeVisible()
   expect(screen.queryByRole('cell', { name: 'NorthLead' })).toBeNull()
   expect(screen.queryByRole('cell', { name: /SouthDev/ })).toBeNull()
+  fireEvent.click(ownerFilter)
+  expect(screen.getByRole('cell', { name: 'NorthLead' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: /小林 NorthDev/ })).toBeVisible()
+  expect(memberFilter).toBeChecked()
+  expect(ownerFilter).toBeChecked()
+  fireEvent.click(filter)
   expect(screen.getByRole('button', { name: 'All members (3)' })).toBeVisible()
 
   fireEvent.click(
@@ -348,9 +360,13 @@ test('changing or clearing member filters returns to page one and keeps the sele
   expect(previous).toBeDisabled()
 
   fireEvent.click(next)
-  fireEvent.change(screen.getByRole('combobox', { name: 'Role' }), {
-    target: { value: 'member' },
-  })
+  const filter = screen.getByRole('button', { name: 'Role' })
+  fireEvent.click(filter)
+  const memberFilter = within(
+    screen.getByRole('dialog', { name: 'Role' })
+  ).getByRole('checkbox', { name: 'Member' })
+  fireEvent.click(memberFilter)
+  fireEvent.click(filter)
   expect(screen.getByRole('cell', { name: 'Employee 1' })).toBeVisible()
   expect(previous).toBeDisabled()
 
@@ -360,6 +376,16 @@ test('changing or clearing member filters returns to page one and keeps the sele
   expect(previous).toBeDisabled()
   expect(pageSize).toHaveValue('10')
   expect(screen.getByRole('button', { name: 'All members (25)' })).toBeVisible()
+  fireEvent.click(next)
+  fireEvent.click(filter)
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: 'Role' })).getByRole('checkbox', {
+      name: 'Member',
+    })
+  )
+  expect(screen.getByRole('cell', { name: 'Team owner' })).toBeVisible()
+  expect(previous).toBeDisabled()
+  expect(pageSize).toHaveValue('10')
 })
 
 test('the join date column sorts members before pagination and keeps tied dates stable', async () => {

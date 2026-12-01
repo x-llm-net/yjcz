@@ -19,7 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
+  ChevronDown,
   ChevronRight,
+  Funnel,
   Plus,
   RefreshCw,
   UserRound,
@@ -30,8 +32,14 @@ import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import {
@@ -502,7 +510,7 @@ function EnterpriseMembers(props: {
   const cache = useQueryClient()
   const [tab, setTab] = useState('members')
   const [search, setSearch] = useState('')
-  const [role, setRole] = useState('')
+  const [roles, setRoles] = useState<WorkspaceChoice['role'][]>([])
   const [joinedDescending, setJoinedDescending] = useState(false)
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
@@ -628,7 +636,7 @@ function EnterpriseMembers(props: {
   const query = search.trim().toLowerCase()
   const filteredMembers = members.filter(
     (member) =>
-      (!role || member.role === role) &&
+      (roles.length === 0 || roles.includes(member.role)) &&
       (member.username.toLowerCase().includes(query) ||
         member.display_name?.toLowerCase().includes(query))
   )
@@ -700,25 +708,49 @@ function EnterpriseMembers(props: {
           placeholder={searchLabels[tab]}
         />
         {tab === 'members' && (
-          <label className='flex items-center gap-2'>
-            {t('Role')}
-            <NativeSelect
-              className='w-max [&>select]:w-auto'
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant='outline'
+                  className='gap-1.5 rounded-md border-slate-200 bg-white px-2.5 text-[13px] font-normal text-slate-700 hover:bg-slate-50'
+                />
+              }
             >
-              <NativeSelectOption value=''>{t('All')}</NativeSelectOption>
-              <NativeSelectOption value='owner'>
-                {t('Owner')}
-              </NativeSelectOption>
-              <NativeSelectOption value='admin'>
-                {t('Administrator')}
-              </NativeSelectOption>
-              <NativeSelectOption value='member'>
-                {t('Member')}
-              </NativeSelectOption>
-            </NativeSelect>
-          </label>
+              <Funnel aria-hidden='true' />
+              {t('Role')}
+              <ChevronDown
+                className='size-3 text-slate-400'
+                aria-hidden='true'
+              />
+            </PopoverTrigger>
+            <PopoverContent
+              align='start'
+              sideOffset={6}
+              aria-label={t('Role')}
+              className='w-44 gap-0 rounded-md border border-slate-200 bg-white p-1 text-[13px] text-slate-700 shadow-lg ring-0'
+            >
+              {(['owner', 'admin', 'member'] as const).map((item) => (
+                <label
+                  key={item}
+                  className='flex cursor-pointer items-center gap-2.5 rounded-sm px-2 py-2 hover:bg-slate-50'
+                >
+                  <Checkbox
+                    className='size-3.5 rounded-[3px] border-slate-300 data-checked:border-[#6e29f6] data-checked:bg-[#6e29f6] data-checked:text-white'
+                    checked={roles.includes(item)}
+                    onCheckedChange={(checked) =>
+                      setRoles((current) =>
+                        checked
+                          ? [...current, item]
+                          : current.filter((selected) => selected !== item)
+                      )
+                    }
+                  />
+                  <span>{roleNames[item]}</span>
+                </label>
+              ))}
+            </PopoverContent>
+          </Popover>
         )}
         <Button
           size='sm'
@@ -745,7 +777,7 @@ function EnterpriseMembers(props: {
         <DataTable
           headers={[t('Member'), t('Role'), t('Joined at'), t('Actions')]}
           empty={t('No matching members')}
-          paginationScope={JSON.stringify([query, role, joinedDescending])}
+          paginationScope={JSON.stringify([query, roles, joinedDescending])}
           sort={{
             column: 2,
             direction: joinedDescending ? 'descending' : 'ascending',

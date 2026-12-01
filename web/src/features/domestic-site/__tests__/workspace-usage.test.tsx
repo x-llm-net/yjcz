@@ -251,7 +251,7 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   )
   const month = await screen.findByLabelText('Billing month')
   expect(month).toHaveValue('2028-03')
-  expect(screen.getByLabelText('Start')).toHaveValue('2028-03-01')
+  expect(await screen.findByLabelText('Start')).toHaveValue('2028-03-01')
   expect(screen.getByLabelText('End')).toHaveValue('2028-03-31')
   expect(
     screen.getByText('Totals update as charges and refunds are recorded.')
@@ -266,7 +266,6 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
         params: expect.objectContaining({
           start_timestamp: Date.parse('2028-01-31T16:00:00Z') / 1000,
           end_timestamp: Date.parse('2028-02-29T16:00:00Z') / 1000,
-          daily: true,
           page: 1,
         }),
       })
@@ -683,7 +682,10 @@ test('applied member, key, model and receipt filters constrain totals, rows and 
     })
     const button = screen.getByRole('button', { name: /CSV/ })
     await waitFor(() => expect(button).toBeEnabled())
-    expect(screen.getByText(formatLogQuota(100000))).toBeVisible()
+    const monthly = await screen.findByRole('table', {
+      name: 'Monthly statements',
+    })
+    expect(within(monthly).getAllByText(formatLogQuota(100000))).toHaveLength(2)
     const apply = screen.getByRole('button', { name: 'Apply' })
     expect(apply).toBeDisabled()
     const member = screen.getByRole('combobox', { name: 'Member' })
@@ -715,7 +717,9 @@ test('applied member, key, model and receipt filters constrain totals, rows and 
     fireEvent.click(apply)
     expect(await screen.findByText('Request-42')).toBeVisible()
     expect(screen.getByRole('cell', { name: 'task_47' })).toBeVisible()
-    expect(screen.getAllByText(formatLogQuota(42000))).toHaveLength(2)
+    const details = screen.getByRole('region', { name: 'Consumption details' })
+    expect(within(details).getByText(formatLogQuota(42000))).toBeVisible()
+    expect(within(monthly).getAllByText(formatLogQuota(100000))).toHaveLength(2)
     expect(request).toHaveValue('Request-42')
     fireEvent.click(button)
     await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'))
@@ -745,7 +749,11 @@ test('applied member, key, model and receipt filters constrain totals, rows and 
       href: 'blob:usage-export',
     })
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(await screen.findByText(formatLogQuota(100000))).toBeVisible()
+    await waitFor(() =>
+      expect(within(monthly).getAllByText(formatLogQuota(100000))).toHaveLength(
+        2
+      )
+    )
     expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('21')
     expect(screen.getByLabelText('Billing month')).toHaveValue('2028-02')
     expect(screen.getByRole('combobox', { name: 'Member' })).toHaveValue('0')

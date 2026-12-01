@@ -23,6 +23,8 @@ import { DomesticPortalLayout, DomesticPortalPage } from '../portal-shell'
 const transport = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: transport }))
 
+vi.mock('../workspace-recharge', () => ({ DomesticRecharge: () => null }))
+
 vi.mock('../workspace-usage', () => ({ DomesticWorkspaceUsage: () => null }))
 
 async function openUsagePage(
@@ -149,7 +151,7 @@ test('a workspace member follows the sidebar key link to their selected project'
   )
   expect(screen.getByRole('link', { name: '账户充值' })).toHaveAttribute(
     'href',
-    '/portal/account/recharge?account_id=28&project_id=9'
+    '/portal/account/recharge'
   )
 })
 
@@ -215,10 +217,17 @@ test('changing the header project updates account navigation links', async () =>
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage()
   const header = within(await screen.findByRole('banner'))
-  const project = await header.findByRole('combobox', { name: 'Project' })
-  await waitFor(() => expect(project).toHaveValue('9'))
-  fireEvent.change(project, { target: { value: '11' } })
-  await waitFor(() => expect(project).toHaveValue('11'))
+  const project = await header.findByRole('button', { name: /Project: Studio/ })
+  fireEvent.click(project)
+  const menu = await screen.findByRole('dialog', { name: 'Project' })
+  expect(within(menu).getByRole('button', { name: 'Studio' })).toHaveAttribute(
+    'aria-current',
+    'true'
+  )
+  fireEvent.click(within(menu).getByRole('button', { name: 'Production' }))
+  expect(
+    await header.findByRole('button', { name: /Project: Production/ })
+  ).toHaveAttribute('aria-expanded', 'false')
   expect(
     screen.getByRole('link', { name: 'Basic Information' })
   ).toHaveAttribute(
@@ -231,13 +240,37 @@ test('changing the header account replaces the previous project with the new def
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage('/portal/account/keys?account_id=28&project_id=9')
   const header = within(screen.getAllByRole('banner')[0])
-  const account = header.getByRole('combobox', { name: 'Workspaces' })
-  await waitFor(() => expect(account).toHaveValue('28'))
-  expect(header.getByRole('option', { name: 'Research account' })).toBeVisible()
-  fireEvent.change(account, { target: { value: '5' } })
-  await waitFor(() => expect(account).toHaveValue('5'))
-  expect(header.getByRole('combobox', { name: 'Project' })).toHaveValue('12')
-  expect(header.getByRole('option', { name: 'Own account' })).toBeVisible()
+  const account = await header.findByRole('button', {
+    name: /Account: Research account/,
+  })
+  fireEvent.click(account)
+  const menu = await screen.findByRole('dialog', { name: 'Account management' })
+  expect(within(menu).queryByRole('link', { name: /Recharge/ })).toBeNull()
+  fireEvent.click(within(menu).getByRole('button', { name: 'Switch' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Switch workspace' })
+  fireEvent.click(within(dialog).getByRole('radio', { name: /Own account/ }))
+  fireEvent.click(
+    within(dialog).getByRole('button', { name: 'Confirm switch' })
+  )
+  expect(
+    await header.findByRole('button', { name: /Account: Own account/ })
+  ).toBeVisible()
+  expect(
+    await header.findByRole('button', { name: /Project: Default project/ })
+  ).toBeVisible()
+})
+
+test('recharge keeps the owning account in the sidebar and top bar', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  await openUsagePage('/portal/account/recharge')
+  expect(
+    await within(screen.getByRole('complementary')).findByText('Own account')
+  ).toBeVisible()
+  expect(
+    within(screen.getByRole('banner')).getByRole('button', {
+      name: /Account: Own account/,
+    })
+  ).toBeVisible()
 })
 
 test('guest navigation opens the unscoped account pages', async () => {

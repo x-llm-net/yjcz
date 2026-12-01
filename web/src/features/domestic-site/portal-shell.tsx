@@ -41,21 +41,19 @@ import { useTranslation } from 'react-i18next'
 
 import { HtmlContent } from '@/components/html-content'
 import { SignOutDialog } from '@/components/sign-out-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DomesticAuthPage } from './auth-page'
+import { ConsoleAccountContext } from './console-account-context'
 import { DomesticConsolePages } from './console-pages'
 import { getDomesticPreview } from './demo-access'
 import { DomesticPlaygroundPage } from './playground-page'
 import { DomesticPublicPages } from './public-pages'
-import { useProjectScope, useProjectScopeLocation } from './use-project-scope'
-import { workspaceAccountName } from './workspace-account-name'
+import { useProjectScopeLocation } from './use-project-scope'
 import { DomesticCampaigns } from './workspace-campaigns'
 import { DomesticDiscounts } from './workspace-discounts'
 import { DomesticWorkspaceEnterprise } from './workspace-enterprise'
@@ -95,147 +93,11 @@ const accountScopedSections = new Set([
   'keys',
   'usage',
   'bills',
+  'recharge',
 ])
 
 function isConsoleSection(section: string): section is Section {
   return consoleSections.some((candidate) => candidate === section)
-}
-
-function ConsoleAccountContext({
-  userId,
-  section,
-  sidebar = false,
-}: {
-  userId: number
-  section: string
-  sidebar?: boolean
-}) {
-  const { t } = useTranslation()
-  const user = useAuthStore((state) => state.auth.user)
-  const scope = useProjectScope(userId, false)
-  const account = scope.workspace.data?.account
-  const chosenId = scope.accountId ?? account?.id
-  const choices = scope.choices.data ?? []
-  const chosen = choices.find((choice) => choice.id === chosenId)
-  const kind = chosen?.kind ?? account?.kind
-  const unnamed = t('Unnamed account')
-  const current = account
-    ? { ...chosen, ...account, name: account.name || chosen?.name }
-    : chosen
-  let accountLabel = t('Loading…')
-  if (scope.workspace.isError) accountLabel = t('Account not found')
-  else if (current) {
-    accountLabel = workspaceAccountName(
-      current,
-      unnamed,
-      scope.isOwner ? user : null
-    )
-  }
-  const AccountIcon = kind === 'enterprise' ? Building2 : CircleUserRound
-  const avatar = (
-    <Avatar className='domestic-account-avatar' size={sidebar ? 'lg' : 'sm'}>
-      {account?.avatar && <AvatarImage src={account.avatar} alt='' />}
-      <AvatarFallback>
-        <AccountIcon aria-hidden='true' />
-      </AvatarFallback>
-    </Avatar>
-  )
-
-  if (sidebar) {
-    if (
-      section === 'keys' &&
-      scope.project &&
-      scope.searchParams.get('key_scope') !== 'account'
-    ) {
-      return (
-        <div className='domestic-account-label domestic-project-label'>
-          <FolderOpen size={16} aria-hidden='true' />
-          <strong>
-            {scope.project.is_default
-              ? t('Default project')
-              : scope.project.name}
-          </strong>
-        </div>
-      )
-    }
-    return (
-      <div className='domestic-account-label'>
-        {avatar}
-        <div className='domestic-account-identity'>
-          <strong title={accountLabel}>{accountLabel}</strong>
-          {scope.isOwner && current && !scope.workspace.isError && (
-            <span>{t('Default account')}</span>
-          )}
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className='domestic-scope'>
-      <div className='domestic-scope-account'>
-        {avatar}
-        <NativeSelect
-          size='sm'
-          aria-label={t('Workspaces')}
-          className='domestic-scope-select'
-          value={chosen?.id ?? ''}
-          disabled={choices.length === 0}
-          onChange={(event) => {
-            const next = choices.find(
-              (choice) => choice.id === Number(event.target.value)
-            )
-            if (next) scope.select(next.role === 'owner' ? undefined : next.id)
-          }}
-        >
-          {!chosen && (
-            <NativeSelectOption value='' disabled>
-              {accountLabel}
-            </NativeSelectOption>
-          )}
-          {choices.map((choice) => (
-            <NativeSelectOption key={choice.id} value={choice.id}>
-              {choice.id === chosenId
-                ? accountLabel
-                : workspaceAccountName(
-                    choice,
-                    unnamed,
-                    choice.role === 'owner' ? user : null
-                  )}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </div>
-      {scope.projects.length > 0 && (
-        <div className='domestic-scope-project'>
-          <span aria-hidden='true'>/</span>
-          <FolderOpen aria-hidden='true' />
-          <NativeSelect
-            size='sm'
-            aria-label={t('Project')}
-            className='domestic-scope-select'
-            value={scope.project?.id ?? ''}
-            onChange={(event) => {
-              scope.select(scope.accountId, Number(event.target.value))
-            }}
-          >
-            {!scope.project && (
-              <NativeSelectOption value='' disabled>
-                {scope.workspace.isPending
-                  ? t('Loading…')
-                  : t('No matching projects')}
-              </NativeSelectOption>
-            )}
-            {scope.projects.map((project) => (
-              <NativeSelectOption key={project.id} value={project.id}>
-                {project.is_default ? t('Default project') : project.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-      )}
-    </div>
-  )
 }
 
 export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
@@ -347,9 +209,13 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
               </Button>
             )}
             {console && user && accountScoped && (
-              <ConsoleAccountContext userId={user.id} section={section} />
+              <ConsoleAccountContext
+                user={user}
+                section={section}
+                onSignOut={() => setSignOutOpen(true)}
+              />
             )}
-            {console && user && (
+            {console && user && !accountScoped && (
               <Button
                 variant='ghost'
                 className='domestic-sign-out'
@@ -573,7 +439,7 @@ function ConsoleShell({ section }: { section: Section }) {
         data-open={sidebarOpen}
       >
         {user && accountScopedSections.has(section) && (
-          <ConsoleAccountContext userId={user.id} section={section} sidebar />
+          <ConsoleAccountContext user={user} section={section} sidebar />
         )}
         <nav aria-label={t('Account management', { defaultValue: '账户管理' })}>
           {navigation.map(({ label, items }) => (
@@ -593,7 +459,7 @@ function ConsoleShell({ section }: { section: Section }) {
                       id === 'overview' ? 'account/profile' : `account/${id}`,
                   }}
                   search={(current: Record<string, unknown>) => {
-                    if (!user) return {}
+                    if (!user || id === 'recharge') return {}
                     return {
                       account_id: current.account_id,
                       project_id: current.project_id,

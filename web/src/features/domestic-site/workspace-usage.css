@@ -1,3 +1,172 @@
+.dc-bills {
+  width: 100%;
+  max-width: 1028px;
+  margin-inline: auto;
+  gap: 14px;
+}
+
+.dc-bills > .dc-breadcrumb {
+  margin-bottom: -6px;
+}
+
+.dc-bills-current {
+  display: grid;
+  gap: 12px;
+  margin-block: 21px 10px;
+}
+
+.dc-bills
+  :is(.dc-bills-current, .dc-bills-section, .dc-bills-details-heading)
+  h2 {
+  font-size: 15px;
+}
+
+.dc-bills .dc-metrics {
+  gap: 16px;
+}
+
+.dc-bills .dc-metric {
+  display: grid;
+  align-content: start;
+  gap: 15px;
+  min-height: 128px;
+  padding: 19px;
+  border-radius: 6px;
+  box-shadow: 0 1px 3px #1322390b;
+}
+
+.dc-bills .dc-metric svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+  background: #f3f5fa;
+  border-radius: 5px;
+}
+
+.dc-bills .dc-metric strong {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.dc-bills-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dc-muted);
+  font-size: 13px;
+}
+
+.dc-bills-note svg {
+  flex-shrink: 0;
+}
+
+.dc-bills-section {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+
+.dc-bills-details-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dc-bills .dc-bills-monthly,
+.dc-bills .dc-bills-records {
+  min-width: 0;
+  padding: 0;
+}
+
+.dc-bills .dc-bills-monthly,
+.dc-bills .dc-bills-filters,
+.dc-bills .dc-bills-records {
+  border-radius: 6px;
+  box-shadow: 0 1px 3px #1322390b;
+}
+
+.dc-bills-monthly > .dc-bills-note,
+.dc-bills-toolbar {
+  padding: 10px 12px;
+}
+
+.dc-bills-month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.dc-bills-month input {
+  width: auto;
+  max-width: 100%;
+}
+
+.dc-bills .dc-bills-filters {
+  padding: 12px;
+}
+
+.dc-bills .dc-bills-filters label {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dc-bills
+  .dc-bills-filters
+  :is(input, select, fieldset, [data-slot='native-select-wrapper']) {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dc-bills-table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.dc-bills-table-scroll:focus-visible {
+  outline: 2px solid var(--dc-accent);
+  outline-offset: -2px;
+}
+
+.dc-bills-table-scroll th {
+  color: var(--dc-muted);
+  background: #f7f8fb;
+}
+
+.dc-bills-table-scroll :is(th, td):first-child {
+  padding-inline-start: 15px;
+}
+
+.dc-bills-table-scroll :is(th, td):last-child {
+  padding-inline-end: 15px;
+}
+
+.dc-bills .dc-usage-row-id {
+  min-inline-size: 10rem;
+  max-inline-size: 14rem;
+}
+
+.dc-bills-records .dc-empty {
+  height: 145px;
+}
+
+.dc-bills-records .dc-pagination {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .dc-bills .dc-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dc-bills .dc-metric {
+    min-height: 118px;
+  }
+}
+
 .dc-usage {
   --usage-surface: #f7f8fb;
   --usage-highlight: #edf0f5;

@@ -21,12 +21,12 @@ import { FolderOpen, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { toIntlLocale } from '@/i18n/languages'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
+import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import {
   getServerErrorMessage,
@@ -107,10 +107,15 @@ function WorkspacePage({
   const { t, i18n } = useTranslation()
   const projectDate = new Intl.DateTimeFormat(
     toIntlLocale(i18n.resolvedLanguage || i18n.language),
-    { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }
+    {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }
   )
   const queryClient = useQueryClient()
-  const [open, setOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [search, setSearch] = useState('')
@@ -163,6 +168,8 @@ function WorkspacePage({
   )
   const canCreate =
     workspace.isSuccess && (selected?.role === 'owner' || isEnterpriseAdmin)
+  const createRequested = scope.searchParams.get('create_project') === '1'
+  const open = canCreate && (createOpen || createRequested)
   const enterpriseId =
     canCreate && selected?.kind === 'enterprise' ? selected.id : undefined
   const team = useQuery({
@@ -212,7 +219,7 @@ function WorkspacePage({
       return requireServerSuccess(response.data)
     },
     onSuccess: async (_data, { accountId }) => {
-      setOpen(false)
+      closeCreateDialog()
       setName('')
       setDescription('')
       await queryClient.invalidateQueries({
@@ -222,6 +229,13 @@ function WorkspacePage({
       })
     },
   })
+
+  function closeCreateDialog() {
+    setCreateOpen(false)
+    if (createRequested) {
+      scope.replaceSearchParams({ create_project: '' })
+    }
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -239,13 +253,16 @@ function WorkspacePage({
         {t('Account management')} <span aria-hidden='true'>›</span>
         <b>{t('Project list')}</b>
       </div>
-      <PageTitle title={t('Project list')} description={t('Manage all projects in this account.')}>
+      <PageTitle
+        title={t('Project list')}
+        description={t('Manage all projects in this account.')}
+      >
         {canCreate && (
           <Button
             className='dc-primary'
             onClick={() => {
               create.reset()
-              setOpen(true)
+              setCreateOpen(true)
             }}
           >
             <Plus aria-hidden='true' />
@@ -336,7 +353,9 @@ function WorkspacePage({
                   <FolderOpen aria-hidden='true' />
                 </span>
                 <div className='min-w-0'>
-                  <strong>{project.is_default ? defaultProjectName : project.name}</strong>
+                  <strong>
+                    {project.is_default ? defaultProjectName : project.name}
+                  </strong>
                   <p>{project.description || t('No description')}</p>
                 </div>
               </div>
@@ -412,16 +431,18 @@ function WorkspacePage({
               </div>
               <div className='dc-project-foot'>
                 <code>#{project.id}</code>
-                {project.created_at ? <time>{projectDate.format(project.created_at * 1000)}</time> : null}
+                {project.created_at ? (
+                  <time>{projectDate.format(project.created_at * 1000)}</time>
+                ) : null}
               </div>
             </article>
           ))}
         </div>
       )}
       <ConsoleDialog
-        open={open && canCreate}
+        open={open}
         close={() => {
-          if (!create.isPending) setOpen(false)
+          if (!create.isPending) closeCreateDialog()
         }}
         title={t('Create project', { defaultValue: '新建项目' })}
       >
@@ -490,8 +511,9 @@ function WorkspacePage({
             <p role='alert'>{getServerErrorMessage(create.error)}</p>
           )}
           <FormActions
-            close={() => setOpen(false)}
+            close={closeCreateDialog}
             save={create.isPending ? t('Saving…') : t('Create')}
+            pending={create.isPending}
           />
         </form>
       </ConsoleDialog>

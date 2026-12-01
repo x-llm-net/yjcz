@@ -73,9 +73,14 @@ export function useProjectScopeLocation() {
   }
 }
 
-export function useProjectScope(userId: number, allOwnProjects: boolean) {
+export function useProjectScope(
+  userId: number,
+  allOwnProjects: boolean,
+  ownAccountOnly = false
+) {
   const location = useProjectScopeLocation()
-  const { accountId, projectId } = location
+  const accountId = ownAccountOnly ? undefined : location.accountId
+  const projectId = ownAccountOnly ? undefined : location.projectId
   const workspace = useQuery({
     queryKey:
       accountId === undefined
@@ -131,6 +136,8 @@ export function useProjectScope(userId: number, allOwnProjects: boolean) {
   }
   return {
     ...location,
+    accountId,
+    projectId,
     workspace,
     choices,
     projects,
