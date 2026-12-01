@@ -29,7 +29,7 @@ vi.mock('../workspace-usage', () => ({ DomesticWorkspaceUsage: () => null }))
 
 async function openUsagePage(
   initialEntry = '/portal/account/usage?account_id=28&project_id=9&token_id=7',
-  enterpriseRole: 'admin' | 'member' = 'admin'
+  enterpriseRole: 'owner' | 'admin' | 'member' = 'owner'
 ) {
   const personal = {
     id: 5,
@@ -58,6 +58,7 @@ async function openUsagePage(
       data = {
         account: enterprise,
         membership: { role: enterprise.role },
+        ...(enterprise.role === 'admin' && { balance_quota: 500_000 }),
         projects: [
           { id: 9, name: 'Studio', is_default: false },
           { id: 11, name: 'Production', is_default: false },
@@ -124,9 +125,10 @@ test('a workspace member follows the sidebar key link to their selected project'
   await waitFor(() =>
     expect(router.state.location.pathname).toBe('/portal/account/keys')
   )
+  expect(await screen.findByText('No API keys in this project')).toBeVisible()
   expect(
-    await screen.findByRole('button', { name: 'Create API key' })
-  ).toBeVisible()
+    screen.queryByRole('button', { name: 'Create API key' })
+  ).not.toBeInTheDocument()
   expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
     '/api/domestic/workspaces/28/keys'
   )
@@ -155,7 +157,7 @@ test('a workspace member follows the sidebar key link to their selected project'
   )
 })
 
-test('the sidebar sends an account manager to all keys while preserving project context', async () => {
+test('the sidebar sends an account owner to all keys while preserving project context', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage()
   const keys = await screen.findByRole('link', {
@@ -216,7 +218,7 @@ test('selecting a project from the header leaves the account key overview and al
   )
 })
 
-test('an explicit project keys URL still opens project key creation for an account manager', async () => {
+test('an explicit project keys URL still opens project key creation for an account owner', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage('/portal/account/keys?account_id=28&project_id=11')
   expect(
@@ -275,14 +277,18 @@ test('changing the header project updates account navigation links', async () =>
 
 test('changing the header account replaces the previous project with the new default', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
-  await openUsagePage('/portal/account/keys?account_id=28&project_id=9')
+  await openUsagePage(
+    '/portal/account/keys?account_id=28&project_id=9',
+    'admin'
+  )
   const header = within(screen.getAllByRole('banner')[0])
   const account = await header.findByRole('button', {
     name: /Account: Research account/,
   })
   fireEvent.click(account)
   const menu = await screen.findByRole('dialog', { name: 'Account management' })
-  expect(within(menu).queryByRole('link', { name: /Recharge/ })).toBeNull()
+  expect(within(menu).getByText('Current Balance')).toBeVisible()
+  expect(within(menu).queryByRole('link', { name: /recharge/i })).toBeNull()
   fireEvent.click(within(menu).getByRole('button', { name: 'Switch' }))
   const dialog = await screen.findByRole('dialog', { name: 'Switch workspace' })
   fireEvent.click(within(dialog).getByRole('radio', { name: /Own account/ }))

@@ -52,7 +52,7 @@ const projectKeys = [
 ]
 
 function openKeys(
-  role: 'admin' | 'member',
+  role: 'owner' | 'admin' | 'member',
   search: string,
   onlyDefaultProject = false
 ) {
@@ -143,7 +143,7 @@ afterEach(() => {
 })
 
 test('account key managers filter projects and owners then disable an authorized key', async () => {
-  openKeys('admin', 'key_scope=account')
+  openKeys('owner', 'key_scope=account')
   const project = await screen.findByRole('combobox', { name: 'Project' })
   expect(project).toHaveValue('all')
   await screen.findByText('Development key')
@@ -171,20 +171,28 @@ test('account key managers filter projects and owners then disable an authorized
   ).toBeVisible()
 })
 
-test('an account manager can issue a project-owned key in a different project from the overview', async () => {
+test('an account admin can see a masked project key with no write actions', async () => {
   openKeys('admin', 'key_scope=account')
+  const row = await screen.findByRole('row', { name: /Service integration/ })
+  expect(within(row).getByText('sk-****2222')).toBeVisible()
+  expect(
+    within(row).queryByRole('button', { name: 'More actions' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Create API key' })
+  ).not.toBeInTheDocument()
+})
+
+test('an account owner can issue a project-owned key in a different project from the overview', async () => {
+  openKeys('owner', 'key_scope=account&project_id=12')
   fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
   const dialog = within(
     await screen.findByRole('dialog', { name: 'Create API key' })
   )
   const project = dialog.getByRole('combobox', { name: 'Project' })
   expect(project).toHaveValue('9')
-  expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  )
+  expect(dialog.queryByRole('button', { name: 'Me' })).not.toBeInTheDocument()
   fireEvent.change(project, { target: { value: '12' } })
-  fireEvent.click(dialog.getByRole('button', { name: 'Project' }))
   fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
     target: { value: 'Project integration' },
   })
@@ -197,23 +205,20 @@ test('an account manager can issue a project-owned key in a different project fr
   ).toBeVisible()
   expect(transport.post).toHaveBeenCalledWith(
     '/api/domestic/projects/12/keys',
-    { name: 'Project integration', kind: 'project' },
+    { name: 'Project integration' },
     { skipErrorHandler: true }
   )
 })
 
 test('the project key page keeps its create action in the selected project', async () => {
-  openKeys('admin', 'project_id=9')
+  openKeys('owner', 'project_id=9')
   expect(
     await screen.findByRole('button', { name: 'Create API key' })
   ).toBeVisible()
   expect(await screen.findByText('Development key')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Create API key' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Create API key' }))
-  expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  )
+  expect(dialog.queryByRole('button', { name: 'Me' })).not.toBeInTheDocument()
   fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
     target: { value: 'New integration' },
   })
@@ -224,14 +229,26 @@ test('the project key page keeps its create action in the selected project', asy
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
       '/api/domestic/projects/9/keys',
-      { name: 'New integration', kind: 'personal' },
+      { name: 'New integration' },
       { skipErrorHandler: true }
     )
   )
 })
 
+test('the overview of a single project shows the name without a project selector', async () => {
+  openKeys('owner', 'key_scope=account', true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Create API key' })
+  )
+  expect(dialog.getByText('Default project')).toBeVisible()
+  expect(
+    dialog.queryByRole('combobox', { name: 'Project' })
+  ).not.toBeInTheDocument()
+})
+
 test('deleting a key from the account list removes it from the project filter', async () => {
-  openKeys('admin', 'key_scope=account')
+  openKeys('owner', 'key_scope=account')
   fireEvent.change(await screen.findByRole('combobox', { name: 'Project' }), {
     target: { value: '12' },
   })
@@ -254,7 +271,7 @@ test('deleting a key from the account list removes it from the project filter', 
 })
 
 test('the account table filters by key name and keeps columns and pagination when empty', async () => {
-  openKeys('admin', 'key_scope=account')
+  openKeys('owner', 'key_scope=account')
   await screen.findByRole('row', { name: /Development key/ })
   expect(
     screen.getAllByRole('columnheader').map((header) => header.textContent)
@@ -280,7 +297,7 @@ test('the account table filters by key name and keeps columns and pagination whe
 })
 
 test('deleting a key from the account list removes it from the project filter', async () => {
-  openKeys('admin', 'key_scope=account&project_id=12')
+  openKeys('owner', 'key_scope=account&project_id=12')
   const service = await screen.findByRole('row', {
     name: /Service integration/,
   })
@@ -304,7 +321,7 @@ test('deleting a key from the account list removes it from the project filter', 
 })
 
 test('a failed deletion keeps the key visible and reports the error in the confirmation', async () => {
-  openKeys('admin', 'key_scope=account')
+  openKeys('owner', 'key_scope=account')
   transport.delete.mockResolvedValueOnce({
     data: { success: false, message: 'Failed to delete API key' },
   })
@@ -336,7 +353,7 @@ test('project administrators without account admin permission cannot request All
 })
 
 test('project and account tables show recorded usage and unused keys', async () => {
-  openKeys('admin', 'key_scope=account')
+  openKeys('owner', 'key_scope=account')
   const used = await screen.findByRole('row', { name: /Development key/ })
   expect(screen.getByRole('columnheader', { name: 'Last used' })).toBeVisible()
   const usedAt = new Date(1735732800 * 1000).toLocaleString()

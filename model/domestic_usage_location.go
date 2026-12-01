@@ -71,7 +71,7 @@ func LocateDomesticUsage(mainDB, logDB *gorm.DB, userID int, requestID, taskID s
 		return nil, err
 	}
 	if payerID != access.PayerUserID ||
-		(access.Role == "member" && (key.CreatorUserID != userID || key.Kind != "personal")) {
+		(access.Role == "member" && key.Kind != "project" && (key.Kind != "personal" || key.CreatorUserID != userID)) {
 		return nil, nil
 	}
 

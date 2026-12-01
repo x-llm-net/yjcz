@@ -167,27 +167,26 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options .
 	if name == "" || len(name) > 50 {
 		return DomesticKeyIssued{}, ErrDomesticKeyName
 	}
-	kind := "personal"
 	expires := int64(-1)
+	if len(options) > 1 {
+		return DomesticKeyIssued{}, ErrDomesticKeyKind
+	}
 	if len(options) == 1 {
-		if options[0].Kind != "" {
-			kind = options[0].Kind
+		if options[0].Kind != "" && options[0].Kind != "project" {
+			return DomesticKeyIssued{}, ErrDomesticKeyKind
 		}
 		if options[0].ExpiredTime != nil {
 			expires = *options[0].ExpiredTime
 		}
 	}
-	if len(options) > 1 || (kind != "project" && kind != "personal") {
-		return DomesticKeyIssued{}, ErrDomesticKeyKind
-	}
 	var token Token
-	mapping := DomesticProjectKey{ProjectID: projectID, CreatorUserID: userID, Kind: kind}
+	mapping := DomesticProjectKey{ProjectID: projectID, CreatorUserID: userID, Kind: "project"}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		access, err := lockDomesticProjectAccess(tx, userID, projectID)
 		if err != nil {
 			return err
 		}
-		if kind == "project" && access.Role == "member" {
+		if access.Role != "owner" {
 			return ErrDomesticProjectPermission
 		}
 		var count int64
@@ -206,7 +205,7 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options .
 		if expires != -1 && expires <= now {
 			return ErrDomesticKeyExpiry
 		}
-		token = Token{UserId: access.PayerUserID, Name: name, Key: secret, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now, ExpiredTime: expires, UnlimitedQuota: true, AllowUserQuotaQuery: access.PayerUserID == userID && kind == "personal"}
+		token = Token{UserId: access.PayerUserID, Name: name, Key: secret, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now, ExpiredTime: expires, UnlimitedQuota: true}
 		if err := tx.Create(&token).Error; err != nil {
 			return err
 		}
@@ -244,6 +243,9 @@ func revokeDomesticKey(db *gorm.DB, userID, projectID, tokenID int, remove bool)
 		}
 		if err := query.First(&mapping).Error; err != nil {
 			return err
+		}
+		if mapping.Kind == "project" && access.Role != "owner" {
+			return ErrDomesticProjectPermission
 		}
 		if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", tokenID, access.PayerUserID).First(&token).Error; err != nil {
 			return err
@@ -301,9 +303,9 @@ func ValidateDomesticKeyAccess(db *gorm.DB, token *Token) (bool, error) {
 			AND t.status = ? AND (t.expired_time = -1 OR t.expired_time > ?) AND payer.id = ?
 			AND (k.kind = ? OR (k.kind = ? AND m.user_id IS NOT NULL AND (
 				m.user_id = a.owner_user_id OR (a.kind = ? AND
-				(m.role = ? OR (m.role = ? AND (p.is_default = ? OR g.role IN ?))))
+				(m.role = ? OR (m.role = ? AND g.role IN ?)))
 			))) THEN 1 ELSE 0 END AS allowed`,
-			common.TokenStatusEnabled, common.GetTimestamp(), token.UserId, "project", "personal", "enterprise", "admin", "member", true, []string{"admin", "member"}).Scan(&state).Error
+			common.TokenStatusEnabled, common.GetTimestamp(), token.UserId, "project", "personal", "enterprise", "admin", "member", []string{"admin", "member"}).Scan(&state).Error
 	if err != nil {
 		return false, fmt.Errorf("%w: %v", ErrDatabase, err)
 	}

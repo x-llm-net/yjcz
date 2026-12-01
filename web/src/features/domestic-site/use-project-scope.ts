@@ -20,6 +20,7 @@ type Workspace = {
     avatar?: string
   }
   membership: { role: 'owner' | 'admin' | 'member' }
+  balance_quota?: number
   projects: Project[]
 }
 export type WorkspaceChoice = {

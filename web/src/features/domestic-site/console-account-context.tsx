@@ -148,6 +148,8 @@ export function ConsoleAccountContext(props: AccountContextProps) {
     project_id: scope.projectId,
   }
   const lowBalance = balance.data !== undefined && balance.data.quota <= 0
+  const adminBalance =
+    role === 'admin' ? scope.workspace.data?.balance_quota : undefined
   const accountLinks = [
     { path: 'profile', label: t('Basic Information'), icon: IdCard },
     { path: 'members', label: t('Member management'), icon: UsersRound },
@@ -237,6 +239,14 @@ export function ConsoleAccountContext(props: AccountContextProps) {
                 </span>
               </div>
             </Link>
+          )}
+          {adminBalance !== undefined && (
+            <div className='domestic-account-balance'>
+              <span>{t('Current Balance')}</span>
+              <div>
+                <strong>{formatLogQuota(adminBalance)}</strong>
+              </div>
+            </div>
           )}
           <div className='domestic-account-popup-group'>
             <div className='domestic-scope-caption'>

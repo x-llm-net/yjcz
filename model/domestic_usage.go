@@ -277,7 +277,7 @@ func domesticUsageScopeFor(mainDB, logDB *gorm.DB, userID, projectID int, q Dome
 		}
 		projects = append(projects, project)
 		if access.Role == "member" {
-			linksQuery = linksQuery.Where("creator_user_id = ? AND kind = ?", userID, "personal")
+			linksQuery = linksQuery.Where("(kind = ? OR (kind = ? AND creator_user_id = ?))", "project", "personal", userID)
 		} else {
 			scope.memberChoicesAccountID = access.AccountID
 		}

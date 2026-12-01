@@ -70,7 +70,7 @@ func TestLocateDomesticUsageAppliesProjectLedgerVisibility(t *testing.T) {
 		{name: "member's error receipt", actorID: 2, requestID: "member-recorded-error", want: location},
 		{name: "owner reads project key", actorID: 1, requestID: "project-request", want: location},
 		{name: "member and another personal key", actorID: 2, requestID: "owner-request"},
-		{name: "member and shared project key", actorID: 2, requestID: "project-request"},
+		{name: "member and shared project key", actorID: 2, requestID: "project-request", want: location},
 		{name: "ambiguous request", actorID: 1, requestID: "ambiguous-request"},
 		{name: "same key with unrelated payer", actorID: 2, requestID: "wrong-payer"},
 		{name: "completed task with receipt", actorID: 2, taskID: "task_done", want: location},

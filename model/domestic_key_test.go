@@ -14,6 +14,16 @@ import (
 	"gorm.io/gorm"
 )
 
+func domesticLegacyKey(t *testing.T, db *gorm.DB, creatorID, payerID, projectID int, name, kind string) DomesticKeyIssued {
+	t.Helper()
+	secret, err := common.GenerateKey()
+	require.NoError(t, err)
+	token := Token{UserId: payerID, Name: name, Key: secret, Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
+	require.NoError(t, db.Create(&token).Error)
+	require.NoError(t, db.Create(&DomesticProjectKey{TokenID: token.Id, ProjectID: projectID, CreatorUserID: creatorID, Kind: kind}).Error)
+	return DomesticKeyIssued{DomesticKeyView: DomesticKeyView{ID: token.Id, Name: name}, Key: "sk-" + secret}
+}
+
 func TestDomesticKeysLatestRecordedUsageUsesAuthorizedKeysAndSeparateLogs(t *testing.T) {
 	mainDB := domesticWorkspaceFixture(t)
 	require.NoError(t, mainDB.AutoMigrate(&Token{}))
@@ -137,10 +147,10 @@ func TestDeleteDomesticKeyRevokesAccessAndPreservesAccounting(t *testing.T) {
 	accountID, projectID := workspace.Account.ID, workspace.Projects[0].ID
 	require.NoError(t, db.Model(&workspace.Account).Update("kind", "enterprise").Error)
 	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: accountID, UserID: 2, Role: "member"}).Error)
+	require.NoError(t, SetDomesticProjectMemberRole(db, 1, projectID, 2, "member"))
 	managerKey, err := IssueDomesticKey(db, 1, projectID, "project", DomesticKeyOptions{Kind: "project"})
 	require.NoError(t, err)
-	memberKey, err := IssueDomesticKey(db, 2, projectID, "member")
-	require.NoError(t, err)
+	memberKey := domesticLegacyKey(t, db, 2, 1, projectID, "member", "personal")
 	_, err = DeleteDomesticKey(db, 2, projectID, managerKey.ID)
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	_, err = DeleteDomesticKey(db, 3, projectID, memberKey.ID)
@@ -263,7 +273,7 @@ func TestDomesticAccountKeysRequireAccountManagementAndKeepProjectScope(t *testi
 	assert.Equal(t, project.ID, rows[0].ProjectID)
 	assert.Equal(t, first.ID, rows[1].ID)
 	assert.Equal(t, owner.Projects[0].ID, rows[1].ProjectID)
-	assert.Equal(t, "workspace-one", rows[1].CreatorUsername)
+	assert.Equal(t, 1, rows[1].CreatorUserID)
 	rendered, err := common.Marshal(rows)
 	require.NoError(t, err)
 	assert.NotContains(t, string(rendered), first.Key)

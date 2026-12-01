@@ -116,43 +116,14 @@ afterEach(() => {
 })
 
 test.each(['member', 'admin'] as const)(
-  'enterprise %s keys use the selected project and the authorized kind',
+  'enterprise project %s can read legacy keys without a create action',
   async (role) => {
     openScope('keys', role, 9)
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Create API key' })
-    )
-    const dialog = within(screen.getByRole('dialog'))
-    fireEvent.change(dialog.getByLabelText('Name'), {
-      target: { value: 'Integration' },
-    })
-    if (role === 'admin') {
-      expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
-        'aria-pressed',
-        'true'
-      )
-      fireEvent.click(dialog.getByRole('button', { name: 'Project' }))
-      expect(dialog.getByText('Service')).toBeVisible()
-    } else {
-      expect(
-        dialog.queryByRole('button', { name: 'Project' })
-      ).not.toBeInTheDocument()
-      expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
-        'aria-pressed',
-        'true'
-      )
-    }
-    fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
-    await waitFor(() =>
-      expect(transport.post).toHaveBeenCalledWith(
-        '/api/domestic/projects/9/keys',
-        {
-          name: 'Integration',
-          kind: role === 'admin' ? 'project' : 'personal',
-        },
-        expect.anything()
-      )
-    )
+    expect(await screen.findByRole('row', { name: /1111/ })).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Create API key' })
+    ).not.toBeInTheDocument()
+    expect(transport.post).not.toHaveBeenCalled()
   }
 )
 
@@ -160,11 +131,9 @@ test('a personal account owner can create a project-owned key', async () => {
   openScope('keys', 'admin', 9, undefined, true)
   fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
   const dialog = within(screen.getByRole('dialog'))
-  expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  )
-  fireEvent.click(dialog.getByRole('button', { name: 'Project' }))
+  expect(dialog.getByText('Service')).toBeVisible()
+  expect(dialog.queryByRole('button', { name: 'Me' })).not.toBeInTheDocument()
+  expect(dialog.queryByRole('switch')).not.toBeInTheDocument()
   fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
     target: { value: 'Integration' },
   })
@@ -172,7 +141,7 @@ test('a personal account owner can create a project-owned key', async () => {
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
       '/api/domestic/projects/9/keys',
-      { name: 'Integration', kind: 'project' },
+      { name: 'Integration' },
       expect.anything()
     )
   )
@@ -201,7 +170,7 @@ test('a project member can delete their own key but has no action on a project k
 test.each(['a'.repeat(50), `${'测'.repeat(16)}ab`])(
   'creates keys with a name at the 50-byte limit (%s)',
   async (validName) => {
-    openScope('keys', 'member', 9)
+    openScope('keys', 'admin', 9, undefined, true)
     fireEvent.click(
       await screen.findByRole('button', { name: 'Create API key' })
     )
@@ -221,7 +190,7 @@ test.each(['a'.repeat(50), `${'测'.repeat(16)}ab`])(
     await waitFor(() =>
       expect(transport.post).toHaveBeenCalledWith(
         '/api/domestic/projects/9/keys',
-        { name: validName, kind: 'personal' },
+        { name: validName },
         expect.anything()
       )
     )
@@ -247,7 +216,7 @@ test('downloads the newly created key only while the success dialog is open', as
     })
 
   try {
-    openScope('keys', 'member', 9)
+    openScope('keys', 'admin', 9, undefined, true)
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Create API key' })
@@ -310,7 +279,7 @@ test.each([
 ] as const)(
   'key creation gives a quickstart action only for an approved return location (%s)',
   async (returnTo, allowed) => {
-    openScope('keys', 'member', 9, returnTo)
+    openScope('keys', 'admin', 9, returnTo, true)
     fireEvent.click(
       await screen.findByRole('button', { name: 'Create API key' })
     )
@@ -345,7 +314,7 @@ test('identically named enterprise keys show their member or project owner', asy
 })
 
 test('project keys show permanent and stored expiry dates and default to never expiring', async () => {
-  openScope('keys', 'admin', 9)
+  openScope('keys', 'admin', 9, undefined, true)
   const permanent = await screen.findByRole('row', { name: /1111/ })
   const expired = screen.getByRole('row', { name: /2222/ })
   expect(within(permanent).getByText('Never expires')).toBeVisible()
@@ -381,7 +350,7 @@ test('project keys show permanent and stored expiry dates and default to never e
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
       '/api/domestic/projects/9/keys',
-      { name: 'Trial', kind: 'personal' },
+      { name: 'Trial' },
       expect.anything()
     )
   )
@@ -396,7 +365,7 @@ test.each([
   ['180 days', 1_915_552_000],
   ['1 year', 1_931_536_000],
 ] as const)('submits the absolute expiry for %s', async (preset, expiry) => {
-  openScope('keys', 'admin', 9)
+  openScope('keys', 'admin', 9, undefined, true)
   fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
   const dialog = within(screen.getByRole('dialog'))
   fireEvent.change(dialog.getByLabelText('Name'), {
@@ -416,7 +385,7 @@ test.each([
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
       '/api/domestic/projects/9/keys',
-      { name: 'Temporary', kind: 'personal', expired_time: expiry },
+      { name: 'Temporary', expired_time: expiry },
       expect.anything()
     )
   )

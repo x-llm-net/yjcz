@@ -27,7 +27,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Settings2,
   UserRound,
 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
@@ -54,7 +53,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -63,7 +61,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
 import { api } from '@/lib/api'
 import { formatLogQuota } from '@/lib/format'
@@ -71,7 +68,6 @@ import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
-import { useAuthStore } from '@/stores/auth-store'
 
 import { ConsoleDialog, PageTitle, Panel, SearchBox } from './console-ui'
 import { useProjectScope } from './use-project-scope'
@@ -114,8 +110,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   const filteredProjectId = allProjects
     ? projects.find((item) => item.id === projectFilterId)?.id
     : undefined
-  const canManage =
-    allProjects || scope.isOwner || project?.project_role === 'admin'
+  const canManageLegacy = canBrowseAll || project?.project_role === 'admin'
   const returnTarget = sanitizeAuthRedirect(
     scope.searchParams.get('return_to'),
     window.location.origin
@@ -131,7 +126,6 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
       : undefined
   const defaultKeyProjectId =
     filteredProjectId ??
-    project?.id ??
     projects.find((item) => item.is_default)?.id ??
     projects[0]?.id
   const projectControl = (
@@ -181,7 +175,8 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
           filteredProjectId={filteredProjectId}
           projects={projects}
           userId={userId}
-          canManage={canManage}
+          isOwner={scope.isOwner}
+          canManageLegacy={canManageLegacy}
           quickstart={quickstart}
           accountName={
             account.name ||
@@ -210,7 +205,11 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
             {workspace.isSuccess && (
               <>
                 {projects.length > 0 && projectControl}
-                <p>{t('No matching projects')}</p>
+                <p>
+                  {projects.length === 0
+                    ? t('No accessible projects')
+                    : t('No matching projects')}
+                </p>
               </>
             )}
           </Panel>
@@ -226,7 +225,8 @@ function ProjectKeys(props: {
   filteredProjectId?: number
   projects: { id: number; name: string; is_default: boolean }[]
   userId: number
-  canManage: boolean
+  isOwner: boolean
+  canManageLegacy: boolean
   quickstart?: string
   accountName?: string
   projectControl: ReactNode
@@ -237,7 +237,6 @@ function ProjectKeys(props: {
   const [targetProjectId, setTargetProjectId] = useState<number>()
   const [name, setName] = useState('')
   const [expirySeconds, setExpirySeconds] = useState(0)
-  const [kind, setKind] = useState<KeyKind>('personal')
   const [secret, setSecret] = useState('')
   const [keyAction, setKeyAction] = useState<{
     kind: 'disable' | 'delete'
@@ -245,10 +244,8 @@ function ProjectKeys(props: {
   }>()
   const [nameSearch, setNameSearch] = useState('')
   const [ownerFilter, setOwnerFilter] = useState('')
-  const [budgetEnabled, setBudgetEnabled] = useState(false)
   const [pageSize, setPageSize] = useState(10)
   const [page, setPage] = useState(1)
-  const user = useAuthStore((state) => state.auth.user)
   const cache = useQueryClient()
   const allProjects = props.projectId === undefined
   const keyProjectId = props.projectId ?? targetProjectId
@@ -287,7 +284,6 @@ function ProjectKeys(props: {
     mutationFn: async (input: {
       projectId: number
       name: string
-      kind?: KeyKind
       expired_time?: number
     }) => {
       const { projectId, ...payload } = input
@@ -352,6 +348,7 @@ function ProjectKeys(props: {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (
+      !props.isOwner ||
       !hasKeyProject ||
       keyProjectId === undefined ||
       !validName ||
@@ -362,7 +359,6 @@ function ProjectKeys(props: {
     create.mutate({
       projectId: keyProjectId,
       name: keyName,
-      kind: props.canManage ? kind : 'personal',
       ...(expirySeconds > 0 && {
         expired_time: Math.floor(Date.now() / 1000) + expirySeconds,
       }),
@@ -413,7 +409,14 @@ function ProjectKeys(props: {
     props.projectId === undefined
       ? undefined
       : projectNames.get(props.projectId)
-  const personalName = user?.display_name || user?.username || t('Me')
+  let description = t('View API keys and their settings without the full key.')
+  if (props.isOwner) {
+    description = allProjects
+      ? t(
+          'View API keys across all projects in this account. You can disable or delete them here.'
+        )
+      : t('Create and manage credentials for the current project.')
+  }
   let emptyText = t('No API keys')
   if (!allProjects) emptyText = t('No API keys in this project')
   if (
@@ -438,17 +441,8 @@ function ProjectKeys(props: {
         <ChevronRight size={12} aria-hidden='true' />
         <b>{t('API Keys')}</b>
       </div>
-      <PageTitle
-        title={t('API Keys')}
-        description={
-          allProjects
-            ? t(
-                'View API keys across all projects in this account. You can disable or delete them here.'
-              )
-            : t('Create and manage credentials for the current project.')
-        }
-      >
-        {props.projects.length > 0 && (
+      <PageTitle title={t('API Keys')} description={description}>
+        {props.isOwner && props.projects.length > 0 && (
           <Button
             className='dc-primary'
             onClick={() => {
@@ -456,7 +450,6 @@ function ProjectKeys(props: {
               setName('')
               setTargetProjectId(props.defaultKeyProjectId)
               setExpirySeconds(0)
-              setKind('personal')
               setCreating(true)
             }}
           >
@@ -578,9 +571,10 @@ function ProjectKeys(props: {
                       ? rowProject
                       : row.creator_username || '—'
                   const canManageKey =
-                    props.canManage ||
+                    props.isOwner ||
                     (row.kind === 'personal' &&
-                      row.creator_user_id === props.userId)
+                      (props.canManageLegacy ||
+                        row.creator_user_id === props.userId))
                   const status = row.expired ? t('Expired') : t('Disabled')
                   let lastUsage = '—'
                   if (row.last_recorded_usage_at !== undefined) {
@@ -738,58 +732,6 @@ function ProjectKeys(props: {
           </DialogHeader>
           <form onSubmit={submit}>
             <div className='domestic-key-create-fields'>
-              {allProjects && (
-                <label>
-                  {t('Project')}
-                  <NativeSelect
-                    className='w-full'
-                    value={hasKeyProject ? keyProjectId : ''}
-                    onChange={(event) =>
-                      setTargetProjectId(Number(event.target.value))
-                    }
-                    disabled={create.isPending}
-                  >
-                    {!hasKeyProject && (
-                      <NativeSelectOption value='' disabled>
-                        {t('No matching projects')}
-                      </NativeSelectOption>
-                    )}
-                    {props.projects.map((project) => (
-                      <NativeSelectOption key={project.id} value={project.id}>
-                        {projectNames.get(project.id)}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </label>
-              )}
-              <fieldset className='domestic-key-owner'>
-                <legend>{t('Owner')}</legend>
-                <ToggleGroup
-                  value={[kind]}
-                  aria-label={t('Owner')}
-                  spacing={1}
-                  onValueChange={(value) => {
-                    if (value[0] === 'personal') setKind('personal')
-                    if (value[0] === 'project' && props.canManage) {
-                      setKind('project')
-                    }
-                  }}
-                >
-                  <ToggleGroupItem type='button' value='personal'>
-                    {t('Me')}
-                  </ToggleGroupItem>
-                  {props.canManage && (
-                    <ToggleGroupItem type='button' value='project'>
-                      {t('Project')}
-                    </ToggleGroupItem>
-                  )}
-                </ToggleGroup>
-                <p className='domestic-key-owner-name'>
-                  {kind === 'project'
-                    ? projectNames.get(keyProjectId ?? 0)
-                    : personalName}
-                </p>
-              </fieldset>
               <label>
                 <span>
                   {t('Name')}{' '}
@@ -819,70 +761,35 @@ function ProjectKeys(props: {
               >
                 {nameBytes}/{t('{{bytes}} bytes', { bytes: maxKeyNameBytes })}
               </small>
-              <section className='domestic-key-budget'>
-                <div className='domestic-key-budget-heading'>
-                  <Settings2 size={17} aria-hidden='true' />
-                  <div>
-                    <h3>{t('Enable key budget')}</h3>
-                    <p>
-                      {t('Turn off to allow unlimited spending for this key')}
-                    </p>
-                  </div>
-                  <Switch
-                    aria-label={t('Enable key budget')}
-                    checked={budgetEnabled}
-                    onCheckedChange={setBudgetEnabled}
-                    disabled
-                  />
+              {allProjects && props.projects.length > 1 ? (
+                <label>
+                  {t('Project')}
+                  <NativeSelect
+                    className='w-full'
+                    value={hasKeyProject ? keyProjectId : ''}
+                    onChange={(event) =>
+                      setTargetProjectId(Number(event.target.value))
+                    }
+                    disabled={create.isPending}
+                  >
+                    {!hasKeyProject && (
+                      <NativeSelectOption value='' disabled>
+                        {t('No matching projects')}
+                      </NativeSelectOption>
+                    )}
+                    {props.projects.map((project) => (
+                      <NativeSelectOption key={project.id} value={project.id}>
+                        {projectNames.get(project.id)}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </label>
+              ) : (
+                <div className='domestic-key-project'>
+                  <span>{t('Project')}</span>
+                  <strong>{projectNames.get(keyProjectId ?? 0)}</strong>
                 </div>
-                <fieldset
-                  disabled
-                  aria-describedby='domestic-key-budget-unavailable'
-                >
-                  <label>
-                    {t('Budget amount')}
-                    <span className='domestic-key-budget-amount'>
-                      <span aria-hidden='true'>¥</span>
-                      <Input
-                        type='number'
-                        inputMode='decimal'
-                        placeholder={t('Enter amount')}
-                      />
-                    </span>
-                  </label>
-                  <label>
-                    {t('Reset cycle')}
-                    <NativeSelect>
-                      <NativeSelectOption value='never'>
-                        {t('Never reset')}
-                      </NativeSelectOption>
-                      <NativeSelectOption value='daily'>
-                        {t('Daily')}
-                      </NativeSelectOption>
-                      <NativeSelectOption value='weekly'>
-                        {t('Weekly')}
-                      </NativeSelectOption>
-                      <NativeSelectOption value='monthly'>
-                        {t('Monthly')}
-                      </NativeSelectOption>
-                    </NativeSelect>
-                  </label>
-                  <label>
-                    {t('Over limit policy')}
-                    <NativeSelect>
-                      <NativeSelectOption value='reject'>
-                        {t('Reject requests')}
-                      </NativeSelectOption>
-                    </NativeSelect>
-                  </label>
-                </fieldset>
-                <p
-                  id='domestic-key-budget-unavailable'
-                  className='domestic-key-budget-note'
-                >
-                  {t('Key budget controls are not available yet.')}
-                </p>
-              </section>
+              )}
               <label>
                 {t('Expires at')}
                 <NativeSelect

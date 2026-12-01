@@ -467,7 +467,7 @@ func SetDomesticAccountMemberRole(db *gorm.DB, actorID, accountID, targetID int,
 			var lost []int
 			err := tx.Table("domestic_projects AS p").
 				Joins("JOIN domestic_project_keys AS k ON k.project_id = p.id AND k.creator_user_id = ? AND k.kind = ? AND COALESCE(k.revoked_at,0) = 0", targetID, "personal").
-				Where("p.account_id = ? AND p.is_default = ? AND p.id NOT IN (?)", account.ID, false, grants).
+				Where("p.account_id = ? AND p.id NOT IN (?)", account.ID, grants).
 				Distinct("p.id").Pluck("p.id", &lost).Error
 			if err != nil {
 				return err

@@ -330,20 +330,29 @@ function WorkspacePage({
           </Button>
         </Panel>
       )}
-      {selected && workspace.isSuccess && (
-        <>
-          <SearchBox
-            value={search}
-            onChange={setSearch}
-            placeholder={t('Search by project name or description')}
-          />
-          {visibleProjects.length === 0 && (
-            <p className='dc-empty' role='status'>
-              {t('No matching projects')}
-            </p>
-          )}
-        </>
-      )}
+      {selected &&
+        workspace.isSuccess &&
+        workspace.data.projects.length === 0 && (
+          <p className='dc-empty' role='status'>
+            {t('No accessible projects')}
+          </p>
+        )}
+      {selected &&
+        workspace.isSuccess &&
+        workspace.data.projects.length > 0 && (
+          <>
+            <SearchBox
+              value={search}
+              onChange={setSearch}
+              placeholder={t('Search by project name or description')}
+            />
+            {visibleProjects.length === 0 && (
+              <p className='dc-empty' role='status'>
+                {t('No matching projects')}
+              </p>
+            )}
+          </>
+        )}
       {selected && workspace.isSuccess && visibleProjects.length > 0 && (
         <div className='dc-projects'>
           {visibleProjects.map((project) => (
@@ -359,13 +368,6 @@ function WorkspacePage({
                   <p>{project.description || t('No description')}</p>
                 </div>
               </div>
-              {project.is_default && selected.kind === 'enterprise' && (
-                <p>
-                  {t('All enterprise members have access to this project.', {
-                    defaultValue: '所有企业成员均可访问此项目。',
-                  })}
-                </p>
-              )}
               <div className='mt-3 flex flex-wrap gap-1'>
                 <Button
                   variant='ghost'
@@ -422,7 +424,6 @@ function WorkspacePage({
                       projectName={
                         project.is_default ? defaultProjectName : project.name
                       }
-                      isDefaultProject={project.is_default}
                       canManageProjectAdmins={
                         selected.role === 'owner' || isEnterpriseAdmin
                       }

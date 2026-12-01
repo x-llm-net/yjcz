@@ -66,7 +66,6 @@ test.each([true, false])(
           userId={isOwner ? 6 : 7}
           projectId={9}
           projectName='Team'
-          isDefaultProject={false}
           canManageProjectAdmins={isOwner}
         />
       </QueryClientProvider>
@@ -114,14 +113,18 @@ test.each([true, false])(
   }
 )
 
-test('an authorized manager can grant and revoke the default project admin role while preserving member access', async () => {
+test('an authorized manager can grant and remove access to the default project', async () => {
   const endpoint = '/api/domestic/projects/9/members'
-  let role = 'member'
+  let role = ''
   http.get.mockImplementation(async () => ({
     data: { success: true, data: [{ user_id: 8, username: 'worker', role }] },
   }))
   http.put.mockImplementation(async (_url, data) => {
     role = data.role
+    return { data: { success: true } }
+  })
+  http.delete.mockImplementation(async () => {
+    role = ''
     return { data: { success: true } }
   })
   const client = new QueryClient({
@@ -133,14 +136,13 @@ test('an authorized manager can grant and revoke the default project admin role 
         userId={6}
         projectId={9}
         projectName='Default project'
-        isDefaultProject
         canManageProjectAdmins
       />
     </QueryClientProvider>
   )
   fireEvent.click(screen.getByRole('button', { name: 'Project members' }))
   const field = await screen.findByRole('combobox', { name: /worker/ })
-  expect(within(field).queryByRole('option', { name: '无项目权限' })).toBeNull()
+  expect(field).toHaveValue('')
   fireEvent.change(field, { target: { value: 'admin' } })
   await waitFor(() => expect(field).toHaveValue('admin'))
   expect(http.put).toHaveBeenLastCalledWith(
@@ -155,5 +157,13 @@ test('an authorized manager can grant and revoke the default project admin role 
     { role: 'member' },
     expect.anything()
   )
+  fireEvent.change(field, { target: { value: '' } })
   expect(http.delete).not.toHaveBeenCalled()
+  fireEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'Remove',
+    })
+  )
+  await waitFor(() => expect(field).toHaveValue(''))
+  expect(http.delete).toHaveBeenCalledWith(`${endpoint}/8`, expect.anything())
 })

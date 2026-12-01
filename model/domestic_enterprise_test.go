@@ -15,6 +15,7 @@ func TestDomesticEnterpriseReviewPreservesAccountAndSettledResources(t *testing.
 	require.NoError(t, MigrateDomesticEnterprise(db))
 	require.NoError(t, db.AutoMigrate(&Token{}, &Log{}))
 	require.NoError(t, MigrateDomesticKeys(db))
+	require.NoError(t, MigrateDomesticDiscounts(db))
 	reviewer := User{Username: "enterprise-root", AffCode: "entroot", Role: common.RoleRootUser, Status: common.UserStatusEnabled}
 	require.NoError(t, db.Create(&reviewer).Error)
 	ws, err := GetDomesticWorkspace(db, 1)
@@ -26,6 +27,7 @@ func TestDomesticEnterpriseReviewPreservesAccountAndSettledResources(t *testing.
 	require.NoError(t, err)
 	key, err := IssueDomesticKey(db, 1, proj.ID, "已上线服务")
 	require.NoError(t, err)
+	require.NoError(t, SetDomesticModelDiscount(db, ws.Account.ID, "deepseek-chat", 8000))
 	require.NoError(t, db.Model(&User{}).Where("id = ?", 1).Updates(map[string]any{"quota": 321, "used_quota": 25}).Error)
 	record := Log{UserId: 1, TokenId: key.ID, RequestId: "ent-request", Type: LogTypeConsume, Quota: 25}
 	require.NoError(t, db.Omit("channel_name").Create(&record).Error)
@@ -71,6 +73,12 @@ func TestDomesticEnterpriseReviewPreservesAccountAndSettledResources(t *testing.
 	require.Len(t, keys, 1)
 	assert.Equal(t, key.ID, keys[0].ID)
 	assert.True(t, keys[0].Enabled)
+	managed, err := ValidateDomesticKeyAccess(db, &Token{Id: key.ID, UserId: 1})
+	require.NoError(t, err)
+	assert.True(t, managed)
+	discount, err := LookupDomesticModelDiscount(db, 1, "deepseek-chat")
+	require.NoError(t, err)
+	assert.Equal(t, 8000, discount)
 	var owner User
 	require.NoError(t, db.First(&owner, 1).Error)
 	assert.Equal(t, 321, owner.Quota)
@@ -308,13 +316,10 @@ func TestDomesticAccountAdminDowngradeRevokesOnlyLostPersonalKeys(t *testing.T) 
 	require.NoError(t, err)
 	require.NoError(t, SetDomesticProjectMemberRole(db, 1, granted.ID, 2, "member"))
 	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "admin"))
-	app, err := IssueDomesticKey(db, 2, lost.ID, "project-service", DomesticKeyOptions{Kind: "project"})
-	require.NoError(t, err)
+	app := domesticLegacyKey(t, db, 2, 1, lost.ID, "project-service", "project")
 	var keys []DomesticKeyIssued
 	for _, project := range []int{lost.ID, granted.ID, workspace.Projects[0].ID} {
-		key, err := IssueDomesticKey(db, 2, project, "operator")
-		require.NoError(t, err)
-		keys = append(keys, key)
+		keys = append(keys, domesticLegacyKey(t, db, 2, 1, project, "operator", "personal"))
 	}
 	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "member"))
 	require.NoError(t, SetDomesticAccountMemberRole(db, 1, account, 2, "member"))
@@ -323,7 +328,7 @@ func TestDomesticAccountAdminDowngradeRevokesOnlyLostPersonalKeys(t *testing.T) 
 		cached := Token{Id: key.ID, UserId: 1, Status: common.TokenStatusEnabled}
 		managed, err := ValidateDomesticKeyAccess(db, &cached)
 		require.True(t, managed)
-		if key.ID == keys[0].ID {
+		if key.ID == keys[0].ID || key.ID == keys[2].ID {
 			assert.ErrorIs(t, err, ErrTokenInvalid)
 		} else {
 			assert.NoError(t, err)
@@ -334,5 +339,5 @@ func TestDomesticAccountAdminDowngradeRevokesOnlyLostPersonalKeys(t *testing.T) 
 	_, err = ValidateDomesticKeyAccess(db, &Token{Id: keys[0].ID, UserId: 1, Status: common.TokenStatusEnabled})
 	assert.ErrorIs(t, err, ErrTokenInvalid)
 	_, err = IssueDomesticKey(db, 2, lost.ID, "replacement")
-	assert.NoError(t, err)
+	assert.ErrorIs(t, err, ErrDomesticProjectPermission)
 }

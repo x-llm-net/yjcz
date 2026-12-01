@@ -33,6 +33,18 @@ func GetDomesticScopedWorkspace(c *gin.Context) {
 		domesticWorkspaceError(c, err)
 		return
 	}
+	if workspace.Membership.Role == "admin" {
+		quota, err := model.GetUserQuota(workspace.Account.OwnerUserID, false)
+		if err != nil {
+			domesticWorkspaceError(c, err)
+			return
+		}
+		common.ApiSuccess(c, struct {
+			model.DomesticWorkspace
+			BalanceQuota int `json:"balance_quota"`
+		}{workspace, quota})
+		return
+	}
 	common.ApiSuccess(c, workspace)
 }
 
