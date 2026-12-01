@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import {
   ArrowLeft,
   ChevronLeft,
@@ -130,17 +129,11 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
       /^\/portal\/models\/[^/]+$/.test(quickstartURL.pathname))
       ? (returnTarget ?? undefined)
       : undefined
-  const entryProject = allProjects
-    ? (projects.find((item) => item.id === filteredProjectId) ??
-      project ??
-      projects.find((item) => item.is_default) ??
-      projects[0])
-    : undefined
-  const projectEntrySearch = entryProject && {
-    account_id: scope.accountId,
-    project_id: entryProject.id,
-    return_to: quickstart,
-  }
+  const defaultKeyProjectId =
+    filteredProjectId ??
+    project?.id ??
+    projects.find((item) => item.is_default)?.id ??
+    projects[0]?.id
   const projectControl = (
     <NativeSelect
       aria-label={t('Project')}
@@ -195,7 +188,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
             accountChoices?.find((choice) => choice.id === account.id)?.name
           }
           projectControl={projectControl}
-          projectEntrySearch={projectEntrySearch}
+          defaultKeyProjectId={defaultKeyProjectId}
         />
       ) : (
         <>
@@ -237,14 +230,11 @@ function ProjectKeys(props: {
   quickstart?: string
   accountName?: string
   projectControl: ReactNode
-  projectEntrySearch?: {
-    account_id?: number
-    project_id: number
-    return_to?: string
-  }
+  defaultKeyProjectId?: number
 }) {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(false)
+  const [targetProjectId, setTargetProjectId] = useState<number>()
   const [name, setName] = useState('')
   const [expirySeconds, setExpirySeconds] = useState(0)
   const [kind, setKind] = useState<KeyKind>('personal')
@@ -261,6 +251,10 @@ function ProjectKeys(props: {
   const user = useAuthStore((state) => state.auth.user)
   const cache = useQueryClient()
   const allProjects = props.projectId === undefined
+  const keyProjectId = props.projectId ?? targetProjectId
+  const hasKeyProject = props.projects.some(
+    (project) => project.id === keyProjectId
+  )
   const keyName = name.trim()
   const nameBytes = new TextEncoder().encode(keyName).length
   const nameTooLong = nameBytes > maxKeyNameBytes
@@ -357,9 +351,16 @@ function ProjectKeys(props: {
   })
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (props.projectId === undefined || !validName || create.isPending) return
+    if (
+      !hasKeyProject ||
+      keyProjectId === undefined ||
+      !validName ||
+      create.isPending
+    ) {
+      return
+    }
     create.mutate({
-      projectId: props.projectId,
+      projectId: keyProjectId,
       name: keyName,
       kind: props.canManage ? kind : 'personal',
       ...(expirySeconds > 0 && {
@@ -447,23 +448,13 @@ function ProjectKeys(props: {
             : t('Create and manage credentials for the current project.')
         }
       >
-        {props.projectEntrySearch && (
-          <Link
-            className={buttonVariants({ variant: 'outline' })}
-            to='/portal/$'
-            params={{ _splat: 'account/keys' }}
-            search={props.projectEntrySearch}
-          >
-            <Folder aria-hidden='true' size={16} />
-            {t('Get a project API key')}
-          </Link>
-        )}
-        {!allProjects && (
+        {props.projects.length > 0 && (
           <Button
             className='dc-primary'
             onClick={() => {
               create.reset()
               setName('')
+              setTargetProjectId(props.defaultKeyProjectId)
               setExpirySeconds(0)
               setKind('personal')
               setCreating(true)
@@ -724,13 +715,9 @@ function ProjectKeys(props: {
         <div>
           <strong>{t('Usage tips')}</strong>
           <p>
-            {allProjects
-              ? t(
-                  'API keys from every project in this account appear here. To create an API key, open the API Keys page in its project.'
-                )
-              : t(
-                  'Keep API keys secure. Sharing them may lead to unauthorized usage and charges.'
-                )}
+            {t(
+              'Keep API keys secure. Sharing them may lead to unauthorized usage and charges.'
+            )}
           </p>
         </div>
       </aside>
@@ -751,6 +738,30 @@ function ProjectKeys(props: {
           </DialogHeader>
           <form onSubmit={submit}>
             <div className='domestic-key-create-fields'>
+              {allProjects && (
+                <label>
+                  {t('Project')}
+                  <NativeSelect
+                    className='w-full'
+                    value={hasKeyProject ? keyProjectId : ''}
+                    onChange={(event) =>
+                      setTargetProjectId(Number(event.target.value))
+                    }
+                    disabled={create.isPending}
+                  >
+                    {!hasKeyProject && (
+                      <NativeSelectOption value='' disabled>
+                        {t('No matching projects')}
+                      </NativeSelectOption>
+                    )}
+                    {props.projects.map((project) => (
+                      <NativeSelectOption key={project.id} value={project.id}>
+                        {projectNames.get(project.id)}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </label>
+              )}
               <fieldset className='domestic-key-owner'>
                 <legend>{t('Owner')}</legend>
                 <ToggleGroup
@@ -774,7 +785,9 @@ function ProjectKeys(props: {
                   )}
                 </ToggleGroup>
                 <p className='domestic-key-owner-name'>
-                  {kind === 'project' ? projectName : personalName}
+                  {kind === 'project'
+                    ? projectNames.get(keyProjectId ?? 0)
+                    : personalName}
                 </p>
               </fieldset>
               <label>
@@ -918,7 +931,10 @@ function ProjectKeys(props: {
               >
                 {t('Cancel')}
               </Button>
-              <Button type='submit' disabled={!validName || create.isPending}>
+              <Button
+                type='submit'
+                disabled={!validName || !hasKeyProject || create.isPending}
+              >
                 {t('Create')}
               </Button>
             </DialogFooter>

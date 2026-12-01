@@ -147,9 +147,7 @@ test('account key managers filter projects and owners then disable an authorized
   const project = await screen.findByRole('combobox', { name: 'Project' })
   expect(project).toHaveValue('all')
   await screen.findByText('Development key')
-  expect(
-    screen.queryByRole('button', { name: 'Create API key' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
   const owner = screen.getByRole('combobox', { name: 'Owner' })
   fireEvent.change(owner, { target: { value: 'personal-6' } })
   expect(screen.queryByText('Service integration')).not.toBeInTheDocument()
@@ -171,6 +169,37 @@ test('account key managers filter projects and owners then disable an authorized
   expect(
     within(service).getByRole('button', { name: 'More actions' })
   ).toBeVisible()
+})
+
+test('an account manager can issue a project-owned key in a different project from the overview', async () => {
+  openKeys('admin', 'key_scope=account')
+  fireEvent.click(await screen.findByRole('button', { name: 'Create API key' }))
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Create API key' })
+  )
+  const project = dialog.getByRole('combobox', { name: 'Project' })
+  expect(project).toHaveValue('9')
+  expect(dialog.getByRole('button', { name: 'Me' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  fireEvent.change(project, { target: { value: '12' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Project' }))
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
+    target: { value: 'Project integration' },
+  })
+  transport.post.mockResolvedValueOnce({
+    data: { success: true, data: { key: 'sk-new-shared-key' } },
+  })
+  fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+  expect(
+    await screen.findByRole('dialog', { name: 'API Key created successfully' })
+  ).toBeVisible()
+  expect(transport.post).toHaveBeenCalledWith(
+    '/api/domestic/projects/12/keys',
+    { name: 'Project integration', kind: 'project' },
+    { skipErrorHandler: true }
+  )
 })
 
 test('the project key page keeps its create action in the selected project', async () => {

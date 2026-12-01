@@ -167,9 +167,7 @@ test('the sidebar sends an account manager to all keys while preserving project 
   )
   fireEvent.click(keys)
   expect(await screen.findByText('No API keys')).toBeVisible()
-  expect(
-    screen.queryByRole('button', { name: 'Create API key' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
   expect(
     within(screen.getByRole('main')).getByRole('combobox', { name: 'Project' })
   ).toHaveValue('all')
@@ -179,26 +177,19 @@ test('the sidebar sends an account manager to all keys while preserving project 
   )
 })
 
-test('the account key overview links directly to the current project key page', async () => {
+test('the account key overview opens creation with the filtered project selected', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
-  await openUsagePage(
+  const router = await openUsagePage(
     '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
   )
-  const entry = await screen.findByRole('link', {
-    name: 'Get a project API key',
-  })
-  expect(entry).toHaveAttribute(
-    'href',
-    '/portal/account/keys?account_id=28&project_id=9'
+  const filter = await screen.findByRole('combobox', { name: 'Project' })
+  fireEvent.change(filter, { target: { value: '11' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create API key' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Create API key' })
+  expect(within(dialog).getByRole('combobox', { name: 'Project' })).toHaveValue(
+    '11'
   )
-  fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), {
-    target: { value: '11' },
-  })
-  expect(entry).toHaveAttribute(
-    'href',
-    '/portal/account/keys?account_id=28&project_id=11'
-  )
-  expect(screen.queryByRole('button', { name: 'Create API key' })).toBeNull()
+  expect(router.state.location.search).toMatchObject({ key_scope: 'account' })
 })
 
 test('selecting a project from the header leaves the account key overview and allows key creation', async () => {

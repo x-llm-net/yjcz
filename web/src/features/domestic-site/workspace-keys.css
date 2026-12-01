@@ -101,6 +101,14 @@
   font-weight: 400;
 }
 
+.domestic-keys tbody tr:is(:hover, :has([aria-expanded='true'])) {
+  background: #f5f7fb;
+}
+
+.domestic-keys tbody tr:has(> td[colspan]):hover {
+  background: transparent;
+}
+
 .domestic-keys .dc-tablebox table th:first-child {
   width: 22%;
 }
