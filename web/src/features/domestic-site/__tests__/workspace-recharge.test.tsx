@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 import { DomesticRecharge } from '../workspace-recharge'
@@ -32,6 +33,7 @@ const bank = {
 const base = '/api/domestic/workspaces/4'
 let enterprise: boolean
 let reconciled: boolean
+let paid: boolean
 
 function mount() {
   render(
@@ -48,6 +50,7 @@ function mount() {
 beforeEach(() => {
   enterprise = true
   reconciled = false
+  paid = false
   http.post.mockReset()
   http.get.mockReset()
   http.get.mockImplementation(async (path: string) => {
@@ -75,7 +78,11 @@ beforeEach(() => {
       })
     }
     if (path === `${base}/recharge/${bank.order_no}`) return success(bank)
-    if (path === `${base}/recharge/${online.order_no}`) return success(online)
+    if (path === `${base}/recharge/${online.order_no}`) {
+      return success(
+        paid ? { ...online, status: 'success', can_pay: false } : online
+      )
+    }
     throw new Error(path)
   })
 })
@@ -105,6 +112,27 @@ test('personal owners can resume payment but have no bank transfer controls', as
   expect(
     await screen.findByRole('button', { name: 'Continue to payment' })
   ).toBeVisible()
+})
+
+test('a credited order keeps its copy button beside the number and copies the full value', async () => {
+  const user = userEvent.setup()
+  paid = true
+  enterprise = false
+  mount()
+  const table = await screen.findByRole('table', { name: 'Recharge history' })
+  await user.click(within(table).getByRole('button', { name: 'Details' }))
+
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Recharge order' })
+  )
+  expect(await dialog.findByText('Credited')).toBeVisible()
+  const number = dialog.getByText(online.order_no)
+  const copy = dialog.getByRole('button', { name: 'Copy to clipboard' })
+  const valueCell = number.closest('dd')
+  expect(valueCell).toHaveClass('flex', 'flex-nowrap')
+  expect(valueCell).toContainElement(copy)
+  await user.click(copy)
+  expect(await navigator.clipboard.readText()).toBe(online.order_no)
 })
 
 test('creating a bank order opens the saved payment instructions', async () => {

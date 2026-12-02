@@ -560,8 +560,8 @@ function OwnerRecharge({
                   order.provider === 'bank' ? 'Transfer memo' : 'Order number'
                 )}
               </dt>
-              <dd>
-                {order.order_no}
+              <dd className='flex flex-nowrap items-center gap-1'>
+                <span className='min-w-0'>{order.order_no}</span>
                 <CopyButton
                   value={order.order_no}
                   aria-label={t('Copy to clipboard')}
