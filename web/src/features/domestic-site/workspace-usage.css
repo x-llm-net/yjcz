@@ -275,16 +275,16 @@
   max-width: 100%;
 }
 
-.dc-usage .dc-usage-project {
+:is(.dc-usage, .dc-bills) .dc-usage-project {
   flex: 0 1 11rem;
 }
 
-.dc-usage .dc-usage-project [data-slot='native-select-wrapper'] {
+.dc-usage-project [data-slot='native-select-wrapper'] {
   width: 100%;
+  max-width: 100%;
 }
 
-.dc-usage .dc-usage-filters select[data-slot='native-select'] {
-  padding-inline-end: 2rem;
+.dc-usage-project select[data-slot='native-select'] {
   text-overflow: ellipsis;
 }
 
@@ -544,7 +544,7 @@
     flex-basis: 100%;
   }
 
-  .dc-usage .dc-usage-project {
+  :is(.dc-usage, .dc-bills) .dc-usage-project {
     flex-basis: 100%;
   }
 

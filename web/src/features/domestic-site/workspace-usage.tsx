@@ -1461,20 +1461,8 @@ export function DomesticWorkspaceUsage(props: {
                           </TableCell>
                           <TableCell>
                             {row.request_id ? (
-                              <div
-                                className={
-                                  usageMode
-                                    ? 'dc-usage-request-id flex items-center gap-2'
-                                    : 'dc-usage-row-id flex items-center gap-1'
-                                }
-                              >
-                                <span
-                                  className={
-                                    usageMode
-                                      ? 'whitespace-nowrap'
-                                      : 'max-w-48 break-all whitespace-normal'
-                                  }
-                                >
+                              <div className='dc-usage-request-id flex items-center gap-2'>
+                                <span className='whitespace-nowrap'>
                                   {row.request_id}
                                 </span>
                                 <CopyButton
@@ -1580,7 +1568,6 @@ export function DomesticWorkspaceUsage(props: {
                   <label>
                     {t('Per page')}
                     <NativeSelect
-                      className='min-w-14'
                       value={pageSize}
                       onChange={(e) => {
                         setPageSize(Number(e.target.value))

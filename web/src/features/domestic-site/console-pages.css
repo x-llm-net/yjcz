@@ -178,8 +178,10 @@
   background: white;
   color: #36445e;
   border-radius: 6px;
-  padding: 4px 8px;
   font-size: 13px;
+}
+:is(.dc, .dc-dialog) select:not([data-slot='native-select']) {
+  padding: 4px 8px;
 }
 .dc-select {
   border: 1px solid var(--dc-line);
@@ -278,6 +280,9 @@
 }
 .dc-pagination select {
   height: 28px;
+}
+.dc-pagination select[data-slot='native-select'] {
+  min-inline-size: 3.75rem;
 }
 .dc-page-actions {
   margin-left: auto;

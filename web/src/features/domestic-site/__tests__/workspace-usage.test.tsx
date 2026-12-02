@@ -130,6 +130,13 @@ test('the account ledger keeps its server totals across pages and filters by pro
   expect(await screen.findByText('request-2')).toBeVisible()
   expect(screen.getByRole('cell', { name: 'Refund' })).toBeVisible()
   expect(screen.getByText(formatLogQuota(28000))).toBeVisible()
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Per page' }),
+    '50'
+  )
+  await waitFor(() =>
+    expect(reads.at(-1)?.params).toMatchObject({ page: 1, page_size: 50 })
+  )
 
   fireEvent.click(filter)
   expect(filter).toHaveAttribute('aria-expanded', 'true')
@@ -229,6 +236,7 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
     .spyOn(Date, 'now')
     .mockReturnValue(Date.parse('2028-02-29T16:00:00Z'))
   onTestFinished(() => now.mockRestore())
+  const requestId = 'billing-request-with-a-long-identifier-0001'
   get.mockImplementation(
     async (
       path: string,
@@ -242,13 +250,27 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
             : {
                 page: options.params.page,
                 page_size: options.params.page_size,
-                total: 0,
-                charged_quota: 0,
+                total: 1,
+                charged_quota: 120,
                 refunded_quota: 0,
-                net_quota: 0,
-                input_tokens: 0,
-                output_tokens: 0,
-                items: [],
+                net_quota: 120,
+                input_tokens: 7,
+                output_tokens: 1,
+                items: [
+                  {
+                    id: 1,
+                    project_id: 7,
+                    request_id: requestId,
+                    created_at: 1835452800,
+                    key_id: 9,
+                    key_name: 'app',
+                    model_name: 'deepseek-chat',
+                    event_type: 'charge',
+                    quota: 120,
+                    input_tokens: 7,
+                    output_tokens: 1,
+                  },
+                ],
               },
       },
     })
@@ -265,6 +287,14 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   expect(month).toHaveValue('2028-03')
   expect(await screen.findByLabelText('Start')).toHaveValue('2028-03-01')
   expect(screen.getByLabelText('End')).toHaveValue('2028-03-31')
+  const request = await screen.findByText(requestId)
+  expect(request).toHaveClass('whitespace-nowrap')
+  expect(
+    within(screen.getByRole('cell', { name: new RegExp(requestId) })).getByRole(
+      'button',
+      { name: 'Copy Request ID' }
+    )
+  ).toBeVisible()
   expect(
     screen.getByText('Totals update as charges and refunds are recorded.')
   ).toBeVisible()
