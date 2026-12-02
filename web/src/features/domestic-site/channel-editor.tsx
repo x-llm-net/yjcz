@@ -53,6 +53,7 @@ import {
   type ChannelModelDiscoveryRequest,
 } from '@/features/channels/hooks/use-channel-model-discovery'
 import {
+  ADVANCED_CUSTOM_MODEL_LIST_PATH,
   advancedCustomConfigUsesRelativeUpstreamPath,
   getAdvancedCustomConverterDefaults,
   hasValidAdvancedCustomModelListRoute,
@@ -133,7 +134,11 @@ function readNativeProtocols(
   const paths: string[] = []
   for (const route of routes) {
     const path = route.incoming_path
-    if (!path || !customProtocols.some((protocol) => protocol.path === path)) {
+    if (
+      !path ||
+      (path !== ADVANCED_CUSTOM_MODEL_LIST_PATH &&
+        !customProtocols.some((protocol) => protocol.path === path))
+    ) {
       return undefined
     }
     const expected = nativeRoute(path, baseURL)
@@ -143,9 +148,9 @@ function readNativeProtocols(
     ) {
       return undefined
     }
-    paths.push(path)
+    if (path !== ADVANCED_CUSTOM_MODEL_LIST_PATH) paths.push(path)
   }
-  return paths
+  return paths.length ? paths : undefined
 }
 
 export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
@@ -218,7 +223,11 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
     () =>
       advancedRoutes ||
       stringifyAdvancedCustomConfig({
-        advanced_routes: protocols.map((path) => nativeRoute(path, baseURL)),
+        advanced_routes: protocols.length
+          ? [...protocols, ADVANCED_CUSTOM_MODEL_LIST_PATH].map((path) =>
+              nativeRoute(path, baseURL)
+            )
+          : [],
       }),
     [advancedRoutes, baseURL, protocols]
   )

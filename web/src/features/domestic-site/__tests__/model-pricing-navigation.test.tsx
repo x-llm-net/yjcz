@@ -461,6 +461,32 @@ test('the domestic channel editor exposes supplier presets and both custom optio
       'https://upstream.example.com/compatible-mode/v1/responses'
     )
   ).toBeVisible()
+  const fetchModels = editor.getByRole('button', {
+    name: /Fetch Models|获取模型/,
+  })
+  expect(fetchModels).toBeDisabled()
+  await user.type(editor.getByLabelText('API Key'), 'fixture-key')
+  transport.post.mockResolvedValueOnce({
+    data: { success: true, data: [chat] },
+  })
+  await user.click(fetchModels)
+  const [url, payload] = transport.post.mock.calls[0]
+  expect(url).toBe('/api/channel/fetch_models')
+  expect(payload.base_url).toBe(
+    'https://upstream.example.com/compatible-mode/v1'
+  )
+  expect(JSON.parse(payload.advanced_custom).advanced_routes).toContainEqual(
+    expect.objectContaining({
+      incoming_path: '/v1/models',
+      upstream_path: '/models',
+      auth: {
+        type: 'header',
+        name: 'Authorization',
+        value: 'Bearer {api_key}',
+      },
+    })
+  )
+  expect(await editor.findByText(chat)).toBeVisible()
   await user.click(editor.getByText(/^(Advanced Settings|高级设置)$/))
   await user.click(
     editor.getByRole('button', {
