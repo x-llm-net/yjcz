@@ -2709,6 +2709,7 @@
     "Enter zero or a positive amount with up to two decimals.": "Saisissez zéro ou un montant positif avec deux décimales au maximum.",
     "Enterprise": "Entreprise",
     "Enterprise Account": "Compte d'entreprise",
+    "Enterprise invitation pending": "Invitation d’entreprise en attente",
     "Enterprise operation is not permitted": "Action interdite pour cette entreprise",
     "Enterprise record or registered user not found": "Dossier d’entreprise ou utilisateur inscrit introuvable",
     "Enterprise role for {{username}}": "Rôle de {{username}} dans l’entreprise",

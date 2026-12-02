@@ -279,7 +279,7 @@ test('member search combines with role and invitation tabs search their own rows
   expect(screen.getByRole('cell', { name: 'Ming' })).toBeVisible()
   expect(screen.queryByRole('cell', { name: 'Lin' })).toBeNull()
 
-  fireEvent.click(screen.getByRole('button', { name: '收到的邀请' }))
+  fireEvent.click(screen.getByRole('button', { name: /^收到的邀请/ }))
   expect(
     await screen.findByRole('cell', { name: 'Enterprise A' })
   ).toBeVisible()
@@ -324,7 +324,8 @@ test('a personal account can accept an invitation received from an enterprise', 
   expect(
     screen.queryByRole('button', { name: 'Invite members' })
   ).not.toBeInTheDocument()
-  fireEvent.click(await screen.findByRole('button', { name: '收到的邀请' }))
+  await screen.findByText('Enterprise invitation pending')
+  fireEvent.click(screen.getByRole('button', { name: /^收到的邀请/ }))
   fireEvent.click(await screen.findByRole('button', { name: '接受邀请' }))
   await waitFor(() =>
     expect(transport.post).toHaveBeenCalledWith(
@@ -334,6 +335,8 @@ test('a personal account can accept an invitation received from an enterprise', 
     )
   )
   expect(await screen.findByText('暂无邀请')).toBeVisible()
+  expect(screen.getByRole('button', { name: '收到的邀请' })).toBeVisible()
+  expect(screen.queryByText('Enterprise invitation pending')).toBeNull()
 })
 
 test('changing or clearing member filters returns to page one and keeps the selected page size', async () => {
@@ -587,7 +590,7 @@ test('an owner can appoint an administrator and an administrator in another ente
   expect(
     screen.queryByRole('combobox', { name: /Enterprise role for/ })
   ).toBeNull()
-  expect(screen.queryByRole('button', { name: '收到的邀请' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^收到的邀请/ })).toBeNull()
   expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1)
   fireEvent.click(
     within(screen.getByRole('row', { name: /worker/ })).getByRole('button', {

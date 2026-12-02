@@ -72,6 +72,10 @@ import {
   SearchBox,
   Tabs,
 } from './console-ui'
+import {
+  incomingInvitationsKey,
+  useIncomingInvitations,
+} from './use-incoming-invitations'
 import { useProjectScope, type WorkspaceChoice } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
 
@@ -124,6 +128,16 @@ async function readEnterpriseResource<T>(
   const value = requireServerSuccess(data).data
   if (value == null) throw new Error('Invalid response')
   return value
+}
+
+export function PendingInvitationDot() {
+  const { t } = useTranslation()
+  return (
+    <span className='inline-flex shrink-0 items-center'>
+      <span aria-hidden='true' className='bg-destructive size-2 rounded-full' />
+      <span className='sr-only'>{t('Enterprise invitation pending')}</span>
+    </span>
+  )
 }
 
 export function DomesticWorkspaceEnterprise(props: {
@@ -215,6 +229,12 @@ function ManagedMembers({ userId }: { userId: number }) {
   const role = workspace.data?.membership?.role
   const accountPicker = <WorkspaceAccountPicker scope={scope} managedOnly />
   if (workspace.isSuccess && (role === 'owner' || role === 'admin')) {
+    const requestedTab = scope.searchParams.get('tab')
+    const tab =
+      requestedTab === 'pending' ||
+      (requestedTab === 'received' && role === 'owner')
+        ? requestedTab
+        : 'members'
     return (
       <EnterpriseMembers
         key={`${workspace.data.account.id}-${role}`}
@@ -222,6 +242,10 @@ function ManagedMembers({ userId }: { userId: number }) {
         account={workspace.data.account}
         role={role}
         accountPicker={accountPicker}
+        tab={tab}
+        onTabChange={(next) =>
+          scope.replaceSearchParams({ tab: next === 'members' ? '' : next })
+        }
       />
     )
   }
@@ -525,10 +549,12 @@ function EnterpriseMembers(props: {
   accountPicker: ReactNode
   account: { id: number; kind: 'personal' | 'enterprise' }
   role: 'owner' | 'admin'
+  tab: string
+  onTabChange: (tab: string) => void
 }) {
   const { t } = useTranslation()
   const cache = useQueryClient()
-  const [tab, setTab] = useState('members')
+  const tab = props.tab
   const [search, setSearch] = useState('')
   const [roles, setRoles] = useState<WorkspaceChoice['role'][]>([])
   const [joinedDescending, setJoinedDescending] = useState(false)
@@ -572,7 +598,6 @@ function EnterpriseMembers(props: {
     props.account.id,
     props.role,
   ]
-  const incomingKey = ['domestic-enterprise-incoming', props.userId]
   const candidates = useQuery({
     queryKey: [
       'domestic-invite-candidates',
@@ -606,12 +631,7 @@ function EnterpriseMembers(props: {
     queryFn: ({ signal }) =>
       readEnterpriseResource<Team>(`${base}/members`, signal),
   })
-  const incoming = useQuery({
-    queryKey: incomingKey,
-    enabled: isOwner,
-    queryFn: ({ signal }) =>
-      readEnterpriseResource<Invitation[]>('/api/domestic/invitations', signal),
-  })
+  const incoming = useIncomingInvitations(isOwner ? props.userId : undefined)
   const action = useMutation({
     retry: false,
     mutationFn: async (operation: TeamAction) => {
@@ -690,11 +710,13 @@ function EnterpriseMembers(props: {
       }
       if (operation.kind === 'invite') {
         setSearch('')
-        setTab('pending')
+        props.onTabChange('pending')
       }
       await Promise.all([
         cache.invalidateQueries({ queryKey: teamKey }),
-        cache.invalidateQueries({ queryKey: incomingKey }),
+        cache.invalidateQueries({
+          queryKey: incomingInvitationsKey(props.userId),
+        }),
         cache.invalidateQueries({
           queryKey: ['domestic-workspace', props.userId],
         }),
@@ -769,7 +791,7 @@ function EnterpriseMembers(props: {
           onChange={(next) => {
             if (next !== tab) {
               setSearch('')
-              setTab(next)
+              props.onTabChange(next)
             }
           }}
           items={[
@@ -787,9 +809,14 @@ function EnterpriseMembers(props: {
               ? [
                   {
                     id: 'received',
-                    label: t('Received invitations', {
-                      defaultValue: '收到的邀请',
-                    }),
+                    label: (
+                      <span className='inline-flex items-center gap-2'>
+                        {t('Received invitations', {
+                          defaultValue: '收到的邀请',
+                        })}
+                        {received.length > 0 && <PendingInvitationDot />}
+                      </span>
+                    ),
                   },
                 ]
               : []),

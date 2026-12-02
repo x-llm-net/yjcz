@@ -54,10 +54,14 @@ import { DomesticConsolePages } from './console-pages'
 import { getDomesticPreview } from './demo-access'
 import { DomesticPlaygroundPage } from './playground-page'
 import { DomesticPublicPages } from './public-pages'
+import { useIncomingInvitations } from './use-incoming-invitations'
 import { useProjectScopeLocation } from './use-project-scope'
 import { DomesticCampaigns } from './workspace-campaigns'
 import { DomesticDiscounts } from './workspace-discounts'
-import { DomesticWorkspaceEnterprise } from './workspace-enterprise'
+import {
+  DomesticWorkspaceEnterprise,
+  PendingInvitationDot,
+} from './workspace-enterprise'
 import { DomesticEnterpriseReview } from './workspace-enterprise-review'
 import { DomesticWorkspaceKeys } from './workspace-keys'
 import { DomesticWorkspacePage } from './workspace-page'
@@ -269,6 +273,8 @@ function ConsoleShell({ section }: { section: Section }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const hasPreview = Boolean(getDomesticPreview())
   const user = useAuthStore((state) => state.auth.user)
+  const invitations = useIncomingInvitations(user?.id, true)
+  const hasInvitations = (invitations.data?.length ?? 0) > 0
   const projectKeysView =
     section === 'keys' &&
     location.projectId !== undefined &&
@@ -455,6 +461,7 @@ function ConsoleShell({ section }: { section: Section }) {
       >
         {sidebarOpen ? <X aria-hidden='true' /> : <Menu aria-hidden='true' />}
         {t('Account management')}
+        {hasInvitations && <PendingInvitationDot />}
       </Button>
       <aside
         className='domestic-sidebar'
@@ -487,6 +494,9 @@ function ConsoleShell({ section }: { section: Section }) {
                       id === 'overview' ? 'account/profile' : `account/${id}`,
                   }}
                   search={(current: Record<string, unknown>) => {
+                    if (id === 'members' && hasInvitations) {
+                      return { tab: 'received' }
+                    }
                     if (
                       !user ||
                       id === 'recharge' ||
@@ -510,6 +520,9 @@ function ConsoleShell({ section }: { section: Section }) {
                 >
                   <Icon aria-hidden='true' />
                   {text}
+                  {id === 'members' && hasInvitations && (
+                    <PendingInvitationDot />
+                  )}
                 </Link>
               ))}
             </div>

@@ -2709,6 +2709,7 @@
     "Enter zero or a positive amount with up to two decimals.": "Nhập 0 hoặc số tiền dương có tối đa hai chữ số thập phân.",
     "Enterprise": "Doanh nghiệp",
     "Enterprise Account": "Business account",
+    "Enterprise invitation pending": "Có lời mời doanh nghiệp đang chờ phản hồi",
     "Enterprise operation is not permitted": "Bạn không có quyền thực hiện thao tác này",
     "Enterprise record or registered user not found": "Không tìm thấy hồ sơ doanh nghiệp hoặc người dùng đã đăng ký",
     "Enterprise role for {{username}}": "Vai trò của {{username}} trong doanh nghiệp",

@@ -109,7 +109,7 @@ export function Tabs({
   active,
   onChange,
 }: {
-  items: { id: string; label: string }[]
+  items: { id: string; label: ReactNode }[]
   active: string
   onChange: (id: string) => void
 }) {

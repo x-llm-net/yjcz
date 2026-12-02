@@ -2709,6 +2709,7 @@
     "Enter zero or a positive amount with up to two decimals.": "Введите ноль или положительную сумму с точностью до двух знаков после запятой.",
     "Enterprise": "Корпоративный",
     "Enterprise Account": "Корпоративная учетная запись",
+    "Enterprise invitation pending": "Есть приглашение в организацию",
     "Enterprise operation is not permitted": "Действие для компании запрещено",
     "Enterprise record or registered user not found": "Запись о компании или зарегистрированный пользователь не найдены",
     "Enterprise role for {{username}}": "Роль {{username}} в компании",

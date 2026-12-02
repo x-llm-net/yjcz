@@ -2709,6 +2709,7 @@
     "Enter zero or a positive amount with up to two decimals.": "0 または正の金額を小数点以下2桁以内で入力してください。",
     "Enterprise": "法人",
     "Enterprise Account": "エンタープライズアカウント",
+    "Enterprise invitation pending": "対応待ちの企業招待あり",
     "Enterprise operation is not permitted": "この法人アカウントで操作する権限がありません",
     "Enterprise record or registered user not found": "法人の記録または登録済みユーザーが見つかりません",
     "Enterprise role for {{username}}": "{{username}} の企業ロール",
