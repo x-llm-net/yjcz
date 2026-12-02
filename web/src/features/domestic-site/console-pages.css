@@ -445,6 +445,13 @@
 .dc-dialog [data-slot='dialog-footer'] {
   margin: 6px -23px -23px;
   padding: 13px 23px;
+  flex-flow: row wrap;
+  justify-content: flex-end;
+}
+.dc-dialog [data-slot='dialog-footer'] [data-slot='button'] {
+  height: 36px;
+  border-radius: 6px;
+  padding-inline: 15px;
 }
 .dc-dialog em {
   font-size: 12px;

@@ -1110,22 +1110,12 @@ function EnterpriseMembers(props: {
           {action.isError && (
             <p role='alert'>{getServerErrorMessage(action.error)}</p>
           )}
-          <div className='flex justify-end gap-2'>
-            <Button
-              variant='outline'
-              type='button'
-              disabled={action.isPending}
-              onClick={() => setOpen(false)}
-            >
-              {t('Cancel')}
-            </Button>
-            <Button
-              type='submit'
-              disabled={action.isPending || !username.trim()}
-            >
-              {t('Confirm invitation')}
-            </Button>
-          </div>
+          <FormActions
+            close={() => setOpen(false)}
+            pending={action.isPending}
+            saveDisabled={!username.trim()}
+            save={t('Confirm invitation')}
+          />
         </form>
       </ConsoleDialog>
       <ConfirmDialog

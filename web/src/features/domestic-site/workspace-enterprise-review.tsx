@@ -19,7 +19,7 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { ConsoleDialog, DataTable, PageTitle } from './console-ui'
+import { ConsoleDialog, DataTable, FormActions, PageTitle } from './console-ui'
 
 import './console-pages.css'
 
@@ -306,28 +306,16 @@ function ReviewQueue(props: { reviewerId: number }) {
             {review.error && (
               <p role='alert'>{getServerErrorMessage(review.error)}</p>
             )}
-            <div className='dc-actions'>
-              <Button
-                type='button'
-                variant='outline'
-                disabled={review.isPending}
-                onClick={close}
-              >
-                {t('Cancel')}
-              </Button>
-              <Button
-                type='submit'
-                className='dc-primary'
-                disabled={
-                  review.isPending ||
-                  (selected.decision === 'reject' && !reason.trim())
-                }
-              >
-                {selected.decision === 'approve'
+            <FormActions
+              close={close}
+              pending={review.isPending}
+              saveDisabled={selected.decision === 'reject' && !reason.trim()}
+              save={
+                selected.decision === 'approve'
                   ? t('Verify and approve', { defaultValue: '已核实，批准' })
-                  : t('Confirm rejection', { defaultValue: '确认驳回' })}
-              </Button>
-            </div>
+                  : t('Confirm rejection', { defaultValue: '确认驳回' })
+              }
+            />
           </form>
         </ConsoleDialog>
       )}

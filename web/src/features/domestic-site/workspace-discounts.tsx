@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { ComboboxInput } from '@/components/ui/combobox-input'
+import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
@@ -346,7 +347,7 @@ function DiscountEditor(props: {
         {props.error != null && (
           <p role='alert'>{getServerErrorMessage(props.error)}</p>
         )}
-        <div className='flex flex-wrap justify-end gap-2'>
+        <DialogFooter>
           {props.rule && (
             <Button
               type='button'
@@ -368,7 +369,7 @@ function DiscountEditor(props: {
           <Button type='submit' className='dc-primary' disabled={!canSave}>
             {t('Save changes')}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </ConsoleDialog>
   )

@@ -25,7 +25,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import { money } from './console-data'
-import { ConsoleDialog, PageTitle } from './console-ui'
+import { ConsoleDialog, FormActions, PageTitle } from './console-ui'
 
 import './console-pages.css'
 
@@ -531,23 +531,11 @@ function CampaignWorkspace({ userId }: { userId: number }) {
           {create.error && (
             <p role='alert'>{getServerErrorMessage(create.error)}</p>
           )}
-          <div className='dc-actions'>
-            <Button
-              variant='outline'
-              type='button'
-              disabled={create.isPending}
-              onClick={() => setOpen(false)}
-            >
-              {t('Cancel')}
-            </Button>
-            <Button
-              className='dc-primary'
-              type='submit'
-              disabled={create.isPending}
-            >
-              {t('Create')}
-            </Button>
-          </div>
+          <FormActions
+            close={() => setOpen(false)}
+            pending={create.isPending}
+            save={t('Create')}
+          />
         </form>
       </ConsoleDialog>
     </main>
