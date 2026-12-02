@@ -75,6 +75,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/domestic/workspaces/:accountId/bank-topups":                                 accessTokenSessionRule,
 	"GET /api/domestic/admin/bank-topups":                                                  accessTokenSessionRule,
 	"POST /api/domestic/admin/bank-topups/:orderId/confirm":                                accessTokenSessionRule,
+	"GET /api/domestic/admin/model-routing":                                                accessTokenSessionRule,
+	"PUT /api/domestic/admin/model-routing":                                                accessTokenSessionRule,
 	"GET /api/domestic/admin/discounts":                                                    accessTokenSessionRule,
 	"GET /api/domestic/admin/discounts/accounts":                                           accessTokenSessionRule,
 	"PUT /api/domestic/admin/discounts":                                                    accessTokenSessionRule,

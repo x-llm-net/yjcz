@@ -507,23 +507,6 @@ test('the domestic channel editor exposes supplier presets and custom connection
   expect(routes.getByRole('tab', { name: /Full JSON|完整 JSON/ })).toBeVisible()
 })
 
-test('marking a channel as backup updates only its priority', async () => {
-  await openPortal('/portal/account/channels')
-  transport.put.mockResolvedValueOnce({ data: { success: true } })
-  const select = await screen.findByRole('combobox', {
-    name: /Channel preference for TokenHub|TokenHub 的调用顺序/,
-  })
-  expect(select).toHaveValue('preferred')
-  await userEvent.selectOptions(select, 'backup')
-  await waitFor(() =>
-    expect(transport.put).toHaveBeenCalledWith(
-      '/api/channel/',
-      { id: 31, priority: -1 },
-      expect.anything()
-    )
-  )
-})
-
 test('creating a custom connection opens the saved channel connection test', async () => {
   await openPortal('/portal/account/channels')
   const get = transport.get.getMockImplementation()
@@ -584,43 +567,78 @@ test('creating a custom connection opens the saved channel connection test', asy
   ])
 })
 
-test('channel failover saves only edited request policy options', async () => {
+test('model routing saves and clears a primary and backup for the selected model', async () => {
   await openPortal('/portal/account/channels')
   const get = transport.get.getMockImplementation()
-  const fixture = {
-    RetryTimes: '0',
-    AutomaticRetryStatusCodes: '502-503',
-    'channel_affinity_setting.rules': '[]',
-    'channel_affinity_setting.max_entries': '100',
-    'channel_affinity_setting.default_ttl_seconds': '60',
-  }
+  const endpoint = '/api/domestic/admin/model-routing'
+  let rule = { model: chat, primary_id: 0, backup_id: 0 }
   transport.get.mockImplementation(async (url, config) => {
-    if (url === '/api/option/request_policy') {
-      return { data: { success: true, data: { options: fixture } } }
+    if (url === endpoint) {
+      return {
+        data: {
+          success: true,
+          data: [
+            {
+              ...rule,
+              channels: [
+                { id: 31, name: 'Primary fixture' },
+                { id: 32, name: 'Backup fixture' },
+              ],
+            },
+          ],
+        },
+      }
     }
     return get?.(url, config)
   })
-  transport.patch.mockResolvedValueOnce({
-    data: { success: true, data: { options: { ...fixture, RetryTimes: '1' } } },
+  transport.put.mockImplementation(async (_url, payload) => {
+    rule = payload
+    return { data: { success: true, data: rule } }
   })
   const user = userEvent.setup()
   await user.click(
-    await screen.findByRole('button', { name: /Channel failover|渠道故障切换/ })
+    await screen.findByRole('button', { name: /Model routing|模型路由/ })
   )
   const dialog = within(await screen.findByRole('dialog'))
-  const automaticFailover = await dialog.findByRole('switch', {
-    name: /Automatic failover|自动故障切换/,
-  })
-  expect(automaticFailover).not.toBeChecked()
-  await user.click(automaticFailover)
+  await user.click(
+    await dialog.findByRole('combobox', { name: /^(Model|模型)$/ })
+  )
+  await user.click(await screen.findByRole('option', { name: chat }))
+  await user.click(
+    dialog.getByRole('combobox', { name: /Preferred channel|优先/ })
+  )
+  await user.click(
+    await screen.findByRole('option', { name: 'Primary fixture' })
+  )
+  await user.click(
+    dialog.getByRole('combobox', { name: /Backup channel|备用/ })
+  )
+  expect(screen.queryByRole('option', { name: 'Primary fixture' })).toBeNull()
+  await user.click(
+    await screen.findByRole('option', { name: 'Backup fixture' })
+  )
   await user.click(
     dialog.getByRole('button', { name: /Save changes|保存更改/ })
   )
-  await waitFor(() => {
-    expect(transport.patch).toHaveBeenCalledWith('/api/option/request_policy', {
-      options: { RetryTimes: '1' },
+  await waitFor(() =>
+    expect(transport.put).toHaveBeenCalledWith(endpoint, {
+      model: chat,
+      primary_id: 31,
+      backup_id: 32,
     })
-  })
+  )
+  await user.click(
+    await dialog.findByRole('button', {
+      name: /Restore default routing|恢复默认路由/,
+    })
+  )
+  await waitFor(() =>
+    expect(transport.put).toHaveBeenLastCalledWith(endpoint, {
+      model: chat,
+      primary_id: 0,
+      backup_id: 0,
+    })
+  )
 })
 
 test('a channel pricing error links to the affected model editor within the portal', async () => {

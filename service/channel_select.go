@@ -328,6 +328,15 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 	}
 
 	usingGroup := retry.TokenGroup
+	if channel, group, configured := selectDomesticModelRoute(c, modelName, usingGroup); configured {
+		if channel == nil {
+			return nil, group, &ChannelSelectError{
+				StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeModelNotFound,
+				MessageID: i18n.MsgDistributorNoAvailableChannel, NoAvailableChannel: true,
+			}
+		}
+		return channel, group, nil
+	}
 	var channel *model.Channel
 	var selectGroup string
 	if retry.GetRetry() == 0 {

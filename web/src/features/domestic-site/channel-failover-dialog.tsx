@@ -17,40 +17,91 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { DialogFooter } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { getPolicyConfig } from '@/features/system-settings/request-policies/api'
-import { useSavePolicy } from '@/features/system-settings/request-policies/use-save-policy'
-import { getServerErrorMessage } from '@/lib/server-error-message'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { api } from '@/lib/api'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
-import { ConsoleDialog, FormActions } from './console-ui'
+import { ConsoleDialog } from './console-ui'
 
-export function ChannelFailoverDialog({ onClose }: { onClose: () => void }) {
+type ModelRoute = {
+  model: string
+  primary_id: number
+  backup_id: number
+}
+
+type ModelRouting = ModelRoute & {
+  channels: { id: number; name: string }[]
+}
+
+const endpoint = '/api/domestic/admin/model-routing'
+
+export function ModelRoutingDialog({
+  userId,
+  onClose,
+}: {
+  userId: number
+  onClose: () => void
+}) {
   const { t } = useTranslation()
   const id = useId()
-  const [enabled, setEnabled] = useState<boolean>()
+  const client = useQueryClient()
+  const [modelName, setModelName] = useState('')
+  const queryKey = ['domestic-model-routing', userId]
   const query = useQuery({
-    queryKey: ['request-policy'],
-    queryFn: getPolicyConfig,
+    queryKey,
+    queryFn: async () =>
+      requireServerSuccess(
+        (await api.get<{ success: boolean; data: ModelRouting[] }>(endpoint))
+          .data
+      ).data,
   })
-  const mutation = useSavePolicy()
-  const wasEnabled = Number(query.data?.options.RetryTimes) > 0
-  const checked = enabled ?? wasEnabled
+  const save = useMutation({
+    mutationFn: async (rule: ModelRoute) =>
+      requireServerSuccess(
+        (await api.put<{ success: boolean; data: ModelRoute }>(endpoint, rule))
+          .data
+      ).data,
+    onSuccess: (rule) => {
+      client.setQueryData<ModelRouting[]>(queryKey, (rows) =>
+        rows?.map((row) =>
+          row.model === rule.model ? { ...row, ...rule } : row
+        )
+      )
+      void client.invalidateQueries({ queryKey })
+      toast.success(t('Saved successfully'))
+    },
+    meta: { errorToast: false },
+  })
+  const rows = query.data ?? []
+  const row = rows.find((item) => item.model === modelName)
+  const modelOptions = rows.map(({ model }) => ({ value: model, label: model }))
 
   return (
     <ConsoleDialog
       open
       close={() => {
-        if (!mutation.isPending) onClose()
+        if (!save.isPending) onClose()
       }}
-      title={t('Channel failover')}
+      title={t('Model routing')}
       description={t(
-        'Try an eligible backup for the same model when the preferred channel encounters a retryable failure. This setting applies across the site.'
+        'Choose which channel to use first and which to try if it fails.'
       )}
     >
       {query.isPending && <p role='status'>{t('Loading…')}</p>}
@@ -62,43 +113,182 @@ export function ChannelFailoverDialog({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
       )}
-      {query.isSuccess && (
-        <form
-          className='space-y-4'
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (mutation.isPending) return
-            if (checked === wasEnabled) {
-              onClose()
-              return
-            }
-            mutation.mutate(
-              { RetryTimes: checked ? '1' : '0' },
-              { onSuccess: onClose }
-            )
-          }}
-        >
-          <div className='flex items-center justify-between gap-3 rounded-lg border p-4'>
-            <Label htmlFor={id}>{t('Automatic failover')}</Label>
-            <Switch
-              id={id}
-              checked={checked}
-              onCheckedChange={setEnabled}
-              disabled={mutation.isPending}
-            />
+      {query.isSuccess && rows.length === 0 && (
+        <p className='text-muted-foreground text-sm'>
+          {t('No eligible text models')}
+        </p>
+      )}
+      {query.isSuccess && rows.length > 0 && (
+        <div className='grid gap-4'>
+          <div className='grid gap-2'>
+            <Label htmlFor={id}>{t('Model')}</Label>
+            <Select
+              items={modelOptions}
+              value={modelName || null}
+              disabled={save.isPending}
+              onValueChange={(value) => {
+                setModelName(value ?? '')
+                save.reset()
+              }}
+            >
+              <SelectTrigger id={id} className='w-full'>
+                <SelectValue placeholder={t('Select model')} />
+              </SelectTrigger>
+              <SelectContent
+                className='domestic-channel-popup'
+                alignItemWithTrigger={false}
+              >
+                {modelOptions.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          {mutation.error && (
-            <p role='alert' className='text-destructive text-sm'>
-              {getServerErrorMessage(mutation.error)}
+          {row && (
+            <ModelChannelChoices
+              key={JSON.stringify([row.model, row.primary_id, row.backup_id])}
+              row={row}
+              pending={save.isPending}
+              onClose={onClose}
+              onSave={(rule) => save.mutate(rule)}
+            />
+          )}
+          {save.error && (
+            <p className='text-destructive text-sm' role='alert'>
+              {getServerErrorMessage(save.error)}
             </p>
           )}
-          <FormActions
-            close={onClose}
-            save={t('Save changes')}
-            pending={mutation.isPending}
-          />
-        </form>
+        </div>
       )}
     </ConsoleDialog>
+  )
+}
+
+function ModelChannelChoices({
+  row,
+  pending,
+  onClose,
+  onSave,
+}: {
+  row: ModelRouting
+  pending: boolean
+  onClose: () => void
+  onSave: (rule: ModelRoute) => void
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  const [primary, setPrimary] = useState(row.primary_id)
+  const [backup, setBackup] = useState(row.backup_id)
+  const options = row.channels.map(({ id: channelId, name }) => ({
+    value: String(channelId),
+    label: name,
+  }))
+  const backups = options.filter(({ value }) => Number(value) !== primary)
+  const validPrimary = options.some(({ value }) => Number(value) === primary)
+  const validBackup =
+    backup === 0 || backups.some(({ value }) => Number(value) === backup)
+  const changed = primary !== row.primary_id || backup !== row.backup_id
+  const canSave = changed && validPrimary && validBackup
+
+  return (
+    <form
+      className='grid gap-4'
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (canSave && !pending) {
+          onSave({ model: row.model, primary_id: primary, backup_id: backup })
+        }
+      }}
+    >
+      <div className='grid gap-2'>
+        <Label htmlFor={`${id}-primary`}>{t('Preferred channel')}</Label>
+        <Select
+          items={options}
+          value={validPrimary ? String(primary) : null}
+          disabled={pending || !options.length}
+          onValueChange={(value) => {
+            const next = Number(value)
+            setPrimary(next)
+            if (next === backup) setBackup(0)
+          }}
+        >
+          <SelectTrigger id={`${id}-primary`} className='w-full'>
+            <SelectValue
+              placeholder={t(
+                options.length ? 'Select channel' : 'No eligible channels'
+              )}
+            />
+          </SelectTrigger>
+          <SelectContent
+            className='domestic-channel-popup'
+            alignItemWithTrigger={false}
+          >
+            {options.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className='grid gap-2'>
+        <Label htmlFor={`${id}-backup`}>{t('Backup channel')}</Label>
+        <Select
+          items={[{ value: '0', label: t('None') }, ...backups]}
+          value={validBackup ? String(backup) : null}
+          disabled={pending || !validPrimary || !backups.length}
+          onValueChange={(value) => setBackup(Number(value))}
+        >
+          <SelectTrigger id={`${id}-backup`} className='w-full'>
+            <SelectValue placeholder={t('Select channel')}>
+              {!backups.length ? t('No backup channel available') : undefined}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent
+            className='domestic-channel-popup'
+            alignItemWithTrigger={false}
+          >
+            <SelectItem value='0'>{t('None')}</SelectItem>
+            {backups.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {row.primary_id > 0 && (
+        <Button
+          type='button'
+          variant='outline'
+          className='justify-self-start'
+          disabled={pending}
+          onClick={() =>
+            onSave({ model: row.model, primary_id: 0, backup_id: 0 })
+          }
+        >
+          {t('Restore default routing')}
+        </Button>
+      )}
+      <DialogFooter>
+        <Button
+          type='button'
+          variant='outline'
+          disabled={pending}
+          onClick={onClose}
+        >
+          {t('Cancel')}
+        </Button>
+        <Button
+          type='submit'
+          className='dc-primary'
+          disabled={pending || !canSave}
+        >
+          {t('Save changes')}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }
