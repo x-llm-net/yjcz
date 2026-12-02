@@ -4692,6 +4692,7 @@
     "No products configured. Click \"Add product\" to get started.": "製品が設定されていません。「製品を追加」をクリックして開始してください。",
     "No products match your search": "検索に一致する製品がありません",
     "No project access": "プロジェクトアクセスなし",
+    "No projects assigned yet. Ask your enterprise administrator for project access.": "まだプロジェクトが割り当てられていません。企業の管理者にアクセス権を依頼してください。",
     "No providers available": "利用可能なプロバイダーがありません",
     "No Quota": "クォータなし",
     "No quota limit": "上限なし",

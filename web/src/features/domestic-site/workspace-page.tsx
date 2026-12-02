@@ -337,7 +337,11 @@ function WorkspacePage({
         workspace.isSuccess &&
         workspace.data.projects.length === 0 && (
           <p className='dc-empty' role='status'>
-            {t('No accessible projects')}
+            {selected.kind === 'enterprise' && selected.role === 'member'
+              ? t(
+                  'No projects assigned yet. Ask your enterprise administrator for project access.'
+                )
+              : t('No accessible projects')}
           </p>
         )}
       {selected &&

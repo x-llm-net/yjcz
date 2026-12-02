@@ -4692,6 +4692,7 @@
     "No products configured. Click \"Add product\" to get started.": "未配置产品。点击 \"添加产品\" 开始。",
     "No products match your search": "没有产品匹配您的搜索",
     "No project access": "无项目权限",
+    "No projects assigned yet. Ask your enterprise administrator for project access.": "你还没有获分配的项目，请联系企业管理员为你添加项目权限。",
     "No providers available": "暂无可用提供商",
     "No Quota": "无余额",
     "No quota limit": "不限额",

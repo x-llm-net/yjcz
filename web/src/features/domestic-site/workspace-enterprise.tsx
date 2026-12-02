@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import {
   Building2,
   ChevronDown,
@@ -554,6 +555,7 @@ function EnterpriseMembers(props: {
 }) {
   const { t } = useTranslation()
   const cache = useQueryClient()
+  const navigate = useNavigate()
   const tab = props.tab
   const [search, setSearch] = useState('')
   const [roles, setRoles] = useState<WorkspaceChoice['role'][]>([])
@@ -686,19 +688,20 @@ function EnterpriseMembers(props: {
             ).data
           )
         case 'accept':
-        case 'decline':
-          return requireServerSuccess(
-            (
-              await api.post(
-                `/api/domestic/invitations/${operation.id}/respond`,
-                { decision: operation.kind },
-                config
-              )
-            ).data
+        case 'decline': {
+          const { data } = await api.post<{
+            success: boolean
+            data?: { account_id: number }
+          }>(
+            `/api/domestic/invitations/${operation.id}/respond`,
+            { decision: operation.kind },
+            config
           )
+          return requireServerSuccess(data)
+        }
       }
     },
-    onSuccess: async (_result, operation) => {
+    onSuccess: async (result, operation) => {
       setOpen(false)
       setUsername(null)
       setInviteInput('')
@@ -734,6 +737,19 @@ function EnterpriseMembers(props: {
           queryKey: ['domestic-project-members', props.userId],
         }),
       ])
+      const joinedAccountId: unknown = result?.data?.account_id
+      if (
+        operation.kind === 'accept' &&
+        typeof joinedAccountId === 'number' &&
+        Number.isSafeInteger(joinedAccountId) &&
+        joinedAccountId > 0
+      ) {
+        await navigate({
+          to: '/portal/$',
+          params: { _splat: 'account/projects' },
+          search: { account_id: joinedAccountId },
+        })
+      }
     },
   })
   const members = team.data?.members ?? []
