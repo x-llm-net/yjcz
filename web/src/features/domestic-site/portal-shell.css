@@ -759,6 +759,57 @@
   }
 }
 
+body:has(.domestic-portal) [data-sonner-toast][data-styled='true'] {
+  gap: 10px;
+  padding: 10px 12px;
+  border-color: #e4e8f0;
+  border-radius: 9px;
+  background: #fff;
+  color: #172237;
+  box-shadow: 0 5px 18px #19213314;
+}
+
+body:has(.domestic-portal)
+  [data-sonner-toast][data-type='success']
+  [data-icon] {
+  color: #176543;
+}
+
+body:has(.domestic-portal) [data-sonner-toast][data-type='error'] [data-icon] {
+  color: #b42330;
+}
+
+body:has(.domestic-portal)
+  [data-sonner-toast][data-type='warning']
+  [data-icon] {
+  color: #946200;
+}
+
+body:has(.domestic-portal) [data-sonner-toast][data-type='info'] [data-icon] {
+  color: #6b25ed;
+}
+
+body:has(.domestic-portal)
+  [data-sonner-toast][data-styled='true']
+  [data-close-button] {
+  position: static;
+  order: 1;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #5d687d;
+  transform: none;
+}
+
+body:has(.domestic-portal)
+  [data-sonner-toast][data-styled='true']
+  [data-close-button]:hover {
+  background: #f2f4f8;
+}
+
 @media (hover: hover) {
   :is(.domestic-portal[data-layout='console'], .dc-dialog) thead > tr:hover {
     background-color: transparent;

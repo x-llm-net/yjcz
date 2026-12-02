@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-.domestic-sign-in {
+.domestic-account-auth {
   display: flex;
   flex-direction: column;
   --background: #fff;
@@ -30,40 +30,44 @@ For commercial licensing, please contact support@quantumnous.com
   --ring: #6741cd;
 }
 
-.domestic-sign-in .domestic-topbar-content {
+.domestic-account-auth .domestic-topbar-content {
   min-height: 56px;
 }
 
-.domestic-sign-in .domestic-auth {
+.domestic-account-auth .domestic-auth {
   flex: 1;
   min-height: 0;
 }
 
-.domestic-sign-in .domestic-auth-card {
+.domestic-account-auth .domestic-auth-card {
   padding-block-end: 30px;
 }
 
-.domestic-sign-in .domestic-auth-heading h1 {
+.domestic-account-auth .domestic-auth-heading h1 {
   font-size: 26px;
 }
 
-.domestic-sign-in input[data-slot='form-control']:not([type='checkbox']) {
+.domestic-account-auth
+  form
+  input:is([data-slot='form-control'], [data-slot='input']):not(
+    [type='checkbox']
+  ) {
   height: 44px;
   background: #fff;
 }
 
-.domestic-sign-in input[name='password'] {
+.domestic-account-auth input:is([name='password'], [name='confirmPassword']) {
   padding-inline-end: 2.5rem;
 }
 
-.domestic-sign-in form > button[type='submit'] {
+.domestic-account-auth form > button[type='submit'] {
   min-height: 44px;
 }
 
-.domestic-sign-in .domestic-auth-account a {
+.domestic-account-auth .domestic-auth-account a {
   color: var(--domestic-accent);
 }
 
-.domestic-sign-in .domestic-footer {
+.domestic-account-auth .domestic-footer {
   justify-content: center;
 }
