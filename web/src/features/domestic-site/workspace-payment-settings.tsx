@@ -14,6 +14,7 @@ import {
   getSystemOptions,
   updateSystemOption,
 } from '@/features/system-settings/api'
+import { parseCurrencyDisplayType } from '@/lib/currency'
 import {
   getServerErrorMessage,
   requireServerSuccess,
@@ -124,7 +125,7 @@ function PaymentForm({
       }),
       cache.invalidateQueries({ queryKey: ['domestic-recharge-history'] }),
       cache.invalidateQueries({ queryKey: ['system-options'] }),
-      cache.invalidateQueries({ queryKey: ['status'] }),
+      cache.invalidateQueries({ queryKey: ['status'], refetchType: 'all' }),
     ])
   }
 
@@ -271,6 +272,7 @@ function PaymentForm({
 
   return (
     <>
+      <CurrencySettings options={options} refresh={refreshPayment} />
       <Panel className='flex flex-wrap items-center justify-between gap-3'>
         <h2>
           {confirmed
@@ -417,5 +419,137 @@ function PaymentForm({
         </form>
       </Panel>
     </>
+  )
+}
+
+function CurrencySettings({
+  options,
+  refresh,
+}: {
+  options: Record<string, string>
+  refresh: () => Promise<void>
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  const modeKey = 'general_setting.quota_display_type'
+  const savedMode = parseCurrencyDisplayType(options[modeKey])
+  const savedRate = options.USDExchangeRate ?? ''
+  const form = useForm({
+    defaultValues: { mode: savedMode, rate: savedRate },
+  })
+  const save = useMutation({
+    mutationFn: async (values: { mode: typeof savedMode; rate: string }) => {
+      if (Number(values.rate) !== Number(savedRate)) {
+        requireServerSuccess(
+          await updateSystemOption({
+            key: 'USDExchangeRate',
+            value: values.rate,
+          })
+        )
+      }
+      if (values.mode !== savedMode) {
+        requireServerSuccess(
+          await updateSystemOption({ key: modeKey, value: values.mode })
+        )
+      }
+      return values
+    },
+    onSuccess: (values) => {
+      form.reset(values)
+      toast.success(t('Saved successfully'))
+    },
+    onSettled: refresh,
+    meta: { errorToast: false },
+  })
+  const rateError = form.formState.errors.rate?.message
+
+  return (
+    <Panel className='space-y-4'>
+      <h2 id={id}>{t('Currency & Display')}</h2>
+      <form
+        aria-labelledby={id}
+        className='grid gap-4'
+        noValidate
+        onSubmit={form.handleSubmit((values) => {
+          if (!save.isPending) save.mutate(values)
+        })}
+      >
+        <fieldset
+          className='grid min-w-0 items-start gap-4 sm:grid-cols-2'
+          disabled={save.isPending}
+        >
+          <div className='grid gap-2'>
+            <label className='font-medium' htmlFor={`${id}-mode`}>
+              {t('Balance currency')}
+            </label>
+            <NativeSelect
+              className='w-full'
+              id={`${id}-mode`}
+              {...form.register('mode')}
+            >
+              <NativeSelectOption value='CNY'>
+                {t('CNY')} (CNY)
+              </NativeSelectOption>
+              <NativeSelectOption value='USD'>{t('USD')}</NativeSelectOption>
+              {savedMode === 'CUSTOM' && (
+                <NativeSelectOption value='CUSTOM'>
+                  {t('Custom Currency')}
+                </NativeSelectOption>
+              )}
+              {savedMode === 'TOKENS' && (
+                <NativeSelectOption value='TOKENS'>
+                  {t('Tokens Only')}
+                </NativeSelectOption>
+              )}
+            </NativeSelect>
+          </div>
+          <div className='grid gap-2'>
+            <label className='font-medium' htmlFor={`${id}-rate`}>
+              {t('CNY per USD')}
+            </label>
+            <Input
+              id={`${id}-rate`}
+              type='number'
+              inputMode='decimal'
+              step='any'
+              aria-invalid={Boolean(rateError)}
+              aria-describedby={rateError ? `${id}-error` : `${id}-hint`}
+              {...form.register('rate', {
+                validate: (value) => {
+                  const rate = Number(value)
+                  return (
+                    (Number.isFinite(rate) && rate >= 0.0001) ||
+                    t('Exchange rate must be greater than 0')
+                  )
+                },
+              })}
+            />
+            {rateError && (
+              <p id={`${id}-error`} className='text-destructive' role='alert'>
+                {rateError}
+              </p>
+            )}
+            <p id={`${id}-hint`} className='text-muted-foreground text-sm'>
+              {t(
+                'Enter the yuan equivalent of 1 USD for recharge credits and CNY balance display.'
+              )}
+            </p>
+          </div>
+        </fieldset>
+        {save.isError && (
+          <p className='text-destructive' role='alert'>
+            {getServerErrorMessage(save.error)}
+          </p>
+        )}
+        <div className='flex justify-end border-t pt-3'>
+          <Button
+            type='submit'
+            disabled={!form.formState.isDirty || save.isPending}
+          >
+            {save.isPending ? t('Saving...') : t('Save')}
+          </Button>
+        </div>
+      </form>
+    </Panel>
   )
 }

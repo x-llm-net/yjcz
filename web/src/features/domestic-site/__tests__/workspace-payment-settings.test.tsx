@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 import DomesticPaymentSettings from '../workspace-payment-settings'
@@ -26,10 +32,56 @@ beforeEach(() => {
       data: [
         { key: 'PayMethods', value: '[{"type":"wxpay","name":"WeChat Pay"}]' },
         { key: 'payment_setting.epay_sign_type', value: 'MD5' },
+        { key: 'general_setting.quota_display_type', value: 'USD' },
+        { key: 'USDExchangeRate', value: '7.3' },
       ],
     },
   })
   api.put.mockResolvedValue({ data: { success: true } })
+})
+
+test('switches the balance to CNY without resaving the merchant or the exchange rate', async () => {
+  mount()
+  const form = within(
+    await screen.findByRole('form', { name: 'Currency & Display' })
+  )
+  const mode = form.getByRole('combobox', { name: 'Balance currency' })
+  expect(mode).toHaveValue('USD')
+  fireEvent.change(mode, { target: { value: 'CNY' } })
+  fireEvent.click(form.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => {
+    expect(api.put.mock.calls).toEqual([
+      [
+        '/api/option/',
+        { key: 'general_setting.quota_display_type', value: 'CNY' },
+      ],
+    ])
+  })
+})
+
+test('rejects a zero recharge exchange rate and saves a valid correction', async () => {
+  mount()
+  const form = within(
+    await screen.findByRole('form', { name: 'Currency & Display' })
+  )
+  const rate = form.getByRole('spinbutton', { name: 'CNY per USD' })
+  const save = form.getByRole('button', { name: 'Save' })
+  expect(rate).toHaveValue(7.3)
+  fireEvent.change(rate, { target: { value: '0' } })
+  fireEvent.click(save)
+  expect(await form.findByRole('alert')).toHaveTextContent(
+    'Exchange rate must be greater than 0'
+  )
+  expect(api.put).not.toHaveBeenCalled()
+
+  fireEvent.change(rate, { target: { value: '7.25' } })
+  fireEvent.click(save)
+  await waitFor(() => {
+    expect(api.put.mock.calls).toEqual([
+      ['/api/option/', { key: 'USDExchangeRate', value: '7.25' }],
+    ])
+  })
 })
 
 test('saves credentials without a site address and preserves the configured payment methods', async () => {
