@@ -21,10 +21,11 @@ type DomesticAccount struct {
 }
 
 type DomesticAccountMember struct {
-	AccountID int    `json:"account_id" gorm:"primaryKey;autoIncrement:false"`
-	UserID    int    `json:"user_id" gorm:"primaryKey;autoIncrement:false;index"`
-	Role      string `json:"role" gorm:"size:16;not null"`
-	CreatedAt int64  `json:"created_at" gorm:"autoCreateTime"`
+	AccountID    int    `json:"account_id" gorm:"primaryKey;autoIncrement:false"`
+	UserID       int    `json:"user_id" gorm:"primaryKey;autoIncrement:false;index"`
+	Role         string `json:"role" gorm:"size:16;not null"`
+	CreatedAt    int64  `json:"created_at" gorm:"autoCreateTime"`
+	MonthlyQuota *int   `json:"-"`
 }
 
 type DomesticProject struct {
@@ -51,7 +52,7 @@ var (
 )
 
 func MigrateDomesticWorkspace(db *gorm.DB) error {
-	return db.AutoMigrate(&DomesticAccount{}, &DomesticAccountMember{}, &DomesticProject{})
+	return db.AutoMigrate(&DomesticAccount{}, &DomesticAccountMember{}, &DomesticProject{}, &DomesticMemberMonth{})
 }
 
 // The unique owner index identifies the personal account independently of its generated ID.

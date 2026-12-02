@@ -49,6 +49,7 @@ func SetApiRouter(router *gin.Engine) {
 		accountTeam.POST("/invitations/:invitationId/revoke", middleware.UserCriticalRateLimit("account-security"), controller.RevokeDomesticAccountInvitation)
 		accountTeam.DELETE("/members/:userId", middleware.UserCriticalRateLimit("account-security"), controller.RemoveDomesticAccountMember)
 		accountTeam.PUT("/members/:userId", middleware.UserCriticalRateLimit("account-security"), anonymousRequestBodyLimit, controller.SetDomesticAccountMemberRole)
+		accountTeam.PUT("/members/:userId/monthly-quota", middleware.UserCriticalRateLimit("account-security"), anonymousRequestBodyLimit, controller.UpdateDomesticMemberMonthlyQuota)
 		workspaceRoute.GET("/workspaces/:accountId/bank-topups/recipient", controller.GetDomesticBankRecipient)
 		workspaceRoute.GET("/workspaces/:accountId/campaign-grant", controller.GetDomesticAccountCampaignGrant)
 		workspaceRoute.GET("/workspaces/:accountId/bank-topups", controller.ListDomesticBankTopups)

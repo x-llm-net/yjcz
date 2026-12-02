@@ -41,6 +41,7 @@ const (
 	MsgDomesticVideoGenerationFailed       = "domestic.video_generation_failed"
 
 	MsgQuotaDomesticWalletInsufficient   = "quota.domestic_wallet_insufficient"
+	MsgQuotaDomesticMemberExhausted      = "quota.domestic_member_exhausted"
 	MsgQuotaUserInsufficient             = "quota.user_insufficient"
 	MsgQuotaPreConsumeInsufficient       = "quota.pre_consume_insufficient"
 	MsgQuotaSubscriptionInsufficient     = "quota.subscription_insufficient"

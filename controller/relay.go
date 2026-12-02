@@ -850,6 +850,9 @@ func executeTaskSubmissionWith(
 		PerCallBilling:              common.StringsContains(constant.TaskPricePatches, relayInfo.OriginModelName) || relayInfo.PriceData.UsePrice,
 		TieredSnapshot:              relayInfo.TieredBillingSnapshot,
 	}
+	if session, ok := relayInfo.Billing.(*service.BillingSession); ok {
+		task.PrivateData.BillingContext.DomesticMemberMonth = session.DomesticMemberMonth()
+	}
 	task.Quota = result.Quota
 	task.Data = result.TaskData
 	if len(result.PluginState) > 0 {

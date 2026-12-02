@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -44,12 +45,14 @@ type DomesticEnterpriseInvitation struct {
 }
 
 type DomesticEnterpriseMemberView struct {
-	UserID      int    `json:"user_id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name,omitempty"`
-	Role        string `json:"role"`
-	Status      int    `json:"status"`
-	CreatedAt   int64  `json:"created_at"`
+	UserID           int    `json:"user_id"`
+	Username         string `json:"username"`
+	DisplayName      string `json:"display_name,omitempty"`
+	Role             string `json:"role"`
+	Status           int    `json:"status"`
+	CreatedAt        int64  `json:"created_at"`
+	MonthlyQuota     *int   `json:"monthly_quota"`
+	MonthlyQuotaUsed int    `json:"monthly_quota_used"`
 }
 
 type DomesticMemberList struct {
@@ -240,7 +243,12 @@ func ListDomesticAccountMembers(db *gorm.DB, actorID, accountID int) (DomesticMe
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(&DomesticAccountMember{}).Select("domestic_account_members.user_id, users.username, users.display_name, users.status, domestic_account_members.role, domestic_account_members.created_at").Joins("JOIN users ON users.id = domestic_account_members.user_id").Where("account_id = ? AND users.deleted_at IS NULL", account.ID).Order("domestic_account_members.created_at ASC, domestic_account_members.user_id ASC").Scan(&result.Members).Error; err != nil {
+		if err := tx.Table("domestic_account_members AS m").
+			Select("m.user_id, users.username, users.display_name, users.status, m.role, m.created_at, m.monthly_quota, COALESCE(monthly.used_quota, 0) AS monthly_quota_used").
+			Joins("JOIN users ON users.id = m.user_id").
+			Joins("LEFT JOIN domestic_member_months AS monthly ON monthly.account_id = m.account_id AND monthly.user_id = m.user_id AND monthly.month = ?", domesticMonth(time.Now())).
+			Where("m.account_id = ? AND users.deleted_at IS NULL", account.ID).
+			Order("m.created_at ASC, m.user_id ASC").Scan(&result.Members).Error; err != nil {
 			return err
 		}
 		return tx.Where("account_id = ? AND status = ?", account.ID, "pending").Order("id DESC").Find(&result.Invitations).Error

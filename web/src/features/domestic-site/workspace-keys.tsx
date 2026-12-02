@@ -118,7 +118,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   const filteredProjectId = allProjects
     ? projects.find((item) => item.id === projectFilterId)?.id
     : undefined
-  const canManageLegacy = canBrowseAll || project?.project_role === 'admin'
+  const canManagePersonal = canBrowseAll || project?.project_role === 'admin'
   const returnTarget = sanitizeAuthRedirect(
     scope.searchParams.get('return_to'),
     window.location.origin
@@ -184,7 +184,7 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
           projects={projects}
           userId={userId}
           isOwner={scope.isOwner}
-          canManageLegacy={canManageLegacy}
+          canManagePersonal={canManagePersonal}
           quickstart={quickstart}
           accountName={
             account.name ||
@@ -234,7 +234,7 @@ function ProjectKeys(props: {
   projects: { id: number; name: string; is_default: boolean }[]
   userId: number
   isOwner: boolean
-  canManageLegacy: boolean
+  canManagePersonal: boolean
   quickstart?: string
   accountName?: string
   projectControl: ReactNode
@@ -293,6 +293,7 @@ function ProjectKeys(props: {
     mutationFn: async (input: {
       projectId: number
       name: string
+      kind?: 'personal'
       expired_time?: number
     }) => {
       const { projectId, ...payload } = input
@@ -357,7 +358,6 @@ function ProjectKeys(props: {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (
-      !props.isOwner ||
       !hasKeyProject ||
       keyProjectId === undefined ||
       !validName ||
@@ -368,6 +368,7 @@ function ProjectKeys(props: {
     create.mutate({
       projectId: keyProjectId,
       name: keyName,
+      ...(!props.isOwner && { kind: 'personal' }),
       ...(expirySeconds > 0 && {
         expired_time: Math.floor(Date.now() / 1000) + expirySeconds,
       }),
@@ -465,7 +466,7 @@ function ProjectKeys(props: {
         <b>{t('API Keys')}</b>
       </div>
       <PageTitle title={t('API Keys')} description={description}>
-        {props.isOwner && props.projects.length > 0 && (
+        {props.projects.length > 0 && (
           <Button
             className='dc-primary'
             onClick={() => {
@@ -594,10 +595,10 @@ function ProjectKeys(props: {
                       ? rowProject
                       : row.creator_username || '—'
                   const canManageKey =
-                    props.isOwner ||
-                    (row.kind === 'personal' &&
-                      (props.canManageLegacy ||
-                        row.creator_user_id === props.userId))
+                    row.kind === 'project'
+                      ? props.isOwner
+                      : props.canManagePersonal ||
+                        row.creator_user_id === props.userId
                   const status = row.expired ? t('Expired') : t('Disabled')
                   let lastUsage = '—'
                   if (row.last_recorded_usage_at !== undefined) {

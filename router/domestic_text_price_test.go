@@ -121,4 +121,49 @@ func TestDomesticProjectKeyRequiresPublishableTextPricing(t *testing.T) {
 	var log model.Log
 	require.NoError(t, model.LOG_DB.Where("type = ? AND token_id = ?", model.LogTypeConsume, key.ID).First(&log).Error)
 	require.Equal(t, wantCharge, log.Quota)
+
+	// A member's own keys consume one shared monthly limit across projects.
+	require.NoError(t, model.MigrateDomesticEnterprise(model.DB))
+	require.NoError(t, model.DB.Model(&workspace.Account).Update("kind", "enterprise").Error)
+	member := model.User{Username: "test-employee", Status: common.UserStatusEnabled, AffCode: "emp001"}
+	require.NoError(t, model.DB.Create(&member).Error)
+	require.NoError(t, model.DB.Create(&model.DomesticAccountMember{AccountID: workspace.Account.ID, UserID: member.Id, Role: "member"}).Error)
+	other, err := model.CreateDomesticProject(model.DB, h.userID, "Another project", "")
+	require.NoError(t, err)
+	firstProject := workspace.Projects[0].ID
+	_, err = model.IssueDomesticKey(model.DB, member.Id, firstProject, "Denied", model.DomesticKeyOptions{Kind: "personal"})
+	require.Error(t, err)
+	require.NoError(t, model.SetDomesticProjectMemberRole(model.DB, h.userID, firstProject, member.Id, "member"))
+	require.NoError(t, model.SetDomesticProjectMemberRole(model.DB, h.userID, other.ID, member.Id, "member"))
+	_, err = model.IssueDomesticKey(model.DB, member.Id, other.ID, "Shared", model.DomesticKeyOptions{Kind: "project"})
+	require.ErrorIs(t, err, model.ErrDomesticProjectPermission)
+	firstKey, err := model.IssueDomesticKey(model.DB, member.Id, firstProject, "Employee app", model.DomesticKeyOptions{Kind: "personal"})
+	require.NoError(t, err)
+	secondKey, err := model.IssueDomesticKey(model.DB, member.Id, other.ID, "Employee app 2", model.DomesticKeyOptions{Kind: "personal"})
+	require.NoError(t, err)
+	limit := wantCharge
+	require.ErrorIs(t, model.SetDomesticMemberMonthlyQuota(model.DB, member.Id, workspace.Account.ID, member.Id, &limit), model.ErrEnterprisePermission)
+	require.NoError(t, model.SetDomesticMemberMonthlyQuota(model.DB, h.userID, workspace.Account.ID, member.Id, &limit))
+	sharedKey := key
+	key = firstKey
+	status, reply = makeRequest(http.MethodPost, "/v1/chat/completions", chatBody)
+	require.Equal(t, http.StatusOK, status, reply)
+	key = secondKey
+	status, reply = makeRequest(http.MethodPost, "/v1/chat/completions", chatBody)
+	require.Equal(t, http.StatusForbidden, status, reply)
+	require.Equal(t, "insufficient_user_quota", gjson.Get(reply, "error.code").String())
+	require.Len(t, h.upstream.captured(), 3)
+	team, err := model.ListDomesticAccountMembers(model.DB, h.userID, workspace.Account.ID)
+	require.NoError(t, err)
+	require.Len(t, team.Members, 2)
+	require.Equal(t, member.Id, team.Members[1].UserID)
+	require.Equal(t, wantCharge, team.Members[1].MonthlyQuotaUsed)
+
+	key = sharedKey
+	status, reply = makeRequest(http.MethodPost, "/v1/chat/completions", chatBody)
+	require.Equal(t, http.StatusOK, status, reply)
+	require.Len(t, h.upstream.captured(), 4)
+	afterMember, err := model.GetUserQuota(member.Id, true)
+	require.NoError(t, err)
+	require.Zero(t, afterMember)
 }

@@ -172,16 +172,14 @@ test('account key managers filter projects and owners then disable an authorized
   ).toBeVisible()
 })
 
-test('an account admin can see a masked project key with no write actions', async () => {
+test('an account admin can create personal keys and sees shared project keys read only', async () => {
   openKeys('admin', 'key_scope=account')
   const row = await screen.findByRole('row', { name: /Service integration/ })
   expect(within(row).getByText('sk-****2222')).toBeVisible()
   expect(
     within(row).queryByRole('button', { name: 'More actions' })
   ).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'Create API key' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
 })
 
 test('an account owner can issue a project-owned key in a different project from the overview', async () => {
@@ -379,4 +377,24 @@ test('project and account tables show recorded usage and unused keys', async () 
       usedAt
     )
   ).toBeVisible()
+})
+
+test('an employee can create a personal API key in an accessible project', async () => {
+  openKeys('member', 'project_id=9')
+  const create = await screen.findByRole('button', { name: 'Create API key' })
+  transport.post.mockResolvedValue({
+    data: { success: true, data: { key: 'sk-test-personal-key' } },
+  })
+  fireEvent.click(create)
+  const form = within(screen.getByRole('dialog'))
+  fireEvent.change(form.getByRole('textbox', { name: 'Name' }), {
+    target: { value: 'Employee key' },
+  })
+  fireEvent.click(form.getByRole('button', { name: 'Create' }))
+  expect(await screen.findByDisplayValue('sk-test-personal-key')).toBeVisible()
+  expect(transport.post).toHaveBeenCalledWith(
+    '/api/domestic/projects/9/keys',
+    { name: 'Employee key', kind: 'personal' },
+    expect.anything()
+  )
 })

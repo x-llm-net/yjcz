@@ -31,6 +31,7 @@ domestic.model_temporarily_unavailable: "This model is temporarily unavailable. 
 domestic.model_content_blocked: "The request was blocked by the model's content policy."
 domestic.video_generation_failed: "Video generation failed."
 quota.domestic_wallet_insufficient: "Insufficient account wallet balance"
+quota.domestic_member_exhausted: "Member monthly quota reached. Contact your account administrator."
 quota.user_insufficient: "Insufficient user quota, remaining quota: {{.Remaining}}"
 quota.pre_consume_insufficient: "Not enough quota to pre-consume for this request: {{.Remaining}} remaining, {{.Required}} required"
 quota.subscription_insufficient: "Subscription quota is insufficient or no subscription is configured: {{.Error}}"

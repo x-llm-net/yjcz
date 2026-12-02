@@ -1810,3 +1810,36 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 		})
 	}
 }
+
+func TestDomesticTaskRefundRestoresItsOriginalMonthlyQuota(t *testing.T) {
+	truncate(t)
+	require.NoError(t, model.MigrateDomesticWorkspace(model.DB))
+	const payer, employee, account = 581, 582, 583
+	const initial, reserve = 10000, 300
+	limit := 500
+	seedUser(t, payer, initial)
+	member := model.DomesticAccountMember{AccountID: account, UserID: employee, Role: "member", MonthlyQuota: &limit}
+	require.NoError(t, model.DB.Create(&member).Error)
+	t.Cleanup(func() {
+		assert.NoError(t, model.DB.Where("account_id = ?", account).Delete(&model.DomesticMemberMonth{}).Error)
+		assert.NoError(t, model.DB.Delete(&member).Error)
+	})
+	january := &model.DomesticMemberMonth{AccountID: account, UserID: employee, Month: 202601}
+	february := &model.DomesticMemberMonth{AccountID: account, UserID: employee, Month: 202602}
+	wallet := WalletFunding{userId: payer, memberMonth: january}
+	require.NoError(t, wallet.PreConsume(reserve))
+	require.ErrorIs(t, wallet.PreConsume(201), model.ErrDomesticMemberQuota)
+	febWallet := WalletFunding{userId: payer, memberMonth: february}
+	require.NoError(t, febWallet.PreConsume(reserve))
+
+	task := makeTask(payer, 0, reserve, 0, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext = &model.TaskBillingContext{DomesticMemberMonth: january}
+	require.NoError(t, model.DB.Create(task).Error)
+	reloaded, found, err := model.GetByTaskId(payer, task.TaskID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, RefundTaskQuota(context.Background(), reloaded, "upstream task failed"))
+	require.NoError(t, wallet.PreConsume(500))
+	require.ErrorIs(t, febWallet.PreConsume(201), model.ErrDomesticMemberQuota)
+	assert.Equal(t, initial-reserve-500, getUserQuota(t, payer))
+}

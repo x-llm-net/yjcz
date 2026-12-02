@@ -188,6 +188,7 @@ type TaskPluginAuthorSnapshot struct {
 
 // TaskBillingContext 记录任务提交时的计费参数，以便轮询阶段可以重新计算额度。
 type TaskBillingContext struct {
+	DomesticMemberMonth         *DomesticMemberMonth         `json:"domestic_member_month,omitempty"`
 	DomesticDiscountBasisPoints int                          `json:"domestic_discount_basis_points,omitempty"`
 	ModelPrice                  float64                      `json:"model_price,omitempty"`       // 模型单价
 	GroupRatio                  float64                      `json:"group_ratio,omitempty"`       // 分组倍率

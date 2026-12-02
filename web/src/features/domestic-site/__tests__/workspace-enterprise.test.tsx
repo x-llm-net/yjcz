@@ -590,3 +590,80 @@ test('an owner can appoint an administrator and an administrator in another ente
     )
   )
 })
+
+test('an enterprise owner can set zero and clear a member monthly quota', async () => {
+  let quota: number | null = null
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
+    if (
+      path === '/api/domestic/workspaces' ||
+      path === '/api/domestic/invitations'
+    ) {
+      return ok([])
+    }
+    return ok({
+      members: [
+        { user_id: 4, username: 'owner', role: 'owner', created_at: 1000 },
+        {
+          user_id: 8,
+          username: 'employee',
+          role: 'member',
+          created_at: 1000,
+          monthly_quota: quota,
+          monthly_quota_used: 0,
+        },
+      ],
+      invitations: [],
+    })
+  })
+  transport.put.mockImplementation(
+    async (_path: string, value: { monthly_quota: number | null }) => {
+      quota = value.monthly_quota
+      return ok({})
+    }
+  )
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+    </QueryClientProvider>
+  )
+  const action = await screen.findByRole('button', {
+    name: 'Edit monthly quota for employee',
+  })
+  fireEvent.click(action)
+  const form = within(screen.getByRole('dialog'))
+  fireEvent.change(form.getByRole('textbox', { name: /Monthly quota/ }), {
+    target: { value: '-1' },
+  })
+  expect(form.getByRole('button', { name: 'Save' })).toBeDisabled()
+  fireEvent.change(form.getByRole('textbox', { name: /Monthly quota/ }), {
+    target: { value: '0' },
+  })
+  fireEvent.click(form.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  )
+  expect(transport.put).toHaveBeenLastCalledWith(
+    '/api/domestic/workspaces/3/enterprise/members/8/monthly-quota',
+    { monthly_quota: 0 },
+    expect.anything()
+  )
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Edit monthly quota for employee' })
+  )
+  const edit = within(screen.getByRole('dialog'))
+  fireEvent.change(edit.getByRole('textbox', { name: /Monthly quota/ }), {
+    target: { value: '' },
+  })
+  fireEvent.click(edit.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(transport.put).toHaveBeenLastCalledWith(
+      '/api/domestic/workspaces/3/enterprise/members/8/monthly-quota',
+      { monthly_quota: null },
+      expect.anything()
+    )
+  )
+})

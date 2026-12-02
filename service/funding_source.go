@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/QuantumNous/new-api/model"
@@ -33,24 +34,32 @@ type FundingSource interface {
 var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 
 type WalletFunding struct {
-	userId   int
-	consumed int // 实际预扣的用户额度
+	userId      int
+	memberMonth *model.DomesticMemberMonth
+	consumed    int // 实际预扣的用户额度
 }
 
 func (w *WalletFunding) Source() string { return BillingSourceWallet }
 
 func (w *WalletFunding) PreConsume(amount int) error {
-	if amount <= 0 {
+	if amount < 0 {
+		return errors.New("quota cannot be negative")
+	}
+	if w.memberMonth != nil {
+		if err := w.memberMonth.Adjust(model.DB, amount, true); err != nil {
+			return err
+		}
+	}
+	if amount == 0 {
 		return nil
 	}
 	reserved, err := model.TryReserveUserQuota(w.userId, amount)
+	if err == nil && !reserved {
+		err = ErrInsufficientWalletQuota
+	}
 	if err != nil {
-		return err
+		return w.rollbackMemberAdjustment(amount, err)
 	}
-	if !reserved {
-		return ErrInsufficientWalletQuota
-	}
-	// 发送前补扣会再次预扣，累加后退款才能退回全部预扣。
 	w.consumed += amount
 	return nil
 }
@@ -59,19 +68,35 @@ func (w *WalletFunding) Settle(delta int) error {
 	if delta == 0 {
 		return nil
 	}
-	if delta > 0 {
-		return model.DecreaseUserQuota(w.userId, delta, false)
+	if w.memberMonth != nil {
+		if err := w.memberMonth.Adjust(model.DB, delta, false); err != nil {
+			return err
+		}
 	}
-	return model.IncreaseUserQuota(w.userId, -delta, false)
+	var err error
+	if delta > 0 {
+		err = model.DecreaseUserQuota(w.userId, delta, false)
+	} else {
+		err = model.IncreaseUserQuota(w.userId, -delta, false)
+	}
+	if err != nil {
+		return w.rollbackMemberAdjustment(delta, err)
+	}
+	return nil
+}
+
+func (w *WalletFunding) rollbackMemberAdjustment(delta int, walletErr error) error {
+	if w.memberMonth != nil {
+		if rollbackErr := w.memberMonth.Adjust(model.DB, -delta, false); rollbackErr != nil {
+			return errors.Join(walletErr, fmt.Errorf("restore member quota for user %d: %w", w.memberMonth.UserID, rollbackErr))
+		}
+	}
+	return walletErr
 }
 
 func (w *WalletFunding) Refund() error {
-	if w.consumed <= 0 {
-		return nil
-	}
-	// IncreaseUserQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
-	// 订阅的 RefundSubscriptionPreConsume 有 requestId 幂等保护所以可以重试。
-	return model.IncreaseUserQuota(w.userId, w.consumed, false)
+	// This wallet adjustment is non-idempotent, so follow the session's refund guard.
+	return w.Settle(-w.consumed)
 }
 
 // ---------------------------------------------------------------------------

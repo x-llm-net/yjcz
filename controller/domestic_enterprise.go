@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -208,6 +209,36 @@ func SetDomesticAccountMemberRole(c *gin.Context) {
 	}
 	model.RecordOperationAuditLog(c.GetInt("id"), c.GetInt("role"), content, c.ClientIP(), "domestic.member_role",
 		model.AuditFields{"account_id": accountID, "target_user_id": userID, "role": body.Role},
+		auditOperatorInfo(c), &model.AuditRequestInfo{Method: c.Request.Method, Route: c.FullPath(), Status: c.Writer.Status(), Success: err == nil}, c)
+	markAuditLogged(c)
+}
+
+func UpdateDomesticMemberMonthlyQuota(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	userID, ok := domesticKeyParam(c, "userId")
+	if !ok {
+		return
+	}
+	var body struct {
+		MonthlyQuota json.RawMessage `json:"monthly_quota"`
+	}
+	var quota *int
+	if common.DecodeJsonBody(c.Request.Body, &body) != nil || len(body.MonthlyQuota) == 0 ||
+		common.Unmarshal(body.MonthlyQuota, &quota) != nil {
+		enterpriseResponse(c, nil, model.ErrEnterpriseInput)
+		return
+	}
+	err := model.SetDomesticMemberMonthlyQuota(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, userID, quota)
+	enterpriseResponse(c, nil, err)
+	content := "Updated enterprise member monthly quota"
+	if err != nil {
+		content = "Failed to update enterprise member monthly quota"
+	}
+	model.RecordOperationAuditLog(c.GetInt("id"), c.GetInt("role"), content, c.ClientIP(), "domestic.member_monthly_quota",
+		model.AuditFields{"account_id": accountID, "target_user_id": userID, "monthly_quota": quota},
 		auditOperatorInfo(c), &model.AuditRequestInfo{Method: c.Request.Method, Route: c.FullPath(), Status: c.Writer.Status(), Success: err == nil}, c)
 	markAuditLogged(c)
 }

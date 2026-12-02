@@ -184,11 +184,13 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options .
 		return DomesticKeyIssued{}, ErrDomesticKeyName
 	}
 	expires := int64(-1)
+	kind := ""
 	if len(options) > 1 {
 		return DomesticKeyIssued{}, ErrDomesticKeyKind
 	}
 	if len(options) == 1 {
-		if options[0].Kind != "" && options[0].Kind != "project" {
+		kind = options[0].Kind
+		if kind != "" && kind != "project" && kind != "personal" {
 			return DomesticKeyIssued{}, ErrDomesticKeyKind
 		}
 		if options[0].ExpiredTime != nil {
@@ -196,15 +198,22 @@ func IssueDomesticKey(db *gorm.DB, userID, projectID int, name string, options .
 		}
 	}
 	var token Token
-	mapping := DomesticProjectKey{ProjectID: projectID, CreatorUserID: userID, Kind: "project"}
+	mapping := DomesticProjectKey{ProjectID: projectID, CreatorUserID: userID}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		access, err := lockDomesticProjectAccess(tx, userID, projectID)
 		if err != nil {
 			return err
 		}
-		if access.Role != "owner" {
+		if kind == "" {
+			kind = "project"
+		}
+		if kind == "project" && access.Role != "owner" {
 			return ErrDomesticProjectPermission
 		}
+		if kind == "personal" && access.Role == "owner" {
+			return ErrDomesticKeyKind
+		}
+		mapping.Kind = kind
 		var count int64
 		deleted := tx.Model(&DomesticProjectKey{}).Select("token_id").Where("deleted_at > 0")
 		if err := tx.Model(&Token{}).Where("user_id = ? AND id NOT IN (?)", access.PayerUserID, deleted).Count(&count).Error; err != nil {

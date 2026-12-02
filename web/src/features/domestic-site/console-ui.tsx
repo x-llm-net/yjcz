@@ -291,10 +291,12 @@ export function FormActions({
   close,
   save,
   pending = false,
+  saveDisabled = false,
 }: {
   close: () => void
   save: string
   pending?: boolean
+  saveDisabled?: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -307,7 +309,11 @@ export function FormActions({
       >
         {t('Cancel', { defaultValue: '取消' })}
       </Button>
-      <Button type='submit' className='dc-primary' disabled={pending}>
+      <Button
+        type='submit'
+        className='dc-primary'
+        disabled={pending || saveDisabled}
+      >
         {save}
       </Button>
     </DialogFooter>

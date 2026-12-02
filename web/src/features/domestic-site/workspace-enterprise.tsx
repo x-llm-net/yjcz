@@ -42,6 +42,12 @@ import {
 } from '@/components/ui/popover'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
+import { getCurrencyDisplay } from '@/lib/currency'
+import {
+  formatLogQuota,
+  parseQuotaFromDollars,
+  quotaUnitsToDollars,
+} from '@/lib/format'
 import {
   getServerErrorMessage,
   requireServerSuccess,
@@ -50,6 +56,7 @@ import {
 import {
   ConsoleDialog,
   DataTable,
+  FormActions,
   PageTitle,
   Panel,
   SearchBox,
@@ -79,6 +86,8 @@ type Member = {
   display_name?: string
   role: WorkspaceChoice['role']
   created_at: number
+  monthly_quota?: number | null
+  monthly_quota_used?: number
 }
 type Invitation = {
   id: number
@@ -496,6 +505,7 @@ function Verification(props: {
 type TeamAction =
   | { kind: 'invite'; username: string; role: 'member' | 'admin' }
   | { kind: 'role'; userId: number; role: 'member' | 'admin' }
+  | { kind: 'monthly-quota'; userId: number; quota: number | null }
   | { kind: 'remove'; userId: number; name: string }
   | { kind: 'revoke'; id: number; name: string }
   | { kind: 'accept' | 'decline'; id: number }
@@ -514,6 +524,20 @@ function EnterpriseMembers(props: {
   const [joinedDescending, setJoinedDescending] = useState(false)
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
+  const [quotaMember, setQuotaMember] = useState<Member>()
+  const [quotaAmount, setQuotaAmount] = useState('')
+  const { meta: quotaDisplay } = getCurrencyDisplay()
+  const quotaValue = quotaAmount.trim()
+  const monthlyQuota = quotaValue
+    ? parseQuotaFromDollars(Number(quotaValue))
+    : null
+  const validQuota =
+    monthlyQuota === null ||
+    (/^\d+(?:\.\d{1,2})?$/.test(quotaValue) &&
+      Number.isFinite(Number(quotaValue)) &&
+      (quotaDisplay.kind !== 'tokens' || !quotaValue.includes('.')) &&
+      Number.isSafeInteger(monthlyQuota) &&
+      (monthlyQuota > 0 || Number(quotaValue) === 0))
   const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member')
   const [confirmation, setConfirmation] =
     useState<Extract<TeamAction, { kind: 'remove' | 'revoke' }>>()
@@ -583,6 +607,16 @@ function EnterpriseMembers(props: {
               )
             ).data
           )
+        case 'monthly-quota':
+          return requireServerSuccess(
+            (
+              await api.put(
+                `${base}/members/${operation.userId}/monthly-quota`,
+                { monthly_quota: operation.quota },
+                config
+              )
+            ).data
+          )
         case 'accept':
         case 'decline':
           return requireServerSuccess(
@@ -600,6 +634,11 @@ function EnterpriseMembers(props: {
       setOpen(false)
       setUsername('')
       setConfirmation(undefined)
+      if (operation.kind === 'monthly-quota') {
+        setQuotaMember(undefined)
+        await cache.invalidateQueries({ queryKey: teamKey })
+        return
+      }
       if (operation.kind === 'invite') {
         setSearch('')
         setTab('pending')
@@ -775,7 +814,13 @@ function EnterpriseMembers(props: {
       )}
       {team.isSuccess && tab === 'members' && (
         <DataTable
-          headers={[t('Member'), t('Role'), t('Joined at'), t('Actions')]}
+          headers={[
+            t('Member'),
+            t('Role'),
+            t('Joined at'),
+            ...(canInvite ? [t('Monthly quota')] : []),
+            t('Actions'),
+          ]}
           empty={t('No matching members')}
           paginationScope={JSON.stringify([query, roles, joinedDescending])}
           sort={{
@@ -826,25 +871,62 @@ function EnterpriseMembers(props: {
                 roleNames[m.role]
               ),
               new Date(m.created_at * 1000).toLocaleDateString(),
+              ...(canInvite
+                ? [
+                    m.role === 'owner' ? (
+                      '—'
+                    ) : (
+                      <span key='monthly-quota' className='whitespace-nowrap'>
+                        {formatLogQuota(m.monthly_quota_used ?? 0)} /{' '}
+                        {m.monthly_quota == null
+                          ? t('Unlimited')
+                          : formatLogQuota(m.monthly_quota)}
+                      </span>
+                    ),
+                  ]
+                : []),
               canInvite &&
               m.user_id !== props.userId &&
               m.role !== 'owner' &&
               (isOwner || m.role === 'member') ? (
-                <Button
-                  key='remove'
-                  variant='outline'
-                  size='sm'
-                  onClick={() => {
-                    action.reset()
-                    setConfirmation({
-                      kind: 'remove',
-                      userId: m.user_id,
-                      name: m.username,
-                    })
-                  }}
-                >
-                  {t('Remove')}
-                </Button>
+                <div key='member-actions' className='flex flex-wrap gap-2'>
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    aria-label={t('Edit monthly quota for {{username}}', {
+                      username: m.username,
+                    })}
+                    onClick={() => {
+                      action.reset()
+                      setQuotaMember(m)
+                      setQuotaAmount(
+                        m.monthly_quota == null
+                          ? ''
+                          : String(
+                              Number(
+                                quotaUnitsToDollars(m.monthly_quota).toFixed(2)
+                              )
+                            )
+                      )
+                    }}
+                  >
+                    {t('Edit quota')}
+                  </Button>
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    onClick={() => {
+                      action.reset()
+                      setConfirmation({
+                        kind: 'remove',
+                        userId: m.user_id,
+                        name: m.username,
+                      })
+                    }}
+                  >
+                    {t('Remove')}
+                  </Button>
+                </div>
               ) : (
                 '—'
               ),
@@ -919,6 +1001,60 @@ function EnterpriseMembers(props: {
           }))}
         />
       )}
+      <ConsoleDialog
+        open={quotaMember !== undefined}
+        close={() => {
+          if (!action.isPending) setQuotaMember(undefined)
+        }}
+        title={t('Edit monthly quota for {{username}}', {
+          username: quotaMember?.username ?? '',
+        })}
+        description={t(
+          'Leave blank for unlimited. The quota resets each month (Beijing time).'
+        )}
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (quotaMember && validQuota && !action.isPending) {
+              action.mutate({
+                kind: 'monthly-quota',
+                userId: quotaMember.user_id,
+                quota: monthlyQuota,
+              })
+            }
+          }}
+        >
+          <label>
+            {t('Monthly quota')}{' '}
+            {quotaDisplay.kind !== 'tokens' && (
+              <span>({quotaDisplay.symbol})</span>
+            )}
+            <Input
+              inputMode={quotaDisplay.kind === 'tokens' ? 'numeric' : 'decimal'}
+              value={quotaAmount}
+              aria-invalid={!validQuota || undefined}
+              onChange={(event) => setQuotaAmount(event.target.value)}
+              placeholder={t('Unlimited')}
+              disabled={action.isPending}
+            />
+          </label>
+          {!validQuota && (
+            <p role='alert'>
+              {t('Enter zero or a positive amount with up to two decimals.')}
+            </p>
+          )}
+          {action.isError && (
+            <p role='alert'>{getServerErrorMessage(action.error)}</p>
+          )}
+          <FormActions
+            close={() => setQuotaMember(undefined)}
+            save={t('Save')}
+            pending={action.isPending}
+            saveDisabled={!validQuota}
+          />
+        </form>
+      </ConsoleDialog>
       <ConsoleDialog
         open={open}
         close={() => {
