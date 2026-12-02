@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { getDynamicPricingTiers } from '@/features/pricing/lib/dynamic-price'
 import { calculateTokenPrice } from '@/features/pricing/lib/price'
 import type { Modality, PricingModel } from '@/features/pricing/types'
 import { api } from '@/lib/api'
@@ -251,17 +252,41 @@ export function usePublicLabels() {
   }
 }
 
-export function publicPrice(
+const priceFields = {
+  input: 'inputPrice',
+  output: 'outputPrice',
+  cache: 'cacheReadPrice',
+  request: 'fixedPrice',
+} as const
+
+export function publicPriceRange(
   record: PublicModel['record'],
-  type: 'input' | 'output' | 'cache' | 'request'
+  type: keyof typeof priceFields,
+  tiers = getDynamicPricingTiers(record)
 ) {
   if (
     hasPublicMediaPricing(record) ||
     record.pricing_available === false ||
-    record.billing_expr ||
     record.billing_plugin_variants?.length
   ) {
-    return '—'
+    return
+  }
+  if (record.billing_expr) {
+    const amounts = tiers.flatMap((tier) => {
+      if ('unitPrices' in tier || (type === 'request' && tier.imageCount)) {
+        return []
+      }
+      const amount = tier[priceFields[type]]
+      return typeof amount === 'number' &&
+        Number.isFinite(amount) &&
+        amount >= 0
+        ? [amount]
+        : []
+    })
+    if (amounts.length) {
+      return [Math.min(...amounts), Math.max(...amounts)] as const
+    }
+    return
   }
   const amount =
     type === 'request'
@@ -272,13 +297,26 @@ export function publicPrice(
     amount == null ||
     !Number.isFinite(amount)
   ) {
-    return '—'
+    return
   }
-  return formatBillingCurrencyFromUSD(amount, {
+  return [amount, amount] as const
+}
+
+export function publicPrice(
+  record: PublicModel['record'],
+  type: keyof typeof priceFields,
+  tiers?: ReturnType<typeof getDynamicPricingTiers>
+) {
+  const range = publicPriceRange(record, type, tiers)
+  if (!range) return '—'
+  const options = {
     digitsLarge: 4,
     digitsSmall: 6,
     abbreviate: false,
-  })
+  }
+  const low = formatBillingCurrencyFromUSD(range[0], options)
+  const high = formatBillingCurrencyFromUSD(range[1], options)
+  return low === high ? low : `${low} – ${high}`
 }
 
 export function hasPublicMediaPricing(record: PublicModel['record']) {

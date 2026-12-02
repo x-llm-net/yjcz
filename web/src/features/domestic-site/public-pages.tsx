@@ -418,7 +418,10 @@ function ModelPage(props: {
               </a>
             )}
             <a
-              className={buttonVariants({ variant: 'outline' })}
+              className={buttonVariants({
+                variant: 'outline',
+                className: 'dp-api-button',
+              })}
               href='#quickstart'
             >
               <Code2 aria-hidden='true' />

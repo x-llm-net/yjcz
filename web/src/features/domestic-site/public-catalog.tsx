@@ -9,13 +9,13 @@ import {
   Search,
   SlidersHorizontal,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { calculateTokenPrice } from '@/features/pricing/lib/price'
+import { getDynamicPricingTiers } from '@/features/pricing/lib/dynamic-price'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { toIntlLocale } from '@/i18n/languages'
 import { getLobeIcon } from '@/lib/lobe-icon'
@@ -27,6 +27,7 @@ import {
   publicContext,
   publicFamilies,
   publicPrice,
+  publicPriceRange,
   publicTokenCount,
   usePublicLabels,
   type PublicModel,
@@ -41,15 +42,20 @@ export function PublicModelCard(props: { model: PublicModel }) {
     model.record.context_length,
     toIntlLocale(i18n.resolvedLanguage || i18n.language)
   )
-  const prices =
-    model.record.quota_type === 1
-      ? [[t('Price per request'), publicPrice(model.record, 'request')]]
-      : [
-          [t('Input / 1M tokens'), publicPrice(model.record, 'input')],
-          [t('Output / 1M tokens'), publicPrice(model.record, 'output')],
-          [t('Cache read / 1M tokens'), publicPrice(model.record, 'cache')],
-        ]
+  const tiers = useMemo(
+    () => getDynamicPricingTiers(model.record),
+    [model.record]
+  )
+  const request = publicPrice(model.record, 'request', tiers)
+  const prices = [
+    [t('Input / 1M tokens'), publicPrice(model.record, 'input', tiers)],
+    [t('Output / 1M tokens'), publicPrice(model.record, 'output', tiers)],
+    [t('Cache read / 1M tokens'), publicPrice(model.record, 'cache', tiers)],
+  ]
   const availablePrices = prices.filter(([, price]) => price !== '—')
+  if (availablePrices.length === 0 && request !== '—') {
+    availablePrices.push([t('Price per request'), request])
+  }
   const pricingUnavailable = model.record.pricing_available === false
   return (
     <a
@@ -126,6 +132,16 @@ export function PublicCatalog(props: {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const shelf = useRef<HTMLDivElement>(null)
   const { copiedText, copyToClipboard } = useCopyToClipboard()
+  const priceTiers = useMemo(
+    () =>
+      new Map(
+        props.models.map((model) => [
+          model.id,
+          getDynamicPricingTiers(model.record),
+        ])
+      ),
+    [props.models]
+  )
   const models = props.models.filter(
     ({ id, name, family, record, outputModalities }) =>
       (!familyFilter.length || familyFilter.includes(family.key)) &&
@@ -146,9 +162,8 @@ export function PublicCatalog(props: {
   }
   if (sort === 'price') {
     const price = (model: PublicModel) =>
-      publicPrice(model.record, 'input') === '—'
-        ? Infinity
-        : calculateTokenPrice(model.record, 'input', 1)
+      publicPriceRange(model.record, 'input', priceTiers.get(model.id))?.[0] ??
+      Infinity
     models.sort((a, b) => price(a) - price(b))
   }
   const allModalities = Object.keys(
@@ -316,7 +331,7 @@ export function PublicCatalog(props: {
           </h2>
           <div className='dp-toolbar'>
             <div className='dp-search'>
-              <Search size={16} />
+              <Search size={16} aria-hidden='true' />
               <Input
                 value={search}
                 placeholder={t('Search models', { defaultValue: '搜索模型' })}
@@ -405,66 +420,90 @@ export function PublicCatalog(props: {
                     </tr>
                   </thead>
                   <tbody>
-                    {models.map((m) => (
-                      <tr key={m.id}>
-                        <td>
-                          <div className='dp-model-cell'>
-                            {getLobeIcon(m.family.icon, 24)}
-                            <a href={modelHref(m.id)}>
-                              {m.name}
-                              {m.name !== m.id && <small>{m.id}</small>}
-                            </a>
-                            <Button
-                              variant='ghost'
-                              size='icon-xs'
-                              aria-label={t('Copy model ID', {
-                                defaultValue: '复制模型 ID',
-                              })}
-                              onClick={() => void copyToClipboard(m.id)}
-                            >
-                              {copiedText === m.id ? <Check /> : <Copy />}
-                            </Button>
-                          </div>
-                          {m.record.public_description && (
-                            <p className='dp-list-description'>
-                              {m.record.public_description}
-                            </p>
-                          )}
-                        </td>
-                        <td>
-                          {m.outputModalities
-                            .map((value) => labels.outputModalities[value])
-                            .join(' / ') || '—'}
-                        </td>
-                        <td>
-                          {publicTokenCount(m.record.context_length, locale) ??
-                            '—'}
-                        </td>
-                        <td>
-                          {publicTokenCount(
-                            m.record.max_output_tokens,
-                            locale
-                          ) ?? '—'}
-                        </td>
-                        {m.record.pricing_available === false && (
+                    {models.map((m) => {
+                      const tiers = priceTiers.get(m.id)
+                      const input = publicPrice(m.record, 'input', tiers)
+                      const output = publicPrice(m.record, 'output', tiers)
+                      const cache = publicPrice(m.record, 'cache', tiers)
+                      const perRequest = publicPrice(m.record, 'request', tiers)
+                      let priceCells = (
+                        <>
+                          <td>{input}</td>
+                          <td>{output}</td>
+                          <td>{cache}</td>
+                        </>
+                      )
+                      if (m.record.pricing_available === false) {
+                        priceCells = (
                           <td colSpan={3}>{t('Pricing unavailable')}</td>
-                        )}
-                        {m.record.pricing_available !== false &&
-                          (hasPublicMediaPricing(m.record) ? (
-                            <td colSpan={3}>
+                        )
+                      } else if (hasPublicMediaPricing(m.record)) {
+                        priceCells = (
+                          <td colSpan={3}>
+                            <a href={modelHref(m.id)}>
+                              <PublicMediaPrices record={m.record} compact />
+                            </a>
+                          </td>
+                        )
+                      } else if (
+                        perRequest !== '—' &&
+                        input === '—' &&
+                        output === '—' &&
+                        cache === '—'
+                      ) {
+                        priceCells = (
+                          <td colSpan={3}>
+                            {t('Price per request')} · {perRequest}
+                          </td>
+                        )
+                      }
+                      return (
+                        <tr key={m.id}>
+                          <td>
+                            <div className='dp-model-cell'>
+                              {getLobeIcon(m.family.icon, 24)}
                               <a href={modelHref(m.id)}>
-                                <PublicMediaPrices record={m.record} compact />
+                                {m.name}
+                                {m.name !== m.id && <small>{m.id}</small>}
                               </a>
-                            </td>
-                          ) : (
-                            <>
-                              <td>{publicPrice(m.record, 'input')}</td>
-                              <td>{publicPrice(m.record, 'output')}</td>
-                              <td>{publicPrice(m.record, 'cache')}</td>
-                            </>
-                          ))}
-                      </tr>
-                    ))}
+                              <Button
+                                variant='ghost'
+                                size='icon-xs'
+                                aria-label={t('Copy model ID', {
+                                  defaultValue: '复制模型 ID',
+                                })}
+                                onClick={() => void copyToClipboard(m.id)}
+                              >
+                                {copiedText === m.id ? <Check /> : <Copy />}
+                              </Button>
+                            </div>
+                            {m.record.public_description && (
+                              <p className='dp-list-description'>
+                                {m.record.public_description}
+                              </p>
+                            )}
+                          </td>
+                          <td>
+                            {m.outputModalities
+                              .map((value) => labels.outputModalities[value])
+                              .join(' / ') || '—'}
+                          </td>
+                          <td>
+                            {publicTokenCount(
+                              m.record.context_length,
+                              locale
+                            ) ?? '—'}
+                          </td>
+                          <td>
+                            {publicTokenCount(
+                              m.record.max_output_tokens,
+                              locale
+                            ) ?? '—'}
+                          </td>
+                          {priceCells}
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

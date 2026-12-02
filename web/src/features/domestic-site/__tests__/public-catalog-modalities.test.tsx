@@ -22,6 +22,38 @@ test('model cards show input, output, and available cache read prices', () => {
   expect(screen.getByText('$0.32')).toBeVisible()
 })
 
+test('cards and the catalog list show the range across both time-based price tiers', () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: 'deepseek-v4-pro',
+        family: 'deepseek',
+        supported_endpoint_types: ['openai'],
+        pricing_available: true,
+        billing_mode: 'tiered_expr',
+        billing_expr:
+          'hour("Asia/Shanghai") >= 9 ? tier("peak", p * 2 + c * 6 + cr * 0.2) : tier("off_peak", p * 1 + c * 3 + cr * 0)',
+      },
+    ]
+  )
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='catalog' />
+    </QueryClientProvider>
+  )
+
+  const input = '$1 – $2'
+  expect(
+    screen.getByRole('link', { name: /deepseek-v4-pro.*\$1 – \$2/ })
+  ).toBeVisible()
+  const row = within(screen.getByRole('row', { name: /deepseek-v4-pro/ }))
+  expect(row.getByRole('cell', { name: input })).toBeVisible()
+  expect(row.getByRole('cell', { name: '$3 – $6' })).toBeVisible()
+  expect(row.getByRole('cell', { name: '$0 – $0.2' })).toBeVisible()
+})
+
 test('output filtering distinguishes chat, image and video models that all accept text', () => {
   const client = new QueryClient()
   client.setQueryData(

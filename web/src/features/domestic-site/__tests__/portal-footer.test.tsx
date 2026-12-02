@@ -5,6 +5,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
 
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -14,6 +15,29 @@ import { DomesticPortalLayout } from '../portal-shell'
 afterEach(() =>
   useSystemConfigStore.getState().setConfig({ footerHtml: undefined })
 )
+
+test('model search opens in a dialog and returns focus to the navigation trigger on Escape', async () => {
+  const user = userEvent.setup()
+  const root = createRootRoute({
+    component: () => <DomesticPortalLayout>Portal</DomesticPortalLayout>,
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Search models' })
+  await user.click(trigger)
+  const dialog = await screen.findByRole('dialog', { name: 'Search models' })
+  const input = within(dialog).getByRole('textbox', { name: 'Search models' })
+  expect(input).toHaveFocus()
+  expect(input.closest('form')).toHaveAttribute('action', '/portal/models')
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(trigger).toHaveFocus()
+})
 
 test('the portal entry returns users to the customer console after sign-in', async () => {
   const root = createRootRoute({

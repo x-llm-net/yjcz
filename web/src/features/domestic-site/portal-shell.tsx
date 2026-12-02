@@ -40,6 +40,7 @@ import {
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Dialog } from '@/components/dialog'
 import { HtmlContent } from '@/components/html-content'
 import { SignOutDialog } from '@/components/sign-out-dialog'
 import { Button } from '@/components/ui/button'
@@ -130,7 +131,6 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
   const footerHtml = useSystemConfigStore((state) => state.config.footerHtml)
   const hasPreview =
     typeof window !== 'undefined' && Boolean(getDomesticPreview())
-  const [searchOpen, setSearchOpen] = useState(false)
   const [signOutOpen, setSignOutOpen] = useState(false)
   const nav = [
     { path: '/portal', label: console ? t('Home page') : t('Home') },
@@ -182,21 +182,35 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
               </form>
             )}
             {!auth && !console && (
-              <Button
-                type='button'
-                variant='ghost'
-                className='domestic-search-trigger'
-                aria-label={t('Search models')}
-                aria-expanded={searchOpen}
-                onClick={() => setSearchOpen(!searchOpen)}
+              <Dialog
+                title={t('Search models')}
+                contentClassName='domestic-model-search-dialog sm:max-w-lg'
+                trigger={
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    className='domestic-search-trigger'
+                    aria-label={t('Search models')}
+                  >
+                    <Search aria-hidden='true' />
+                    <span>{t('Search models')}</span>
+                  </Button>
+                }
               >
-                {searchOpen ? (
-                  <X aria-hidden='true' />
-                ) : (
-                  <Search aria-hidden='true' />
-                )}
-                <span>{t('Search models', { defaultValue: '搜索模型' })}</span>
-              </Button>
+                <form
+                  className='domestic-model-search-form'
+                  action='/portal/models'
+                >
+                  <Input
+                    name='q'
+                    required
+                    aria-label={t('Search models')}
+                    placeholder={t('Search models or providers…')}
+                    className='min-w-0'
+                  />
+                  <Button type='submit'>{t('Search')}</Button>
+                </form>
+              </Dialog>
             )}
             {!auth && !console && (
               <Button
@@ -227,19 +241,6 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
             )}
           </div>
         </div>
-        {searchOpen && (
-          <form className='domestic-top-search' action='/portal/models'>
-            <Input
-              name='q'
-              required
-              aria-label={t('Search models', { defaultValue: '搜索模型' })}
-              placeholder={t('Search by model name', {
-                defaultValue: '输入模型名称',
-              })}
-            />
-            <Button type='submit'>{t('Search')}</Button>
-          </form>
-        )}
       </header>
       {console && user && (
         <SignOutDialog open={signOutOpen} onOpenChange={setSignOutOpen} />

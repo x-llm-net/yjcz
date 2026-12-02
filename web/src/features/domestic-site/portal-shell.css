@@ -10,8 +10,10 @@
 }
 
 :is(
-  .domestic-portal[data-layout='console'],
+  .domestic-portal,
   .dc-dialog,
+  .domestic-model-search-dialog,
+  .domestic-discount-model-options,
   .domestic-channel-sheet,
   .domestic-channel-popup,
   .domestic-pricing-dialog,
@@ -426,12 +428,23 @@
 .domestic-enter:hover {
   background: #383544;
 }
-.domestic-top-search {
+.domestic-model-search-form {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(100% - 32px, 560px);
-  margin: 8px auto 12px;
+}
+
+.domestic-model-search-form input {
+  height: 40px;
+  background: var(--background);
+}
+
+.domestic-model-search-form button {
+  height: 40px;
+}
+
+.domestic-discount-model-options [data-slot='combobox-item'] span {
+  overflow-wrap: anywhere;
 }
 .domestic-footer {
   display: flex;

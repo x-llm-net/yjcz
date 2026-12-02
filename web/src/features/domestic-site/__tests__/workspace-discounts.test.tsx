@@ -110,6 +110,10 @@ test('a searched personal account can receive a one-basis-point rule and restore
   const model = screen.getByRole('combobox', { name: 'Model' })
   fireEvent.focus(model)
   fireEvent.change(model, { target: { value: 'deepseek' } })
+  expect(await screen.findByRole('listbox')).toBeVisible()
+  expect(screen.getByRole('dialog')).not.toContainElement(
+    screen.getByRole('listbox')
+  )
   fireEvent.keyDown(model, { key: 'ArrowDown' })
   fireEvent.keyDown(model, { key: 'Enter' })
   const rate = screen.getByRole('spinbutton', { name: /Percent of list price/ })

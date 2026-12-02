@@ -21,7 +21,7 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { ComboboxInput } from '@/components/ui/combobox-input'
+import { Combobox } from '@/components/ui/combobox'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -300,12 +300,14 @@ function DiscountEditor(props: {
             disabled={props.pending}
           />
           <label htmlFor='discount-model'>{t('Model')}</label>
-          <ComboboxInput
+          <Combobox
             id='discount-model'
             options={models.map((m) => ({ value: m.id, label: m.id }))}
             value={model}
-            onValueChange={setModel}
+            onValueChange={(value) => setModel(value ?? '')}
             disabled={props.pending || publicModels.loading}
+            openOnFocus
+            popupClassName='domestic-discount-model-options'
             placeholder={t('Search models')}
             emptyText={t('No models found.')}
           />
