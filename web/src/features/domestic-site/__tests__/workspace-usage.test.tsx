@@ -16,7 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -229,6 +233,119 @@ test('applying analytics filters collapses the filter tray', async () => {
   ).not.toBeInTheDocument()
 })
 
+test('querying bills with the same filters fetches new records immediately', async ({
+  onTestFinished,
+}) => {
+  let requestId = 'initial-charge'
+  get.mockImplementation(
+    async (path: string, options?: { params?: { page_size: number } }) => ({
+      data: {
+        success: true,
+        data:
+          path === '/api/domestic/workspace'
+            ? { projects: [] }
+            : {
+                items:
+                  options?.params?.page_size === 1
+                    ? []
+                    : [
+                        {
+                          id: 1,
+                          request_id: requestId,
+                          created_at: 1835452800,
+                        },
+                      ],
+                total: 1,
+                page: 1,
+                page_size: options?.params?.page_size,
+              },
+      },
+    })
+  )
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <DomesticWorkspaceUsage userId={4} mode='bills' />
+    </QueryClientProvider>
+  )
+  onTestFinished(() => view.unmount())
+
+  expect(await screen.findByText('initial-charge')).toBeVisible()
+  requestId = 'manually-refreshed-charge'
+  const query = screen.getByRole('button', { name: 'Query' })
+  expect(query).toBeEnabled()
+  query.focus()
+  await userEvent.setup().keyboard('{Enter}')
+  expect(await screen.findByText('manually-refreshed-charge')).toBeVisible()
+})
+
+test('open bills refresh the applied filters while visible and preserve unsubmitted edits', async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2028-03-11T12:00:00+08:00'))
+  focusManager.setFocused(true)
+  onTestFinished(() => {
+    focusManager.setFocused(undefined)
+    vi.useRealTimers()
+  })
+  let requestId = 'initial-charge'
+  get.mockImplementation(
+    async (
+      path: string,
+      options?: { params?: { page_size: number; request_id?: string } }
+    ) => ({
+      data: {
+        success: true,
+        data:
+          path === '/api/domestic/workspace'
+            ? { projects: [] }
+            : {
+                items:
+                  options?.params?.page_size === 1 ||
+                  options?.params?.request_id
+                    ? []
+                    : [
+                        {
+                          id: 1,
+                          request_id: requestId,
+                          created_at: 1835452800,
+                        },
+                      ],
+                total: 1,
+                page: 1,
+                page_size: options?.params?.page_size,
+              },
+      },
+    })
+  )
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <DomesticWorkspaceUsage userId={4} mode='bills' />
+    </QueryClientProvider>
+  )
+  onTestFinished(() => view.unmount())
+
+  await act(() => vi.advanceTimersByTimeAsync(10))
+  expect(screen.getByText('initial-charge')).toBeVisible()
+  const draft = screen.getByRole('textbox', { name: 'Request ID' })
+  fireEvent.change(draft, { target: { value: 'typed-draft' } })
+  requestId = 'automatically-refreshed-charge'
+  await act(() => vi.advanceTimersByTimeAsync(15_000))
+  expect(screen.getByText('automatically-refreshed-charge')).toBeVisible()
+  expect(draft).toHaveValue('typed-draft')
+
+  act(() => focusManager.setFocused(false))
+  requestId = 'charge-while-away'
+  await act(() => vi.advanceTimersByTimeAsync(15_000))
+  expect(screen.queryByText('charge-while-away')).not.toBeInTheDocument()
+
+  await act(async () => {
+    focusManager.setFocused(true)
+    await vi.advanceTimersByTimeAsync(10)
+  })
+  expect(screen.getByText('charge-while-away')).toBeVisible()
+})
+
 test('billing defaults to the current Beijing month and keeps custom dates separate from usage', async ({
   onTestFinished,
 }) => {
@@ -425,7 +542,7 @@ test('the project summary drills into a bill while retaining the accounting mont
   fireEvent.change(screen.getByLabelText('Task ID'), {
     target: { value: 'task_A' },
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Query' }))
   const activeFilters = {
     start_timestamp: Date.parse('2028-01-31T16:00:00Z') / 1000,
     end_timestamp: Date.parse('2028-02-29T16:00:00Z') / 1000,
@@ -728,8 +845,8 @@ test('applied member, key, model and receipt filters constrain totals, rows and 
       name: 'Monthly statements',
     })
     expect(within(monthly).getAllByText(formatLogQuota(100000))).toHaveLength(2)
-    const apply = screen.getByRole('button', { name: 'Apply' })
-    expect(apply).toBeDisabled()
+    const apply = screen.getByRole('button', { name: 'Query' })
+    expect(apply).toBeEnabled()
     const member = screen.getByRole('combobox', { name: 'Member' })
     expect(member).toHaveAccessibleDescription(/creator of personal API keys/)
     fireEvent.change(member, { target: { value: '17' } })
@@ -932,7 +1049,7 @@ test('request ID links follow browser history and authorized workspaces', async 
   fireEvent.change(screen.getByRole('textbox', { name: 'Request ID' }), {
     target: { value: 'Next-ID' },
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Query' }))
   await expectLedger('/api/domestic/projects/9/usage', 'Next-ID')
   expect(screen.getByRole('combobox', { name: 'API Key' })).toHaveValue('2')
   expect(new URLSearchParams(history.location.search).get('request_id')).toBe(

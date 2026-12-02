@@ -181,6 +181,7 @@ const allUsageFilters = {
 }
 const daySeconds = 86_400
 const maxDailyTrendDays = 93
+const billRefreshSeconds = 15
 const beijingDate = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -671,9 +672,20 @@ export function DomesticWorkspaceUsage(props: {
     page,
     pageSize,
   ]
+  const liveBills =
+    !usageMode &&
+    canRead &&
+    !invalidRange &&
+    page === 1 &&
+    (!start || start <= today) &&
+    (!end || end >= today)
   const usage = useQuery({
     queryKey: [...usageKey, skipFilterOptions],
     enabled: canRead && !invalidRange,
+    refetchInterval: liveBills ? billRefreshSeconds * 1000 : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: liveBills ? 'always' : false,
+    meta: usageMode ? undefined : { errorToast: false },
     queryFn: async ({ signal }) => {
       const { data } = await api.get<Result<Usage>>(path, {
         signal,
@@ -738,6 +750,9 @@ export function DomesticWorkspaceUsage(props: {
     dateStyle: 'short',
     timeStyle: 'medium',
   })
+  const workspacePicker = (
+    <WorkspaceAccountPicker scope={scope} onChange={() => setPage(1)} />
+  )
   const exportButton = (
     <Button
       variant='outline'
@@ -823,7 +838,16 @@ export function DomesticWorkspaceUsage(props: {
           <h2 ref={billingDetails} tabIndex={-1}>
             {t('Consumption details')}
           </h2>
-          {exportButton}
+          <div className='dc-bills-details-actions'>
+            {liveBills && usage.isSuccess && (
+              <span>
+                {t('Refreshes every {{count}} seconds', {
+                  count: billRefreshSeconds,
+                })}
+              </span>
+            )}
+            {exportButton}
+          </div>
         </div>
       )}
       {exportCsv.isError && (
@@ -851,12 +875,9 @@ export function DomesticWorkspaceUsage(props: {
           id='domestic-usage-controls'
           hidden={!showControls && workspace.isSuccess && scope.canRead}
         >
-          {!locateReceipt && (
+          {!locateReceipt && (usageMode || !workspace.isSuccess) && (
             <div className={usageMode ? 'dc-usage-workspaces' : undefined}>
-              <WorkspaceAccountPicker
-                scope={scope}
-                onChange={() => setPage(1)}
-              />
+              {workspacePicker}
             </div>
           )}
           {(workspace.isPending || locateReceipt) && (
@@ -878,6 +899,9 @@ export function DomesticWorkspaceUsage(props: {
           {workspace.isSuccess && !locateReceipt && (
             <>
               <div className='dc-usage-scope flex flex-wrap items-end gap-4'>
+                {!usageMode && (
+                  <div className='dc-bills-workspaces'>{workspacePicker}</div>
+                )}
                 <label className='dc-usage-project grid gap-1 text-sm'>
                   {t('Project')}
                   <NativeSelect
@@ -987,14 +1011,14 @@ export function DomesticWorkspaceUsage(props: {
                       </Button>
                     ))}
                   <Button
-                    size='sm'
+                    size={usageMode ? 'sm' : 'default'}
                     variant='ghost'
                     disabled={!start && !end}
                     onClick={() => {
                       setReport({ start: '', end: '' })
                     }}
                   >
-                    {t('Reset')}
+                    {usageMode ? t('Reset') : t('Clear dates')}
                   </Button>
                 </fieldset>
               </div>
@@ -1003,18 +1027,18 @@ export function DomesticWorkspaceUsage(props: {
                   className='dc-usage-filter-form mt-3 flex flex-wrap items-end gap-2'
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (
-                      !invalidRange &&
-                      !invalidRequestId &&
-                      !invalidTaskId &&
-                      changed
-                    ) {
+                    if (invalidRange || invalidRequestId || invalidTaskId) {
+                      return
+                    }
+                    if (changed) {
                       applyFilters({
                         ...draft,
                         memberId: draftMemberId,
                         requestId,
                         taskId,
                       })
+                    } else if (!usageMode) {
+                      void usage.refetch({ cancelRefetch: false })
                     }
                   }}
                 >
@@ -1196,22 +1220,22 @@ export function DomesticWorkspaceUsage(props: {
                       })
                     }
                   />
-                  <div className='flex flex-wrap items-center gap-2'>
+                  <div className='dc-usage-filter-actions flex flex-wrap items-center gap-2'>
                     <Button
                       type='submit'
-                      size='sm'
+                      size={usageMode ? 'sm' : 'default'}
                       disabled={
-                        !changed ||
+                        (usageMode && !changed) ||
                         invalidRange ||
                         invalidRequestId ||
                         invalidTaskId
                       }
                     >
-                      {t('Apply')}
+                      {usageMode ? t('Apply') : t('Query')}
                     </Button>
                     <Button
                       type='button'
-                      size='sm'
+                      size={usageMode ? 'sm' : 'default'}
                       variant='ghost'
                       disabled={!canClear}
                       onClick={() => applyFilters(allUsageFilters)}
