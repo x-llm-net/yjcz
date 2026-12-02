@@ -15,7 +15,8 @@ const domesticModelRoutePrefix = "DomesticModelRoute."
 type DomesticModelRoute struct {
 	Model     string `json:"model"`
 	PrimaryID int    `json:"primary_id"`
-	BackupID  int    `json:"backup_id"`
+	BackupIDs []int  `json:"backup_ids"`
+	BackupID  int    `json:"backup_id,omitempty"`
 }
 
 type DomesticModelRouteChannel struct {
@@ -37,12 +38,49 @@ func GetDomesticModelRoute(name string) DomesticModelRoute {
 	raw := common.OptionMap[domesticModelRouteKey(name)]
 	common.OptionMapRWMutex.RUnlock()
 
-	var rule DomesticModelRoute
-	if raw != "" && common.UnmarshalJsonStr(raw, &rule) == nil && rule.Model == name &&
-		rule.PrimaryID > 0 && rule.BackupID >= 0 && rule.BackupID != rule.PrimaryID {
-		return rule
+	rule := decodeDomesticModelRoute(raw)
+	if rule.Model != name {
+		return DomesticModelRoute{}
 	}
-	return DomesticModelRoute{}
+	return rule
+}
+
+func decodeDomesticModelRoute(raw string) DomesticModelRoute {
+	var rule DomesticModelRoute
+	if raw == "" || common.UnmarshalJsonStr(raw, &rule) != nil || rule.PrimaryID <= 0 {
+		return DomesticModelRoute{}
+	}
+	rule.normalizeBackups()
+	if !rule.validChannels() {
+		return DomesticModelRoute{}
+	}
+	return rule
+}
+
+func (rule *DomesticModelRoute) normalizeBackups() {
+	// Read rules saved by the single-backup version. Keep writing the first
+	// backup in the legacy field so a rollback can still use it.
+	if rule.BackupIDs == nil && rule.BackupID != 0 {
+		rule.BackupIDs = []int{rule.BackupID}
+	}
+	rule.BackupID = 0
+	if len(rule.BackupIDs) > 0 {
+		rule.BackupID = rule.BackupIDs[0]
+	}
+}
+
+func (rule DomesticModelRoute) validChannels() bool {
+	if rule.PrimaryID <= 0 {
+		return rule.PrimaryID == 0 && len(rule.BackupIDs) == 0
+	}
+	seen := map[int]bool{rule.PrimaryID: true}
+	for _, id := range rule.BackupIDs {
+		if id <= 0 || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
 }
 
 func domesticTextEndpoint(endpoint constant.EndpointType) bool {
@@ -104,8 +142,7 @@ func ListDomesticModelRouting() ([]DomesticModelRouting, error) {
 		if !strings.HasPrefix(key, domesticModelRoutePrefix) {
 			continue
 		}
-		var rule DomesticModelRoute
-		if common.UnmarshalJsonStr(raw, &rule) == nil && rule.PrimaryID > 0 {
+		if rule := decodeDomesticModelRoute(raw); rule.PrimaryID > 0 {
 			row := byModel[rule.Model]
 			row.DomesticModelRoute = rule
 			byModel[rule.Model] = row
@@ -124,13 +161,13 @@ func ListDomesticModelRouting() ([]DomesticModelRouting, error) {
 	return rows, nil
 }
 
-func SaveDomesticModelRoute(rule DomesticModelRoute) error {
+func SaveDomesticModelRoute(rule *DomesticModelRoute) error {
+	rule.normalizeBackups()
 	if strings.TrimSpace(rule.Model) != rule.Model || DomesticModelFamily(rule.Model) == "" ||
-		len(rule.Model) > 255 || rule.PrimaryID < 0 || rule.BackupID < 0 ||
-		(rule.BackupID > 0 && (rule.PrimaryID == 0 || rule.PrimaryID == rule.BackupID)) {
+		len(rule.Model) > 255 || !rule.validChannels() {
 		return common.NewMessage("Select different eligible channels for this model.", nil)
 	}
-	for _, id := range []int{rule.PrimaryID, rule.BackupID} {
+	for _, id := range append([]int{rule.PrimaryID}, rule.BackupIDs...) {
 		if id == 0 {
 			continue
 		}

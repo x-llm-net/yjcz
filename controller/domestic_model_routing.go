@@ -21,12 +21,12 @@ func SaveDomesticModelRouting(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if err := model.SaveDomesticModelRoute(rule); err != nil {
+	if err := model.SaveDomesticModelRoute(&rule); err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	recordManageAudit(c, "domestic.model_routing.update", map[string]any{
-		"model": rule.Model, "primary_id": rule.PrimaryID, "backup_id": rule.BackupID,
+		"model": rule.Model, "primary_id": rule.PrimaryID, "backup_ids": rule.BackupIDs,
 	})
 	common.ApiSuccess(c, rule)
 }

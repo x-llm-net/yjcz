@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -28,6 +29,7 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -43,7 +45,7 @@ import { ConsoleDialog } from './console-ui'
 type ModelRoute = {
   model: string
   primary_id: number
-  backup_id: number
+  backup_ids: number[] | null
 }
 
 type ModelRouting = ModelRoute & {
@@ -100,9 +102,7 @@ export function ModelRoutingDialog({
         if (!save.isPending) onClose()
       }}
       title={t('Model routing')}
-      description={t(
-        'Choose which channel to use first and which to try if it fails.'
-      )}
+      description={t('Set a preferred channel and the order of its backups.')}
     >
       {query.isPending && <p role='status'>{t('Loading…')}</p>}
       {query.isError && (
@@ -148,7 +148,7 @@ export function ModelRoutingDialog({
           </div>
           {row && (
             <ModelChannelChoices
-              key={JSON.stringify([row.model, row.primary_id, row.backup_id])}
+              key={JSON.stringify([row.model, row.primary_id, row.backup_ids])}
               row={row}
               pending={save.isPending}
               onClose={onClose}
@@ -180,17 +180,36 @@ function ModelChannelChoices({
   const { t } = useTranslation()
   const id = useId()
   const [primary, setPrimary] = useState(row.primary_id)
-  const [backup, setBackup] = useState(row.backup_id)
+  const [backups, setBackups] = useState(row.backup_ids ?? [])
   const options = row.channels.map(({ id: channelId, name }) => ({
     value: String(channelId),
     label: name,
   }))
-  const backups = options.filter(({ value }) => Number(value) !== primary)
-  const validPrimary = options.some(({ value }) => Number(value) === primary)
-  const validBackup =
-    backup === 0 || backups.some(({ value }) => Number(value) === backup)
-  const changed = primary !== row.primary_id || backup !== row.backup_id
-  const canSave = changed && validPrimary && validBackup
+  const available = options.filter(({ value }) => {
+    const channelId = Number(value)
+    return channelId !== primary && !backups.includes(channelId)
+  })
+  const validPrimary = row.channels.some((channel) => channel.id === primary)
+  const validBackups = backups.every((channelId) =>
+    row.channels.some((channel) => channel.id === channelId)
+  )
+  const savedBackups = row.backup_ids ?? []
+  const changed =
+    primary !== row.primary_id ||
+    backups.length !== savedBackups.length ||
+    backups.some((channelId, index) => channelId !== savedBackups[index])
+  const canSave = changed && validPrimary && validBackups
+
+  function moveBackup(index: number, direction: -1 | 1) {
+    setBackups((current) => {
+      const reordered = [...current]
+      const target = index + direction
+      if (target < 0 || target >= current.length) return current
+      reordered[index] = current[target]
+      reordered[target] = current[index]
+      return reordered
+    })
+  }
 
   return (
     <form
@@ -198,7 +217,7 @@ function ModelChannelChoices({
       onSubmit={(event) => {
         event.preventDefault()
         if (canSave && !pending) {
-          onSave({ model: row.model, primary_id: primary, backup_id: backup })
+          onSave({ model: row.model, primary_id: primary, backup_ids: backups })
         }
       }}
     >
@@ -211,7 +230,9 @@ function ModelChannelChoices({
           onValueChange={(value) => {
             const next = Number(value)
             setPrimary(next)
-            if (next === backup) setBackup(0)
+            setBackups((current) =>
+              current.filter((channelId) => channelId !== next)
+            )
           }}
         >
           <SelectTrigger id={`${id}-primary`} className='w-full'>
@@ -233,32 +254,101 @@ function ModelChannelChoices({
           </SelectContent>
         </Select>
       </div>
-      <div className='grid gap-2'>
-        <Label htmlFor={`${id}-backup`}>{t('Backup channel')}</Label>
-        <Select
-          items={[{ value: '0', label: t('None') }, ...backups]}
-          value={validBackup ? String(backup) : null}
-          disabled={pending || !validPrimary || !backups.length}
-          onValueChange={(value) => setBackup(Number(value))}
-        >
-          <SelectTrigger id={`${id}-backup`} className='w-full'>
-            <SelectValue placeholder={t('Select channel')}>
-              {!backups.length ? t('No backup channel available') : undefined}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent
-            className='domestic-channel-popup'
-            alignItemWithTrigger={false}
+      <fieldset className='grid gap-2'>
+        <legend className='mb-2 font-medium'>{t('Backup channels')}</legend>
+        {backups.length > 0 && (
+          <ol className='grid gap-1'>
+            {backups.map((channelId, index) => {
+              const channel = row.channels.find((item) => item.id === channelId)
+              const name = channel?.name ?? `#${channelId}`
+              return (
+                <li
+                  key={channelId}
+                  className='flex items-center gap-2 rounded-md border px-2 py-1'
+                >
+                  <span className='text-muted-foreground tabular-nums'>
+                    {index + 1}.
+                  </span>
+                  <span className='min-w-0 grow break-words'>
+                    {name}
+                    {!channel && ` · ${t('Channel unavailable')}`}
+                  </span>
+                  <div className='flex shrink-0 items-center'>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon-sm'
+                      aria-label={t('Move {{name}} up', { name })}
+                      disabled={pending || index === 0}
+                      onClick={() => moveBackup(index, -1)}
+                    >
+                      <ArrowUp aria-hidden='true' />
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon-sm'
+                      aria-label={t('Move {{name}} down', { name })}
+                      disabled={pending || index === backups.length - 1}
+                      onClick={() => moveBackup(index, 1)}
+                    >
+                      <ArrowDown aria-hidden='true' />
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon-sm'
+                      aria-label={t('Remove backup channel {{name}}', { name })}
+                      disabled={pending}
+                      onClick={() =>
+                        setBackups((current) =>
+                          current.filter((id) => id !== channelId)
+                        )
+                      }
+                    >
+                      <X aria-hidden='true' />
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+        {validPrimary && available.length > 0 && (
+          <Select
+            items={available}
+            value={null}
+            disabled={pending}
+            onValueChange={(value) => {
+              if (value) setBackups((current) => [...current, Number(value)])
+            }}
           >
-            <SelectItem value='0'>{t('None')}</SelectItem>
-            {backups.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+            <SelectTrigger
+              aria-label={t('Add backup channel')}
+              className='w-full'
+            >
+              <SelectValue placeholder={t('Add backup channel')} />
+            </SelectTrigger>
+            <SelectContent
+              className='domestic-channel-popup'
+              alignItemWithTrigger={false}
+            >
+              <SelectGroup>
+                {available.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        )}
+        {validPrimary && available.length === 0 && backups.length === 0 && (
+          <p className='text-muted-foreground text-sm'>
+            {t('No backup channel available')}
+          </p>
+        )}
+      </fieldset>
       {row.primary_id > 0 && (
         <Button
           type='button'
@@ -266,7 +356,7 @@ function ModelChannelChoices({
           className='justify-self-start'
           disabled={pending}
           onClick={() =>
-            onSave({ model: row.model, primary_id: 0, backup_id: 0 })
+            onSave({ model: row.model, primary_id: 0, backup_ids: [] })
           }
         >
           {t('Restore default routing')}

@@ -567,11 +567,11 @@ test('creating a custom connection opens the saved channel connection test', asy
   ])
 })
 
-test('model routing saves and clears a primary and backup for the selected model', async () => {
+test('model routing saves and clears ordered backup channels for the selected model', async () => {
   await openPortal('/portal/account/channels')
   const get = transport.get.getMockImplementation()
   const endpoint = '/api/domestic/admin/model-routing'
-  let rule = { model: chat, primary_id: 0, backup_id: 0 }
+  let rule = { model: chat, primary_id: 0, backup_ids: [] as number[] }
   transport.get.mockImplementation(async (url, config) => {
     if (url === endpoint) {
       return {
@@ -583,6 +583,7 @@ test('model routing saves and clears a primary and backup for the selected model
               channels: [
                 { id: 31, name: 'Primary fixture' },
                 { id: 32, name: 'Backup fixture' },
+                { id: 33, name: 'Second backup' },
               ],
             },
           ],
@@ -611,11 +612,20 @@ test('model routing saves and clears a primary and backup for the selected model
     await screen.findByRole('option', { name: 'Primary fixture' })
   )
   await user.click(
-    dialog.getByRole('combobox', { name: /Backup channel|备用/ })
+    dialog.getByRole('combobox', { name: /Add backup channel|添加备用渠道/ })
   )
   expect(screen.queryByRole('option', { name: 'Primary fixture' })).toBeNull()
   await user.click(
     await screen.findByRole('option', { name: 'Backup fixture' })
+  )
+  await user.click(
+    dialog.getByRole('combobox', { name: /Add backup channel|添加备用渠道/ })
+  )
+  await user.click(await screen.findByRole('option', { name: 'Second backup' }))
+  await user.click(
+    dialog.getByRole('button', {
+      name: /Move Second backup up|下移|上移 Second backup/,
+    })
   )
   await user.click(
     dialog.getByRole('button', { name: /Save changes|保存更改/ })
@@ -624,7 +634,7 @@ test('model routing saves and clears a primary and backup for the selected model
     expect(transport.put).toHaveBeenCalledWith(endpoint, {
       model: chat,
       primary_id: 31,
-      backup_id: 32,
+      backup_ids: [33, 32],
     })
   )
   await user.click(
@@ -636,7 +646,7 @@ test('model routing saves and clears a primary and backup for the selected model
     expect(transport.put).toHaveBeenLastCalledWith(endpoint, {
       model: chat,
       primary_id: 0,
-      backup_id: 0,
+      backup_ids: [],
     })
   )
 })

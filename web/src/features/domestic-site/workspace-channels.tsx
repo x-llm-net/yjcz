@@ -187,11 +187,16 @@ export default function DomesticChannels(props: { userId: number }) {
         description={t('Test the connection before enabling.')}
       >
         <div className='flex flex-wrap justify-end gap-2'>
-          <Button variant='outline' onClick={() => setRoutingOpen(true)}>
+          <Button
+            variant='outline'
+            className='h-9 rounded-[6px] px-[15px]'
+            onClick={() => setRoutingOpen(true)}
+          >
             {t('Model routing')}
           </Button>
           <Button
             variant='outline'
+            className='h-9 rounded-[6px] px-[15px]'
             render={
               <Link
                 to='/portal/$'

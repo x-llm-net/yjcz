@@ -2,6 +2,8 @@ package service
 
 import (
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -14,11 +16,10 @@ import (
 const domesticModelRouteContextKey = "domestic_model_route"
 
 type DomesticModelRoutePlan struct {
-	modelName string
-	group     string
-	endpoint  constant.EndpointType
-	channelID int
-	backupID  int
+	modelName  string
+	group      string
+	endpoint   constant.EndpointType
+	channelIDs []int
 }
 
 func domesticRoutingEndpoint(c *gin.Context) constant.EndpointType {
@@ -59,31 +60,24 @@ func selectDomesticModelRoute(c *gin.Context, modelName, tokenGroup string) (*mo
 		groups = GetRequestAutoGroups(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup))
 	}
 	plan := DomesticModelRoutePlan{modelName: modelName, endpoint: endpoint}
-	for _, group := range groups {
-		plan.group = group
-		channel := plan.eligibleChannel(c, rule.PrimaryID)
-		if channel != nil {
-			plan.channelID = channel.Id
-			plan.backupID = rule.BackupID
+	channelIDs := append([]int{rule.PrimaryID}, rule.BackupIDs...)
+	for index, id := range channelIDs {
+		for _, group := range groups {
+			plan.group = group
+			channel := plan.eligibleChannel(c, id)
+			if channel == nil {
+				continue
+			}
+			plan.channelIDs = channelIDs[index:]
 			c.Set(domesticModelRouteContextKey, plan)
 			if tokenGroup == "auto" {
 				common.SetContextKey(c, constant.ContextKeyAutoGroup, group)
 			}
-			return channel, group, true
-		}
-	}
-	for _, group := range groups {
-		plan.group = group
-		channel := plan.eligibleChannel(c, rule.BackupID)
-		if channel != nil {
-			plan.channelID = channel.Id
-			c.Set(domesticModelRouteContextKey, plan)
-			if tokenGroup == "auto" {
-				common.SetContextKey(c, constant.ContextKeyAutoGroup, group)
+			if index > 0 {
+				RequestPolicy(c).AddEvent(PolicyEvent{ChannelID: channel.Id, Group: group, Decision: PolicyDecision{
+					Action: "select", Reason: "preferred_channel_unavailable", Source: "model_routing",
+				}})
 			}
-			RequestPolicy(c).AddEvent(PolicyEvent{ChannelID: channel.Id, Group: group, Decision: PolicyDecision{
-				Action: "select", Reason: "preferred_channel_unavailable", Source: "model_routing",
-			}})
 			return channel, group, true
 		}
 	}
@@ -97,18 +91,23 @@ func GetDomesticModelRoutePlan(c *gin.Context) (DomesticModelRoutePlan, bool) {
 }
 
 func (p DomesticModelRoutePlan) MaxRetries() int {
-	if p.backupID == 0 {
-		return 0
-	}
-	return 1
+	return len(p.channelIDs) - 1
 }
 
 func (p DomesticModelRoutePlan) Channel(c *gin.Context, attempt int) (*model.Channel, string) {
-	id := p.channelID
-	if attempt > 0 {
-		id = p.backupID
+	if attempt == 0 {
+		return p.eligibleChannel(c, p.channelIDs[0]), p.group
 	}
-	return p.eligibleChannel(c, id), p.group
+	used := c.GetStringSlice("use_channel")
+	for _, id := range p.channelIDs[1:] {
+		if slices.Contains(used, strconv.Itoa(id)) {
+			continue
+		}
+		if channel := p.eligibleChannel(c, id); channel != nil {
+			return channel, p.group
+		}
+	}
+	return nil, p.group
 }
 
 func (p DomesticModelRoutePlan) eligibleChannel(c *gin.Context, id int) *model.Channel {
@@ -142,7 +141,7 @@ func (p DomesticModelRoutePlan) DecideRetry(c *gin.Context, err *types.NewAPIErr
 	}
 	decision := DecideRelayRetry(c, err, retries)
 	if decision.Action == "retry" {
-		if p.eligibleChannel(c, p.backupID) == nil {
+		if channel, _ := p.Channel(c, 1); channel == nil {
 			return stop
 		}
 		decision.Source = "model_routing"
