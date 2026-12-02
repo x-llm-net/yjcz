@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -53,6 +54,7 @@ import {
 } from '@/features/channels/hooks/use-channel-model-discovery'
 import {
   advancedCustomConfigUsesRelativeUpstreamPath,
+  getAdvancedCustomConverterDefaults,
   hasValidAdvancedCustomModelListRoute,
   parseAdvancedCustomConfig,
   stringifyAdvancedCustomConfig,
@@ -64,7 +66,11 @@ import {
   parseModelsString,
   validateModelMappingJson,
 } from '@/features/channels/lib/model-mapping-validation'
-import type { Channel } from '@/features/channels/types'
+import type {
+  AdvancedCustomConfig,
+  AdvancedCustomRoute,
+  Channel,
+} from '@/features/channels/types'
 import {
   getServerErrorMessage,
   requireServerSuccess,
@@ -82,6 +88,64 @@ type DomesticChannelEditorProps = {
   initialPreset: DomesticChannelPreset
   onClose: () => void
   onSaved: (id?: number) => void
+}
+
+const customProtocols = [
+  { path: '/v1/chat/completions', label: 'Chat Completions' },
+  { path: '/v1/messages', label: 'Messages' },
+  { path: '/v1/responses', label: 'Responses' },
+  {
+    path: '/v1beta/models/{model}:generateContent',
+    label: 'Gemini Generate Content',
+  },
+] as const
+
+function nativeRoute(path: string, baseURL: string): AdvancedCustomRoute {
+  const defaults = getAdvancedCustomConverterDefaults('none', path)
+  const version = path.split('/')[1]
+  let basePath = ''
+  try {
+    basePath = new URL(baseURL).pathname.replace(/\/+$/, '')
+  } catch {
+    // The form validates the URL before saving.
+  }
+  return {
+    incoming_path: path,
+    ...defaults,
+    upstream_path: basePath.endsWith(`/${version}`)
+      ? path.slice(version.length + 1)
+      : path,
+    converter: 'none',
+  }
+}
+
+function readNativeProtocols(
+  config: AdvancedCustomConfig | null,
+  baseURL: string
+) {
+  const routes = config?.advanced_routes ?? []
+  if (
+    routes.length === 0 ||
+    new Set(routes.map((route) => route.incoming_path)).size !== routes.length
+  ) {
+    return undefined
+  }
+  const paths: string[] = []
+  for (const route of routes) {
+    const path = route.incoming_path
+    if (!path || !customProtocols.some((protocol) => protocol.path === path)) {
+      return undefined
+    }
+    const expected = nativeRoute(path, baseURL)
+    if (
+      stringifyAdvancedCustomConfig({ advanced_routes: [route] }) !==
+      stringifyAdvancedCustomConfig({ advanced_routes: [expected] })
+    ) {
+      return undefined
+    }
+    paths.push(path)
+  }
+  return paths
 }
 
 export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
@@ -102,7 +166,21 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
   const initialRoutes = initialSettings.advanced_custom
     ? stringifyAdvancedCustomConfig(initialSettings.advanced_custom)
     : ''
-  const [routes, setRoutes] = useState(initialRoutes)
+  const [advancedRoutes, setAdvancedRoutes] = useState(() =>
+    readNativeProtocols(
+      initialSettings.advanced_custom ?? null,
+      channel?.base_url ?? ''
+    )
+      ? ''
+      : initialRoutes
+  )
+  const [protocols, setProtocols] = useState<string[]>(
+    () =>
+      readNativeProtocols(
+        initialSettings.advanced_custom ?? null,
+        channel?.base_url ?? ''
+      ) ?? [customProtocols[0].path]
+  )
   const [routesOpen, setRoutesOpen] = useState(false)
   const [enteredURL, setEnteredURL] = useState(channel?.base_url ?? '')
   const providerOptions = domesticChannelOptions.map((value) => ({
@@ -136,6 +214,14 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
     baseURL !== (channel?.base_url ?? '').trim().replace(/\/+$/, '')
   const keyRequired = !channel || regionChanged || changedURL
   const validKey = preset !== 'tokenhub' || !key.includes('|')
+  const routes = useMemo(
+    () =>
+      advancedRoutes ||
+      stringifyAdvancedCustomConfig({
+        advanced_routes: protocols.map((path) => nativeRoute(path, baseURL)),
+      }),
+    [advancedRoutes, baseURL, protocols]
+  )
   const parsedRoutes = useMemo(
     () => parseAdvancedCustomConfig(routes),
     [routes]
@@ -187,7 +273,6 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
     const name = String(fields.get('name') ?? '').trim()
     const group = String(fields.get('group') ?? '').trim() || 'default'
     const mapping = String(fields.get('mapping') ?? '').trim()
-    const priority = Number(fields.get('priority') ?? 0)
     const apiKey = key.trim()
     if (!name || !selectedModels.length || (keyRequired && !apiKey)) {
       setError(t('Please fill in all required fields'))
@@ -213,14 +298,6 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
       setError(t(validation.error ?? 'Invalid JSON'))
       return
     }
-    if (
-      !Number.isSafeInteger(priority) ||
-      priority < 0 ||
-      priority > 2147483647
-    ) {
-      setError(t('Invalid number'))
-      return
-    }
 
     setError('')
     setSaving(true)
@@ -229,7 +306,6 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
       models: formatModelsArray(selectedModels),
       group,
       model_mapping: mapping,
-      priority,
     }
     const routeSettings = custom
       ? {
@@ -317,7 +393,8 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                     setKey('')
                     setModels('')
                     setEnteredURL('')
-                    setRoutes('')
+                    setAdvancedRoutes('')
+                    setProtocols([customProtocols[0].path])
                     setError('')
                   }
                 }}
@@ -419,14 +496,7 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                     </span>
                   )}
                 </div>
-              ) : (
-                <div className='grid gap-2'>
-                  <span className='font-medium'>{t('Base URL')}</span>
-                  <output className='bg-muted text-muted-foreground border-border min-h-8 rounded-lg border px-2.5 py-1.5 text-xs break-all'>
-                    {baseURL}
-                  </output>
-                </div>
-              )}
+              ) : null}
             </div>
             <label className='grid gap-2 font-medium'>
               {t('API Key')}
@@ -449,19 +519,46 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
               />
             </label>
             {custom && (
-              <div className='flex flex-wrap items-center justify-between gap-2'>
-                <span className='text-muted-foreground text-xs'>
-                  {t(routes ? 'Configured' : 'Not configured')}
-                </span>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  onClick={() => setRoutesOpen(true)}
-                >
-                  {t('Configure routes')}
-                </Button>
-              </div>
+              <fieldset className='grid gap-2'>
+                <legend className='mb-2 font-medium'>
+                  {t('Supported protocols')}
+                </legend>
+                {advancedRoutes ? (
+                  <p className='text-muted-foreground text-sm'>
+                    {t('Advanced forwarding rules are configured.')}
+                  </p>
+                ) : (
+                  customProtocols.map(({ path, label }) => {
+                    const enabled = protocols.includes(path)
+                    return (
+                      <label
+                        key={path}
+                        className='flex cursor-pointer gap-2 rounded-lg border p-2.5'
+                      >
+                        <Checkbox
+                          checked={enabled}
+                          onCheckedChange={(checked) =>
+                            setProtocols((current) =>
+                              checked
+                                ? [...current, path]
+                                : current.filter((value) => value !== path)
+                            )
+                          }
+                        />
+                        <span className='grid min-w-0 gap-1'>
+                          <span className='font-medium'>{label}</span>
+                          {enabled && baseURL && (
+                            <span className='text-muted-foreground text-xs break-all'>
+                              {baseURL.split(/[?#]/, 1)[0]}
+                              {nativeRoute(path, baseURL).upstream_path}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    )
+                  })
+                )}
+              </fieldset>
             )}
             <div className='grid gap-2'>
               <div className='flex items-center justify-between gap-2'>
@@ -525,19 +622,17 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                     placeholder='{"kimi-k3.1-pro":"upstream-model-id"}'
                   />
                 </label>
-                <label className='grid gap-2'>
-                  {t('Priority')}
-                  <Input
-                    type='number'
-                    name='priority'
-                    defaultValue={channel?.priority ?? 0}
-                    min={0}
-                    max={2147483647}
-                  />
-                  <span className='text-muted-foreground text-xs font-normal'>
-                    {t('Higher priority channels are selected first')}
-                  </span>
-                </label>
+                {custom && (
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='justify-self-start'
+                    onClick={() => setRoutesOpen(true)}
+                  >
+                    {t('Advanced forwarding rules')}
+                  </Button>
+                )}
               </div>
             </details>
             {error && (
@@ -574,7 +669,14 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
           showOptionalSettings={false}
           value={routes}
           onOpenChange={setRoutesOpen}
-          onSave={setRoutes}
+          onSave={(value) => {
+            const next = readNativeProtocols(
+              parseAdvancedCustomConfig(value),
+              baseURL
+            )
+            if (next) setProtocols(next)
+            setAdvancedRoutes(next ? '' : value)
+          }}
         />
       )}
     </Sheet>

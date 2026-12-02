@@ -17,36 +17,30 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
-import { useForm } from 'react-hook-form'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { Form } from '@/components/ui/form'
-import {
-  getPolicyConfig,
-  type PolicyConfig,
-} from '@/features/system-settings/request-policies/api'
-import { RetrySection } from '@/features/system-settings/request-policies/retry-section'
-import {
-  createRoutingPolicySchema,
-  routingPolicyFormValues,
-  type RoutingPolicyFormValues,
-} from '@/features/system-settings/request-policies/routing-form'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { getPolicyConfig } from '@/features/system-settings/request-policies/api'
 import { useSavePolicy } from '@/features/system-settings/request-policies/use-save-policy'
-import { parseHttpStatusCodeRules } from '@/lib/http-status-code-rules'
 import { getServerErrorMessage } from '@/lib/server-error-message'
 
 import { ConsoleDialog, FormActions } from './console-ui'
 
 export function ChannelFailoverDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
+  const id = useId()
+  const [enabled, setEnabled] = useState<boolean>()
   const query = useQuery({
     queryKey: ['request-policy'],
     queryFn: getPolicyConfig,
   })
   const mutation = useSavePolicy()
+  const wasEnabled = Number(query.data?.options.RetryTimes) > 0
+  const checked = enabled ?? wasEnabled
 
   return (
     <ConsoleDialog
@@ -56,7 +50,7 @@ export function ChannelFailoverDialog({ onClose }: { onClose: () => void }) {
       }}
       title={t('Channel failover')}
       description={t(
-        'Retry settings apply across the site. Set maximum retries to 0 to turn them off.'
+        'Try an eligible backup for the same model when the preferred channel encounters a retryable failure. This setting applies across the site.'
       )}
     >
       {query.isPending && <p role='status'>{t('Loading…')}</p>}
@@ -69,76 +63,42 @@ export function ChannelFailoverDialog({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {query.isSuccess && (
-        <ChannelFailoverForm
-          config={query.data}
-          pending={mutation.isPending}
-          error={mutation.error}
-          onClose={onClose}
-          onSave={(options) => mutation.mutate(options, { onSuccess: onClose })}
-        />
+        <form
+          className='space-y-4'
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (mutation.isPending) return
+            if (checked === wasEnabled) {
+              onClose()
+              return
+            }
+            mutation.mutate(
+              { RetryTimes: checked ? '1' : '0' },
+              { onSuccess: onClose }
+            )
+          }}
+        >
+          <div className='flex items-center justify-between gap-3 rounded-lg border p-4'>
+            <Label htmlFor={id}>{t('Automatic failover')}</Label>
+            <Switch
+              id={id}
+              checked={checked}
+              onCheckedChange={setEnabled}
+              disabled={mutation.isPending}
+            />
+          </div>
+          {mutation.error && (
+            <p role='alert' className='text-destructive text-sm'>
+              {getServerErrorMessage(mutation.error)}
+            </p>
+          )}
+          <FormActions
+            close={onClose}
+            save={t('Save changes')}
+            pending={mutation.isPending}
+          />
+        </form>
       )}
     </ConsoleDialog>
-  )
-}
-
-function ChannelFailoverForm({
-  config,
-  pending,
-  error,
-  onClose,
-  onSave,
-}: {
-  config: PolicyConfig
-  pending: boolean
-  error: Error | null
-  onClose: () => void
-  onSave: (options: Record<string, string>) => void
-}) {
-  const { t } = useTranslation()
-  const form = useForm<RoutingPolicyFormValues>({
-    defaultValues: routingPolicyFormValues(config.options),
-    resolver: zodResolver(createRoutingPolicySchema(t)),
-  })
-  const { dirtyFields } = form.formState
-  const submit = form.handleSubmit((values) => {
-    const options: Record<string, string> = {}
-    if (dirtyFields.RetryTimes) {
-      options.RetryTimes = String(values.RetryTimes)
-    }
-    if (dirtyFields.AutomaticRetryStatusCodes) {
-      options.AutomaticRetryStatusCodes = parseHttpStatusCodeRules(
-        values.AutomaticRetryStatusCodes
-      ).normalized
-    }
-    if (Object.keys(options).length === 0) {
-      onClose()
-      return
-    }
-    onSave(options)
-  })
-
-  return (
-    <Form {...form}>
-      <form onSubmit={submit} className='space-y-4'>
-        <p className='text-muted-foreground text-sm'>
-          {t(
-            'For failover, enable two channels for the same model and group. Give the primary channel a higher priority.'
-          )}
-        </p>
-        <fieldset disabled={pending}>
-          <RetrySection />
-        </fieldset>
-        {error && (
-          <p role='alert' className='text-destructive text-sm'>
-            {getServerErrorMessage(error)}
-          </p>
-        )}
-        <FormActions
-          close={onClose}
-          save={t('Save changes')}
-          pending={pending}
-        />
-      </form>
-    </Form>
   )
 }

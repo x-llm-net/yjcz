@@ -100,7 +100,7 @@ export const domesticChannelPresets = {
     baseURL: '',
   },
   custom: {
-    label: 'Advanced Custom',
+    label: 'Custom connection',
     type: CHANNEL_TYPE_ADVANCED_CUSTOM,
     baseURL: '',
   },

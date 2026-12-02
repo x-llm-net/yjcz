@@ -31,6 +31,7 @@ const transport = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
+  put: vi.fn(),
 }))
 vi.mock('@/lib/api', () => ({ api: transport }))
 
@@ -440,13 +441,31 @@ test('the domestic channel editor exposes supplier presets and both custom optio
     providers.getByRole('option', { name: /Compatible Gateway|兼容网关/ })
   ).toBeVisible()
   await user.click(
-    providers.getByRole('option', { name: /Advanced Custom|高级自定义/ })
+    providers.getByRole('option', { name: /Custom connection|自定义连接/ })
+  )
+  await user.type(
+    editor.getByRole('textbox', { name: /Base URL|API 地址/ }),
+    'https://upstream.example.com/compatible-mode/v1'
   )
   expect(
-    editor.getByRole('button', { name: /Configure routes|配置路由/i })
+    editor.getByRole('checkbox', { name: /^Chat Completions/ })
+  ).toBeChecked()
+  expect(
+    editor.getByText(
+      'https://upstream.example.com/compatible-mode/v1/chat/completions'
+    )
   ).toBeVisible()
+  await user.click(editor.getByRole('checkbox', { name: /^Responses/ }))
+  expect(
+    editor.getByText(
+      'https://upstream.example.com/compatible-mode/v1/responses'
+    )
+  ).toBeVisible()
+  await user.click(editor.getByText(/^(Advanced Settings|高级设置)$/))
   await user.click(
-    editor.getByRole('button', { name: /Configure routes|配置路由/i })
+    editor.getByRole('button', {
+      name: /Advanced forwarding rules|高级转发规则/i,
+    })
   )
   const routes = within(
     await screen.findByRole('dialog', {
@@ -460,6 +479,23 @@ test('the domestic channel editor exposes supplier presets and both custom optio
     routes.getByRole('button', { name: /Advanced Settings|高级设置/ })
   )
   expect(routes.getByRole('tab', { name: /Full JSON|完整 JSON/ })).toBeVisible()
+})
+
+test('marking a channel as backup updates only its priority', async () => {
+  await openPortal('/portal/account/channels')
+  transport.put.mockResolvedValueOnce({ data: { success: true } })
+  const select = await screen.findByRole('combobox', {
+    name: /Channel preference for TokenHub|TokenHub 的调用顺序/,
+  })
+  expect(select).toHaveValue('preferred')
+  await userEvent.selectOptions(select, 'backup')
+  await waitFor(() =>
+    expect(transport.put).toHaveBeenCalledWith(
+      '/api/channel/',
+      { id: 31, priority: -1 },
+      expect.anything()
+    )
+  )
 })
 
 test('creating a compatible gateway opens the saved channel connection test', async () => {
@@ -547,11 +583,11 @@ test('channel failover saves only edited request policy options', async () => {
     await screen.findByRole('button', { name: /Channel failover|渠道故障切换/ })
   )
   const dialog = within(await screen.findByRole('dialog'))
-  const retries = await dialog.findByRole('spinbutton', {
-    name: /Maximum retries|最大重试次数/,
+  const automaticFailover = await dialog.findByRole('switch', {
+    name: /Automatic failover|自动故障切换/,
   })
-  expect(retries).toHaveValue(0)
-  fireEvent.change(retries, { target: { value: '1' } })
+  expect(automaticFailover).not.toBeChecked()
+  await user.click(automaticFailover)
   await user.click(
     dialog.getByRole('button', { name: /Save changes|保存更改/ })
   )

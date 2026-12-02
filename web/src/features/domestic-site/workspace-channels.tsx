@@ -27,6 +27,7 @@ import { Link } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -43,6 +44,7 @@ import {
   getChannel,
   getChannels,
   searchChannels,
+  updateChannel,
 } from '@/features/channels/api'
 import { ChannelTestDialogContent } from '@/features/channels/components/dialogs/channel-test-dialog'
 import {
@@ -131,6 +133,27 @@ export default function DomesticChannels(props: { userId: number }) {
       return next
     })
   }
+
+  const setChannelPriority = useMutation({
+    mutationFn: async ({
+      channel,
+      priority,
+    }: {
+      channel: Channel
+      priority: number
+    }) => requireServerSuccess(await updateChannel(channel.id, { priority })),
+    onSuccess: async (_response, { channel }) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: channelsQueryKeys.lists() }),
+        client.invalidateQueries({
+          queryKey: channelsQueryKeys.detail(channel.id),
+        }),
+      ])
+      toast.success(t('Saved successfully'))
+    },
+    onError: (error) => toast.error(getServerErrorMessage(error)),
+    meta: { errorToast: false },
+  })
 
   const operation = useMutation({
     mutationFn: async (
@@ -345,6 +368,7 @@ export default function DomesticChannels(props: { userId: number }) {
               <TableHead>{t('Channel Name')}</TableHead>
               <TableHead>{t('Provider')}</TableHead>
               <TableHead>{t('Models')}</TableHead>
+              <TableHead>{t('Channel preference')}</TableHead>
               <TableHead>{t('Status')}</TableHead>
               <TableHead>{t('Actions')}</TableHead>
             </TableRow>
@@ -369,6 +393,32 @@ export default function DomesticChannels(props: { userId: number }) {
                   </TableCell>
                   <TableCell className='max-w-80 [overflow-wrap:anywhere] whitespace-normal'>
                     {parseModelsString(channel.models).join(', ') || '—'}
+                  </TableCell>
+                  <TableCell>
+                    <NativeSelect
+                      size='sm'
+                      aria-label={t('Channel preference for {{name}}', {
+                        name: channel.name,
+                      })}
+                      title={t('Applies to all models on this channel.')}
+                      value={
+                        (channel.priority ?? 0) < 0 ? 'backup' : 'preferred'
+                      }
+                      disabled={readOnly || setChannelPriority.isPending}
+                      onChange={(event) =>
+                        setChannelPriority.mutate({
+                          channel,
+                          priority: event.target.value === 'backup' ? -1 : 0,
+                        })
+                      }
+                    >
+                      <NativeSelectOption value='preferred'>
+                        {t('Preferred channel')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value='backup'>
+                        {t('Backup channel')}
+                      </NativeSelectOption>
+                    </NativeSelect>
                   </TableCell>
                   <TableCell>
                     <span
@@ -441,7 +491,7 @@ export default function DomesticChannels(props: { userId: number }) {
             })}
             {!items.length && !channels.isError && (
               <TableRow>
-                <TableCell colSpan={5} className='dc-empty'>
+                <TableCell colSpan={6} className='dc-empty'>
                   {channels.isPending ? t('Loading…') : t('No channels found')}
                 </TableCell>
               </TableRow>
