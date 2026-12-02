@@ -39,6 +39,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import { Panel, PageTitle, ConsoleDialog } from './console-ui'
+import { parseRechargeFen } from './recharge-amount'
 
 type Recipient = {
   account_name: string
@@ -55,11 +56,6 @@ type Order = {
   statement_reference?: string
 }
 type Page = { items: Order[]; total: number }
-function fen(amount: string) {
-  if (!/^\d+(\.\d{1,2})?$/.test(amount)) return 0
-  const n = Math.round(Number(amount) * 100)
-  return Number.isSafeInteger(n) && n > 0 ? n : 0
-}
 function cny(n: number) {
   return `¥${(n / 100).toFixed(2)}`
 }
@@ -148,8 +144,9 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
     setOrder(row)
   }
   const valid =
-    fen(amount) > 0 &&
-    (!operator || (fen(amount) === order?.amount_fen && !!reference.trim()))
+    parseRechargeFen(amount) > 0 &&
+    (!operator ||
+      (parseRechargeFen(amount) === order?.amount_fen && !!reference.trim()))
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!valid || update.isPending) return
@@ -158,11 +155,14 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
         url: `${base}/${order.id}/confirm`,
         payload: {
           statement_reference: reference.trim(),
-          amount_fen: fen(amount),
+          amount_fen: parseRechargeFen(amount),
         },
       })
     } else if (!operator && recipient.data?.enabled) {
-      update.mutate({ url: base, payload: { amount_fen: fen(amount) } })
+      update.mutate({
+        url: base,
+        payload: { amount_fen: parseRechargeFen(amount) },
+      })
     }
   }
   return (

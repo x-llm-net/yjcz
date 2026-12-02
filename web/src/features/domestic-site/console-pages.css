@@ -576,3 +576,61 @@
     gap: 5px;
   }
 }
+
+.dc-recharge-status {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.dc-recharge-credited {
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
+  color: var(--success);
+}
+
+.dc-recharge-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: baseline;
+  gap: 8px 12px;
+}
+
+.dc-recharge-details dt {
+  color: var(--muted-foreground);
+}
+.dc-recharge-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .dc .dc-recharge-history {
+    padding-inline: 12px;
+  }
+
+  .dc .dc-recharge-history table {
+    table-layout: fixed;
+  }
+
+  .dc .dc-recharge-history table :is(th, td) {
+    padding: 8px 4px;
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dc .dc-recharge-history th:first-child {
+    width: 30%;
+  }
+
+  .dc .dc-recharge-history th:last-child {
+    width: 16%;
+  }
+
+  .dc .dc-recharge-history td:last-child button {
+    padding-inline: 3px;
+  }
+}

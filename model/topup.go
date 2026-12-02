@@ -14,6 +14,10 @@ import (
 )
 
 type TopUp struct {
+	// Account-scoped orders freeze the charged CNY amount and wallet credit at checkout.
+	AccountID       int     `json:"-" gorm:"index;not null;default:0"`
+	AmountFen       int64   `json:"-" gorm:"type:bigint;not null;default:0"`
+	CreditQuota     int     `json:"-" gorm:"type:bigint;not null;default:0"`
 	Id              int     `json:"id"`
 	UserId          int     `json:"user_id" gorm:"index"`
 	Amount          int64   `json:"amount"`
@@ -205,7 +209,14 @@ func RechargeEpay(tradeNo, actualPaymentMethod, paidMoney, callerIp string) (alr
 		if topUp.PaymentProvider != PaymentProviderEpay {
 			return ErrPaymentMethodMismatch
 		}
-		if paid.StringFixed(2) != fmt.Sprintf("%.2f", topUp.Money) {
+		expected := fmt.Sprintf("%.2f", topUp.Money)
+		if topUp.AccountID > 0 {
+			expected = decimal.New(topUp.AmountFen, -2).StringFixed(2)
+			if actualPaymentMethod != topUp.PaymentMethod {
+				return ErrPaymentMethodMismatch
+			}
+		}
+		if paid.StringFixed(2) != expected {
 			return ErrTopUpAmountMismatch
 		}
 		if topUp.Status == common.TopUpStatusSuccess {
@@ -219,9 +230,13 @@ func RechargeEpay(tradeNo, actualPaymentMethod, paidMoney, callerIp string) (alr
 			topUp.PaymentMethod = actualPaymentMethod
 		}
 		var quotaErr error
-		quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-		)
+		if topUp.AccountID > 0 {
+			quotaToAdd, quotaErr = domesticTopUpCredit(tx, topUp)
+		} else {
+			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
+				decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+			)
+		}
 		if quotaErr != nil || quotaToAdd <= 0 {
 			return ErrInvalidTopUpQuota
 		}
@@ -497,7 +512,9 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		// - Stripe 订单：Money 代表经分组倍率换算后的美元数量，直接 * QuotaPerUnit
 		// - 其他订单（如易支付）：Amount 为美元数量，* QuotaPerUnit
 		var quotaErr error
-		if topUp.PaymentProvider == PaymentProviderStripe {
+		if topUp.AccountID > 0 {
+			quotaToAdd, quotaErr = domesticTopUpCredit(tx, topUp)
+		} else if topUp.PaymentProvider == PaymentProviderStripe {
 			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
 				decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
 			)
