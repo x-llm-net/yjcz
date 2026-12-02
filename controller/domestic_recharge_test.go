@@ -36,11 +36,14 @@ func testDomesticRechargeCheckoutAndCallback(t *testing.T, kind, dsn string) {
 	operation_setting.GetPaymentSetting().EpaySignType = operation_setting.EpaySignTypeMD5
 	operation_setting.EpayKey = "domestic-test-key"
 	oldRate, oldUnit, oldCallback := operation_setting.USDExchangeRate, common.QuotaPerUnit, operation_setting.CustomCallbackAddress
+	oldOrigins := common.SessionCookieTrustedURLs
 	t.Cleanup(func() {
 		operation_setting.USDExchangeRate, common.QuotaPerUnit, operation_setting.CustomCallbackAddress = oldRate, oldUnit, oldCallback
+		common.SessionCookieTrustedURLs = oldOrigins
 	})
 	operation_setting.USDExchangeRate, common.QuotaPerUnit = 10, 500000
 	operation_setting.CustomCallbackAddress = ""
+	common.SessionCookieTrustedURLs = nil
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.TopUp{}, &model.Log{}, &model.DomesticBankTopup{}))
 	require.NoError(t, model.MigrateDomesticWorkspace(db))
 	owner := model.User{Id: 1, Username: "owner", AffCode: "owner", Status: common.UserStatusEnabled}
@@ -76,6 +79,12 @@ func testDomesticRechargeCheckoutAndCallback(t *testing.T, kind, dsn string) {
 	}
 	base := fmt.Sprintf("/test/%d", account.ID)
 	assert.Equal(t, http.StatusNotFound, request(http.MethodPost, base, `{"amount_fen":1234}`, "member").Code)
+	unconfigured := request(http.MethodGet, base, "", "")
+	require.Equal(t, http.StatusOK, unconfigured.Code)
+	assert.Contains(t, unconfigured.Body.String(), `"online_enabled":false`)
+	assert.Equal(t, http.StatusServiceUnavailable, request(http.MethodPost, base, `{"amount_fen":1234}`, "").Code)
+
+	common.SessionCookieTrustedURLs = []string{"https://domestic.example.test"}
 	assert.Equal(t, http.StatusBadRequest, request(http.MethodPost, base, `{"amount_fen":12.345}`, "").Code)
 	response := request(http.MethodPost, base, `{"amount_fen":1234}`, "")
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
@@ -90,6 +99,8 @@ func testDomesticRechargeCheckoutAndCallback(t *testing.T, kind, dsn string) {
 	assert.Equal(t, "12.34", checkout.Data.Params["money"])
 	returnURL, err := url.Parse(checkout.Data.Params["return_url"])
 	require.NoError(t, err)
+	assert.Equal(t, "domestic.example.test", returnURL.Host)
+	assert.Equal(t, "https://domestic.example.test/api/user/epay/notify", checkout.Data.Params["notify_url"])
 	assert.Equal(t, fmt.Sprintf("/api/domestic/recharge/return/%d/%s", account.ID, orderNo), returnURL.Path)
 	returned := request(http.MethodGet, returnURL.Path, "", "")
 	require.Equal(t, http.StatusSeeOther, returned.Code)
@@ -98,10 +109,14 @@ func testDomesticRechargeCheckoutAndCallback(t *testing.T, kind, dsn string) {
 	assert.Equal(t, "/portal/account/recharge", location.Path)
 	assert.Equal(t, fmt.Sprintf("%d:%s", account.ID, orderNo), location.Query().Get("recharge_order"))
 	assert.Equal(t, http.StatusNotFound, request(http.MethodGet, base+"/"+orderNo, "", "member").Code)
+	common.OptionMap["ServerAddress"] = "https://portal.example.test/"
+	operation_setting.CustomCallbackAddress = "https://notify.example.test/"
 	resumed := request(http.MethodPost, base+"/"+orderNo+"/pay", "", "")
 	require.Equal(t, http.StatusOK, resumed.Code, resumed.Body.String())
 	require.NoError(t, common.Unmarshal(resumed.Body.Bytes(), &checkout))
 	assert.Equal(t, orderNo, checkout.Data.Params["out_trade_no"])
+	assert.Equal(t, "https://portal.example.test"+returnURL.Path, checkout.Data.Params["return_url"])
+	assert.Equal(t, "https://notify.example.test/api/user/epay/notify", checkout.Data.Params["notify_url"])
 	assert.Equal(t, http.StatusConflict, request(http.MethodPost, base+"/legacy/pay", "", "").Code)
 
 	notify := func(amount, method string) string {

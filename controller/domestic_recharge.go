@@ -11,7 +11,6 @@ import (
 	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
@@ -31,6 +30,25 @@ func domesticRechargeOwner(c *gin.Context) (*gorm.DB, int, bool) {
 	return db, accountID, true
 }
 
+// Use the configured site origin or the public origin already trusted by the
+// deployment. The built-in localhost default and request headers are not site configuration.
+func domesticRechargeOrigins() (site, callback string) {
+	common.OptionMapRWMutex.RLock()
+	configuredSite := common.Interface2String(common.OptionMap["ServerAddress"])
+	callbackOverride := strings.TrimSpace(operation_setting.CustomCallbackAddress)
+	common.OptionMapRWMutex.RUnlock()
+
+	site, _ = common.NormalizeOrigin(configuredSite)
+	if site == "" && len(common.SessionCookieTrustedURLs) > 0 {
+		site = common.SessionCookieTrustedURLs[0]
+	}
+	if callbackOverride == "" {
+		return site, site
+	}
+	callback, _ = common.NormalizeOrigin(callbackOverride)
+	return site, callback
+}
+
 func ListDomesticRecharge(c *gin.Context) {
 	db, accountID, ok := domesticRechargeOwner(c)
 	if !ok {
@@ -46,9 +64,10 @@ func ListDomesticRecharge(c *gin.Context) {
 		domesticBankError(c, err)
 		return
 	}
+	site, callback := domesticRechargeOrigins()
 	common.ApiSuccess(c, gin.H{
 		"items": items, "total": total,
-		"online_enabled": isEpayTopUpEnabled() && operation_setting.ContainsPayMethod("alipay") && GetEpayClient() != nil,
+		"online_enabled": site != "" && callback != "" && isEpayTopUpEnabled() && operation_setting.ContainsPayMethod("alipay") && GetEpayClient() != nil,
 	})
 }
 
@@ -92,14 +111,13 @@ func PayDomesticRecharge(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Payment information has not been configured by administrator"))
 		return
 	}
-	returnURL, returnErr := url.Parse(paymentReturnPath("/portal/account/recharge"))
-	notifyURL, notifyErr := url.Parse(strings.TrimRight(service.GetCallbackAddress(), "/") + "/api/user/epay/notify")
-	if returnErr != nil || notifyErr != nil || returnURL.Host == "" || notifyURL.Host == "" ||
-		(returnURL.Scheme != "https" && returnURL.Scheme != "http") ||
-		(notifyURL.Scheme != "https" && notifyURL.Scheme != "http") {
+	site, callback := domesticRechargeOrigins()
+	if site == "" || callback == "" {
 		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Payment information has not been configured by administrator"))
 		return
 	}
+	returnURL, _ := url.Parse(site)
+	notifyURL, _ := url.Parse(callback + "/api/user/epay/notify")
 	var err error
 	var order model.TopUp
 	if orderNo := c.Param("orderNo"); orderNo != "" {
@@ -129,8 +147,6 @@ func PayDomesticRecharge(c *gin.Context) {
 	}
 	// Epay's signed fields cannot include an unescaped parameter separator.
 	returnURL.Path = "/api/domestic/recharge/return/" + strconv.Itoa(accountID) + "/" + order.TradeNo
-	returnURL.RawQuery = ""
-	returnURL.Fragment = ""
 	action, params, err := client.Purchase(&epay.PurchaseArgs{
 		Type: order.PaymentMethod, ServiceTradeNo: order.TradeNo, Name: "云极创智账户充值",
 		Money: decimal.New(order.AmountFen, -2).StringFixed(2), Device: epay.PC,

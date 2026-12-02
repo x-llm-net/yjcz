@@ -32,22 +32,19 @@ beforeEach(() => {
   api.put.mockResolvedValue({ data: { success: true } })
 })
 
-test('saves signing credentials and adds Alipay while preserving existing methods', async () => {
+test('saves credentials without a site address and preserves the configured payment methods', async () => {
   mount()
   const endpoint = await screen.findByRole('textbox', { name: 'Epay endpoint' })
   fireEvent.change(endpoint, { target: { value: 'https://pay.example.test/' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Epay merchant ID' }), {
     target: { value: 'merchant' },
   })
-  fireEvent.change(screen.getByRole('textbox', { name: 'Server Address' }), {
-    target: { value: 'https://site.example.test/' },
-  })
+  expect(
+    screen.queryByRole('textbox', { name: 'Server Address' })
+  ).not.toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('Epay secret key'), {
     target: { value: 'test-key' },
   })
-  expect(
-    screen.getByText('https://site.example.test/api/user/epay/notify')
-  ).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
   await waitFor(() => {
     expect(api.put).toHaveBeenCalledWith('/api/option/', {
@@ -60,10 +57,10 @@ test('saves signing credentials and adds Alipay while preserving existing method
     key: 'EpayKey',
     value: 'test-key',
   })
-  expect(api.put).toHaveBeenCalledWith('/api/option/', {
-    key: 'ServerAddress',
-    value: 'https://site.example.test',
-  })
+  expect(api.put).not.toHaveBeenCalledWith(
+    '/api/option/',
+    expect.objectContaining({ key: 'ServerAddress' })
+  )
   await waitFor(() =>
     expect(screen.getByLabelText('Epay secret key')).toHaveValue('')
   )
@@ -77,9 +74,6 @@ test('rejects a callback path before saving any option', async () => {
   )
   fireEvent.change(screen.getByRole('textbox', { name: 'Epay merchant ID' }), {
     target: { value: 'merchant' },
-  })
-  fireEvent.change(screen.getByRole('textbox', { name: 'Server Address' }), {
-    target: { value: 'https://site.example.test' },
   })
   fireEvent.change(screen.getByRole('textbox', { name: 'Callback address' }), {
     target: { value: 'https://site.example.test/api/user/epay/notify' },

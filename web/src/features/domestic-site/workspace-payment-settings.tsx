@@ -24,7 +24,6 @@ import { PageTitle, Panel } from './console-ui'
 type PaymentFields = {
   PayAddress: string
   EpayId: string
-  ServerAddress: string
   CustomCallbackAddress: string
   EpayKey: string
   EpaySignType: 'MD5' | 'RSA'
@@ -99,7 +98,6 @@ function PaymentForm({
     defaultValues: {
       PayAddress: options.PayAddress ?? '',
       EpayId: options.EpayId ?? '',
-      ServerAddress: options.ServerAddress ?? '',
       CustomCallbackAddress: options.CustomCallbackAddress ?? '',
       EpayKey: '',
       EpaySignType:
@@ -110,9 +108,11 @@ function PaymentForm({
     },
   })
   const signType = form.watch('EpaySignType')
-  const serverAddress = form.watch('ServerAddress')
   const callbackAddress = form.watch('CustomCallbackAddress')
-  const callbackBase = paymentURL(callbackAddress.trim() || serverAddress, true)
+  const callbackBase = paymentURL(
+    callbackAddress.trim() || options.ServerAddress || '',
+    true
+  )
   const confirmed =
     options['payment_setting.compliance_confirmed'] === 'true' &&
     options['payment_setting.compliance_terms_version'] === 'v1'
@@ -149,7 +149,6 @@ function PaymentForm({
         ['payment_setting.epay_sign_type', values.EpaySignType],
         ['PayAddress', values.PayAddress],
         ['EpayId', values.EpayId],
-        ['ServerAddress', values.ServerAddress],
         ['CustomCallbackAddress', values.CustomCallbackAddress],
       ]
       for (const [key, raw] of fields) {
@@ -215,7 +214,6 @@ function PaymentForm({
     if (save.isPending) return
     const endpoints = [
       ['PayAddress', false],
-      ['ServerAddress', true],
       ['CustomCallbackAddress', true],
     ] as const
     const normalized = { ...values }
@@ -337,16 +335,6 @@ function PaymentForm({
                 id={`${fieldId}EpayId`}
                 required
                 {...form.register('EpayId')}
-              />
-            )}
-            {field(
-              'ServerAddress',
-              t('Server Address'),
-              <Input
-                id={`${fieldId}ServerAddress`}
-                required
-                placeholder='https://api.example.com'
-                {...form.register('ServerAddress')}
               />
             )}
             {field(
