@@ -224,7 +224,6 @@ function OwnVerification({ userId }: { userId: number }) {
       ['domestic-workspace', userId],
       ['domestic-scoped-workspace', userId, verifiedAccountId],
       ['domestic-workspaces', userId],
-      ['domestic-recharge-owner', userId],
     ]) {
       void cache.invalidateQueries({ queryKey })
     }

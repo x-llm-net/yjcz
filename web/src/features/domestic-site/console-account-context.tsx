@@ -71,8 +71,7 @@ export function ConsoleAccountContext(props: AccountContextProps) {
   const [switchOpen, setSwitchOpen] = useState(false)
   const [switchToId, setSwitchToId] = useState<number>()
   const navigate = useNavigate()
-  const ownAccountOnly =
-    props.section === 'recharge' || props.accountScoped === false
+  const ownAccountOnly = props.accountScoped === false
   const scope = useProjectScope(props.user.id, false, ownAccountOnly)
   const account = scope.workspace.data?.account
   const currentId = scope.accountId ?? account?.id
@@ -166,7 +165,7 @@ export function ConsoleAccountContext(props: AccountContextProps) {
           className='domestic-balance-warning'
           to='/portal/$'
           params={{ _splat: 'account/recharge' }}
-          search={{}}
+          search={accountSearch}
         >
           <TriangleAlert aria-hidden='true' />
           {t('Insufficient account balance. Please top up.')}
@@ -223,7 +222,7 @@ export function ConsoleAccountContext(props: AccountContextProps) {
               className='domestic-account-balance'
               to='/portal/$'
               params={{ _splat: 'account/recharge' }}
-              search={{}}
+              search={accountSearch}
               onClick={() => setAccountOpen(false)}
             >
               <span>

@@ -497,12 +497,7 @@ function ConsoleShell({ section }: { section: Section }) {
                     if (id === 'members' && hasInvitations) {
                       return { tab: 'received' }
                     }
-                    if (
-                      !user ||
-                      id === 'recharge' ||
-                      id === 'channels' ||
-                      id === 'model-pricing'
-                    ) {
+                    if (!user || id === 'channels' || id === 'model-pricing') {
                       return {}
                     }
                     return {

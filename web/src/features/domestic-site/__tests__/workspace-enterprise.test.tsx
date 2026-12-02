@@ -78,7 +78,6 @@ test('submitting company information leaves ownership personal until the reviewe
     ['domestic-workspace', 4],
     ['domestic-scoped-workspace', 4, 2],
     ['domestic-workspaces', 4],
-    ['domestic-recharge-owner', 4],
   ]
   for (const key of workspaceQueries) client.setQueryData(key, {})
   render(

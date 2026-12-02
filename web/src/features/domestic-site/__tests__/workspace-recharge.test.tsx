@@ -34,6 +34,7 @@ beforeEach(() => {
       return success({
         account: { id: 4, kind: 'enterprise', owner_user_id: 9 },
         membership: { role: 'owner' },
+        projects: [],
       })
     }
     if (path.endsWith('/campaign-grant')) return success(null)

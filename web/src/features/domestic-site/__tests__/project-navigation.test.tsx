@@ -153,7 +153,7 @@ test('a workspace member follows the sidebar key link to their selected project'
   )
   expect(screen.getByRole('link', { name: '账户充值' })).toHaveAttribute(
     'href',
-    '/portal/account/recharge'
+    '/portal/account/recharge?account_id=28&project_id=9'
   )
 })
 
@@ -313,6 +313,24 @@ test('recharge keeps the owning account in the sidebar and top bar', async () =>
     within(screen.getByRole('banner')).getByRole('button', {
       name: /Account: Own account/,
     })
+  ).toBeVisible()
+})
+
+test('recharge navigation preserves the selected enterprise in the header and sidebar', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  const router = await openUsagePage(undefined, 'member')
+  const sidebar = within(screen.getByRole('complementary'))
+  const header = within(screen.getByRole('banner'))
+  await header.findByRole('button', { name: /Account: Research account/ })
+  fireEvent.click(sidebar.getByRole('link', { name: '账户充值' }))
+  await waitFor(() =>
+    expect(router.state.location.href).toBe(
+      '/portal/account/recharge?account_id=28&project_id=9'
+    )
+  )
+  expect(sidebar.getByText('Research account')).toBeVisible()
+  expect(
+    header.getByRole('button', { name: /Account: Research account/ })
   ).toBeVisible()
 })
 

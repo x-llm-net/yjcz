@@ -45,6 +45,7 @@ import {
 
 import { money } from './console-data'
 import { Panel, PageTitle } from './console-ui'
+import { useProjectScope } from './use-project-scope'
 import { BankOrders } from './workspace-recharge-bank'
 import { OnlineRecharge } from './workspace-recharge-online'
 
@@ -53,6 +54,57 @@ import './console-pages.css'
 export { DomesticBankReconciliation } from './workspace-recharge-bank'
 
 export function DomesticRecharge({ userId }: { userId: number }) {
+  const { t } = useTranslation()
+  const { workspace } = useProjectScope(userId, false)
+  if (workspace.isSuccess && workspace.data.membership.role === 'owner') {
+    const account = workspace.data.account
+    return <OwnerRecharge key={account.id} userId={userId} account={account} />
+  }
+
+  const balanceQuota =
+    workspace.isSuccess && workspace.data.membership.role === 'admin'
+      ? workspace.data.balance_quota
+      : undefined
+  return (
+    <section className='dc'>
+      <PageTitle title={t('Recharge')}>
+        {balanceQuota !== undefined && (
+          <Button variant='outline' onClick={() => void workspace.refetch()}>
+            {t('Refresh')}
+          </Button>
+        )}
+      </PageTitle>
+      {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+      {workspace.isError && (
+        <Panel>
+          <p role='alert'>{getServerErrorMessage(workspace.error)}</p>
+          <Button variant='outline' onClick={() => void workspace.refetch()}>
+            {t('Retry')}
+          </Button>
+        </Panel>
+      )}
+      {workspace.isSuccess && (
+        <Panel>
+          {balanceQuota !== undefined && (
+            <>
+              <h2>{t('Available balance')}</h2>
+              <strong>{formatLogQuota(balanceQuota)}</strong>
+            </>
+          )}
+          <p>{t('Only the account owner can recharge this account.')}</p>
+        </Panel>
+      )}
+    </section>
+  )
+}
+
+function OwnerRecharge({
+  userId,
+  account,
+}: {
+  userId: number
+  account: { id: number; kind: 'personal' | 'enterprise' }
+}) {
   const { t, i18n } = useTranslation()
   const cache = useQueryClient()
   const dateFormat = new Intl.DateTimeFormat(
@@ -64,19 +116,6 @@ export function DomesticRecharge({ userId }: { userId: number }) {
     queryKey: ['domestic-account-balance', userId],
     queryFn: async () => requireServerSuccess(await getUserProfile()).data,
   })
-  const account = useQuery({
-    queryKey: ['domestic-recharge-owner', userId],
-    queryFn: async ({ signal }) => {
-      const { data } = await api.get<{
-        success: boolean
-        data: {
-          account: { id: number; kind: string; owner_user_id: number }
-          membership: { role: string }
-        }
-      }>('/api/domestic/workspace', { signal, skipErrorHandler: true })
-      return requireServerSuccess(data).data
-    },
-  })
   const history = useQuery({
     queryKey: ['domestic-recharge-history', userId, page],
     queryFn: async () => {
@@ -87,35 +126,28 @@ export function DomesticRecharge({ userId }: { userId: number }) {
       return pageData
     },
   })
-  const ownAccountId =
-    account.data?.membership.role === 'owner' &&
-    account.data.account.owner_user_id === userId
-      ? account.data.account.id
-      : undefined
   const registrationCredit = useQuery({
-    queryKey: ['domestic-registration-credit', userId, ownAccountId],
-    enabled: ownAccountId !== undefined,
+    queryKey: ['domestic-registration-credit', userId, account.id],
     queryFn: async ({ signal }) => {
       const { data } = await api.get<{
         success: boolean
         data: { title: string; amount_fen: number; created_at: number } | null
-      }>(`/api/domestic/workspaces/${ownAccountId}/campaign-grant`, {
+      }>(`/api/domestic/workspaces/${account.id}/campaign-grant`, {
         signal,
         skipErrorHandler: true,
       })
       return requireServerSuccess(data).data ?? null
     },
   })
-  const isEnterpriseOwner =
-    ownAccountId !== undefined && account.data?.account.kind === 'enterprise'
+  const isEnterprise = account.kind === 'enterprise'
 
   function refresh() {
     void profile.refetch()
     void history.refetch()
-    if (ownAccountId !== undefined) void registrationCredit.refetch()
-    if (isEnterpriseOwner) {
+    void registrationCredit.refetch()
+    if (isEnterprise) {
       void cache.invalidateQueries({
-        queryKey: ['domestic-bank-orders', userId, ownAccountId],
+        queryKey: ['domestic-bank-orders', userId, account.id],
       })
     }
   }
@@ -137,18 +169,8 @@ export function DomesticRecharge({ userId }: { userId: number }) {
         )}
       </Panel>
       <OnlineRecharge refresh={refresh} />
-      {account.isError && (
-        <p role='alert'>
-          {getServerErrorMessage(account.error)}{' '}
-          <Button variant='outline' onClick={() => void account.refetch()}>
-            {t('Retry')}
-          </Button>
-        </p>
-      )}
-      {isEnterpriseOwner && (
-        <BankOrders userId={userId} accountId={ownAccountId} />
-      )}
-      {ownAccountId !== undefined && registrationCredit.isError && (
+      {isEnterprise && <BankOrders userId={userId} accountId={account.id} />}
+      {registrationCredit.isError && (
         <Panel>
           <h2>{t('Registration credit')}</h2>
           <p role='alert'>
@@ -162,7 +184,7 @@ export function DomesticRecharge({ userId }: { userId: number }) {
           </p>
         </Panel>
       )}
-      {ownAccountId !== undefined && registrationCredit.data && (
+      {registrationCredit.data && (
         <Panel>
           <h2>{t('Registration credit')}</h2>
           <Table aria-label={t('Registration credit')}>
