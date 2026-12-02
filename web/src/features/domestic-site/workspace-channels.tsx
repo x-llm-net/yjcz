@@ -23,7 +23,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -51,7 +51,6 @@ import {
 } from '@/features/channels/constants'
 import {
   channelsQueryKeys,
-  handleTestChannel,
   handleToggleChannelStatus,
 } from '@/features/channels/lib/channel-actions'
 import { getChannelTypeLabel } from '@/features/channels/lib/channel-utils'
@@ -80,6 +79,7 @@ type Editor = { preset: DomesticChannelPreset; channel?: Channel }
 export default function DomesticChannels(props: { userId: number }) {
   const { t } = useTranslation()
   const client = useQueryClient()
+  const navigate = useNavigate()
   const [keyword, setKeyword] = useState('')
   const [searchField, setSearchField] = useState('name')
   const [type, setType] = useState('')
@@ -91,9 +91,7 @@ export default function DomesticChannels(props: { userId: number }) {
   const [passedTests, setPassedTests] = useState<Set<number>>(() => new Set())
   const [testFailure, setTestFailure] = useState<{
     channelName: string
-    model?: string
     message: string
-    needsPrice: boolean
   }>()
   const term = useDebounce(keyword.trim(), 250)
   const pageKey = `${searchField}|${term}|${type}|${status}`
@@ -145,41 +143,7 @@ export default function DomesticChannels(props: { userId: number }) {
       if (!channel) throw new Error(t('Failed to load channel details'))
       if (request.action !== 'status') {
         setTestFailure(undefined)
-        const preset = getDomesticChannelPreset(channel)
-        if (preset === 'gateway' || preset === 'custom') {
-          setChannelToTest(channel)
-          return
-        }
-        const firstModel = parseModelsString(channel.models)[0]
-        const testModel = preset
-          ? firstModel
-          : channel.test_model?.trim() || firstModel
-        await handleTestChannel(
-          channel.id,
-          {
-            channelName: channel.name,
-            testModel,
-            silent: true,
-          },
-          (passed, _time, error, errorCode) => {
-            setTestResult(channel.id, passed)
-            if (passed) {
-              void client.invalidateQueries({
-                queryKey: channelsQueryKeys.lists(),
-              })
-            } else {
-              const needsPrice = errorCode === 'model_price_error'
-              setTestFailure({
-                channelName: channel.name,
-                model: testModel,
-                message: needsPrice
-                  ? t('This model needs a price before it can be tested.')
-                  : error || t('Test failed'),
-                needsPrice,
-              })
-            }
-          }
-        )
+        setChannelToTest(channel)
         return
       }
       await handleToggleChannelStatus(channel.id, channel.status, client, () =>
@@ -191,7 +155,6 @@ export default function DomesticChannels(props: { userId: number }) {
         setTestFailure({
           channelName: String(request.id),
           message: getServerErrorMessage(error),
-          needsPrice: false,
         })
       }
     },
@@ -253,26 +216,11 @@ export default function DomesticChannels(props: { userId: number }) {
         <Alert variant='destructive'>
           <AlertTitle>
             {t('{{target}} test failed', {
-              target: testFailure.model
-                ? t('Channel {{name}} model {{model}}', {
-                    name: testFailure.channelName,
-                    model: testFailure.model,
-                  })
-                : t('Channel {{name}}', { name: testFailure.channelName }),
+              target: t('Channel {{name}}', { name: testFailure.channelName }),
             })}
           </AlertTitle>
           <AlertDescription className='flex flex-wrap gap-x-3'>
             {testFailure.message}
-            {testFailure.needsPrice && (
-              <Link
-                to='/portal/$'
-                params={{ _splat: 'account/model-pricing' }}
-                search={testFailure.model ? { model: testFailure.model } : {}}
-                className='font-medium underline'
-              >
-                {t('Model Pricing')}
-              </Link>
-            )}
           </AlertDescription>
         </Alert>
       )}
@@ -392,7 +340,7 @@ export default function DomesticChannels(props: { userId: number }) {
                         operation.mutate({ action: 'test', channel })
                       }
                     >
-                      {testingPassed ? t('Connection successful') : t('Test')}
+                      {t('Test')}
                     </Button>
                     {canEdit ? (
                       <Button
@@ -486,6 +434,14 @@ export default function DomesticChannels(props: { userId: number }) {
             if (!open) setChannelToTest(undefined)
           }}
           onTestResult={(passed) => setTestResult(channelToTest.id, passed)}
+          onModelPriceSettings={(model) => {
+            setChannelToTest(undefined)
+            void navigate({
+              to: '/portal/$',
+              params: { _splat: 'account/model-pricing' },
+              search: { model },
+            })
+          }}
           allowDeletingFailedModels={false}
         />
       )}

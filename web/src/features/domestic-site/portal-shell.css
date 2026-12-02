@@ -758,3 +758,9 @@
     flex-direction: column;
   }
 }
+
+@media (hover: hover) {
+  body:has(.domestic-portal) tbody > tr:hover {
+    background-color: #f4f6fb;
+  }
+}

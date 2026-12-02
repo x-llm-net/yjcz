@@ -105,6 +105,7 @@ type ChannelTestDialogProps = {
 type ChannelTestDialogContentProps = ChannelTestDialogProps & {
   currentRow: Channel
   onTestResult?: (passed: boolean) => void
+  onModelPriceSettings?: (model: string) => void
   allowDeletingFailedModels?: boolean
 }
 
@@ -349,6 +350,7 @@ export function ChannelTestDialogContent({
   onOpenChange,
   currentRow,
   onTestResult,
+  onModelPriceSettings,
   allowDeletingFailedModels = true,
 }: ChannelTestDialogContentProps) {
   const { t } = useTranslation()
@@ -955,6 +957,7 @@ export function ChannelTestDialogContent({
               result={result}
               model={model}
               onOpenDetails={setFailureDetails}
+              onModelPriceSettings={onModelPriceSettings}
             />
           )
         },
@@ -997,6 +1000,7 @@ export function ChannelTestDialogContent({
     [
       defaultTestModel,
       isBatchTesting,
+      onModelPriceSettings,
       t,
       testResults,
       testingModels,
@@ -1243,10 +1247,12 @@ function TestResultCell({
   result,
   model,
   onOpenDetails,
+  onModelPriceSettings,
 }: {
   result?: TestResult
   model: string
   onOpenDetails: (details: FailureDetailsState) => void
+  onModelPriceSettings?: (model: string) => void
 }) {
   const { t } = useTranslation()
 
@@ -1278,6 +1284,7 @@ function TestResultCell({
       result={result}
       model={model}
       onOpenDetails={onOpenDetails}
+      onModelPriceSettings={onModelPriceSettings}
     />
   )
 }
@@ -1286,10 +1293,12 @@ function FailureResultContent({
   result,
   model,
   onOpenDetails,
+  onModelPriceSettings,
 }: {
   result: TestResult
   model: string
   onOpenDetails: (details: FailureDetailsState) => void
+  onModelPriceSettings?: (model: string) => void
 }) {
   const { t } = useTranslation()
   const errorText = result.error?.trim()
@@ -1315,12 +1324,15 @@ function FailureResultContent({
             variant='outline'
             size='sm'
             className='h-7 w-fit px-2 text-xs'
-            onClick={() =>
-              window.open('/system-settings/billing/model-pricing', '_blank')
-            }
+            onClick={() => {
+              if (onModelPriceSettings) onModelPriceSettings(model)
+              else {
+                window.open('/system-settings/billing/model-pricing', '_blank')
+              }
+            }}
           >
             <Settings className='mr-1 h-3 w-3 shrink-0' />
-            {t('Go to Settings')}
+            {onModelPriceSettings ? t('Model Pricing') : t('Go to Settings')}
           </Button>
         )}
         {details && (

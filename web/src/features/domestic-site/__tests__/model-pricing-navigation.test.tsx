@@ -645,15 +645,17 @@ test('a channel pricing error links to the affected model editor within the port
   await openPortal('/portal/account/channels')
   fireEvent.click(await screen.findByRole('button', { name: /^(Test|测试)$/ }))
 
-  const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent(flash)
-  const pricing = within(alert).getByRole('link', {
-    name: /Model Pricing|模型定价/i,
-  })
-  expect(pricing).toHaveAttribute(
-    'href',
-    `/portal/account/model-pricing?model=${flash}`
+  const dialog = within(await screen.findByRole('dialog', { name: /TokenHub/ }))
+  expect(
+    transport.get.mock.calls.some(([url]) => url === '/api/channel/test/31')
+  ).toBe(false)
+  const row = dialog.getByRole('row', { name: new RegExp(flash) })
+  fireEvent.click(
+    within(row).getByRole('button', { name: /Test Connection|测试连接/ })
   )
+  const pricing = await within(row).findByRole('button', {
+    name: /Model Pricing|模型定价/,
+  })
   fireEvent.click(pricing)
   expect(await screen.findByRole('dialog', { name: flash })).toBeInTheDocument()
 })
