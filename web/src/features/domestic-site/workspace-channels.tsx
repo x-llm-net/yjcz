@@ -40,6 +40,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { getChannels, searchChannels } from '@/features/channels/api'
+import { ChannelTestDialogContent } from '@/features/channels/components/dialogs/channel-test-dialog'
 import {
   CHANNEL_STATUS,
   CHANNEL_STATUS_CONFIG,
@@ -60,6 +61,7 @@ import {
 
 import { DomesticChannelEditor } from './channel-editor'
 import {
+  domesticChannelFilterOptions,
   domesticChannelPresets,
   getDomesticChannelPreset,
   type DomesticChannelPreset,
@@ -79,6 +81,7 @@ export default function DomesticChannels(props: { userId: number }) {
   const [status, setStatus] = useState('')
   const [pagination, setPagination] = useState({ key: '', page: 1 })
   const [editor, setEditor] = useState<Editor>()
+  const [channelToTest, setChannelToTest] = useState<Channel>()
   const [passedTests, setPassedTests] = useState<Set<number>>(() => new Set())
   const [testFailure, setTestFailure] = useState<{
     channelName: string
@@ -169,11 +172,6 @@ export default function DomesticChannels(props: { userId: number }) {
     },
   })
 
-  const labels = {
-    tokenhub: t('Tencent TokenHub'),
-    siliconflow: t('SiliconFlow'),
-    bailian: t('Ali'),
-  }
   const items = channels.data?.items ?? []
   const total = channels.data?.total ?? 0
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -270,14 +268,13 @@ export default function DomesticChannels(props: { userId: number }) {
           onChange={(event) => setType(event.target.value)}
         >
           <NativeSelectOption value=''>{t('All providers')}</NativeSelectOption>
-          <NativeSelectOption value={domesticChannelPresets.tokenhub.type}>
-            {t('Tencent')}
-          </NativeSelectOption>
-          <NativeSelectOption value={domesticChannelPresets.siliconflow.type}>
-            {labels.siliconflow}
-          </NativeSelectOption>
-          <NativeSelectOption value={domesticChannelPresets.bailian.type}>
-            {labels.bailian}
+          {domesticChannelFilterOptions.map((option) => (
+            <NativeSelectOption key={option.value} value={option.value}>
+              {t(option.label)}
+            </NativeSelectOption>
+          ))}
+          <NativeSelectOption value={1}>
+            {t('OpenAI Compatible')}
           </NativeSelectOption>
         </NativeSelect>
         <NativeSelect
@@ -323,6 +320,7 @@ export default function DomesticChannels(props: { userId: number }) {
           <TableBody>
             {items.map((channel) => {
               const preset = getDomesticChannelPreset(channel)
+              const testByEndpoint = preset === 'gateway' || preset === 'custom'
               const canEdit = preset && !channel.channel_info?.is_multi_key
               const enabled = channel.status === CHANNEL_STATUS.ENABLED
               const statusLabel =
@@ -335,7 +333,7 @@ export default function DomesticChannels(props: { userId: number }) {
                   <TableCell className='font-medium'>{channel.name}</TableCell>
                   <TableCell>
                     {preset
-                      ? labels[preset]
+                      ? t(domesticChannelPresets[preset].label)
                       : t(getChannelTypeLabel(channel.type))}
                   </TableCell>
                   <TableCell className='max-w-80 [overflow-wrap:anywhere] whitespace-normal'>
@@ -359,9 +357,14 @@ export default function DomesticChannels(props: { userId: number }) {
                       variant='ghost'
                       size='sm'
                       disabled={operation.isPending || readOnly}
-                      onClick={() =>
-                        operation.mutate({ action: 'test', channel })
-                      }
+                      onClick={() => {
+                        if (testByEndpoint) {
+                          setTestFailure(undefined)
+                          setChannelToTest(channel)
+                        } else {
+                          operation.mutate({ action: 'test', channel })
+                        }
+                      }}
                     >
                       {testingPassed ? t('Connection successful') : t('Test')}
                     </Button>
@@ -448,6 +451,17 @@ export default function DomesticChannels(props: { userId: number }) {
           )}
         </div>
       </div>
+      {channelToTest && (
+        <ChannelTestDialogContent
+          key={channelToTest.id}
+          open
+          currentRow={channelToTest}
+          onOpenChange={(open) => {
+            if (!open) setChannelToTest(undefined)
+          }}
+          onPassed={() => setTestResult(channelToTest.id, true)}
+        />
+      )}
       {editor && (
         <DomesticChannelEditor
           channel={editor.channel}

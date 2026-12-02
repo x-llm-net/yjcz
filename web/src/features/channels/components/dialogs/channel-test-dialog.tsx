@@ -104,6 +104,7 @@ type ChannelTestDialogProps = {
 
 type ChannelTestDialogContentProps = ChannelTestDialogProps & {
   currentRow: Channel
+  onPassed?: () => void
 }
 
 type ModelRow = {
@@ -342,10 +343,11 @@ export function ChannelTestDialog({
   )
 }
 
-function ChannelTestDialogContent({
+export function ChannelTestDialogContent({
   open,
   onOpenChange,
   currentRow,
+  onPassed,
 }: ChannelTestDialogContentProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -607,6 +609,7 @@ function ChannelTestDialogContent({
               errorCode,
             }
             updateTestResult(model, finalResult)
+            if (success) onPassed?.()
           }
         )
       } catch (error: unknown) {
@@ -634,6 +637,7 @@ function ChannelTestDialogContent({
       endpointType,
       effectiveStreamTest,
       markModelTesting,
+      onPassed,
       refreshChannelLists,
       t,
       updateTestResult,

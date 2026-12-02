@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { RefreshCw } from 'lucide-react'
-import { useId, useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useId, useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -29,6 +29,7 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
@@ -42,12 +43,21 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { createChannel, updateChannel } from '@/features/channels/api'
+import { AdvancedCustomEditorDialog } from '@/features/channels/components/dialogs/advanced-custom-editor-dialog'
 import { UpstreamModelSelection } from '@/features/channels/components/upstream-model-selection'
 import { CHANNEL_STATUS } from '@/features/channels/constants'
 import {
   useChannelModelDiscovery,
   type ChannelModelDiscoveryRequest,
 } from '@/features/channels/hooks/use-channel-model-discovery'
+import {
+  advancedCustomConfigUsesRelativeUpstreamPath,
+  hasValidAdvancedCustomModelListRoute,
+  parseAdvancedCustomConfig,
+  stringifyAdvancedCustomConfig,
+  validateAdvancedCustomConfig,
+} from '@/features/channels/lib/advanced-custom'
+import { parseChannelOtherSettings } from '@/features/channels/lib/channel-utils'
 import {
   formatModelsArray,
   parseModelsString,
@@ -60,6 +70,7 @@ import {
 } from '@/lib/server-error-message'
 
 import {
+  domesticChannelOptions,
   domesticChannelPresets,
   tokenHubSingaporeURL,
   type DomesticChannelPreset,
@@ -86,33 +97,76 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const configuration = domesticChannelPresets[preset]
-  const providerOptions = [
-    { value: 'tokenhub', label: t('Tencent TokenHub') },
-    { value: 'siliconflow', label: t('SiliconFlow') },
-    { value: 'bailian', label: t('Ali') },
-  ] satisfies { value: DomesticChannelPreset; label: string }[]
+  const initialSettings = parseChannelOtherSettings(channel?.settings)
+  const initialRoutes = initialSettings.advanced_custom
+    ? stringifyAdvancedCustomConfig(initialSettings.advanced_custom)
+    : ''
+  const [routes, setRoutes] = useState(initialRoutes)
+  const [routesOpen, setRoutesOpen] = useState(false)
+  const [enteredURL, setEnteredURL] = useState(channel?.base_url ?? '')
+  const providerOptions = domesticChannelOptions.map((value) => ({
+    value,
+    label: t(domesticChannelPresets[value].label),
+  }))
   const regionOptions = [
     { value: 'guangzhou', label: t('Guangzhou') },
     { value: 'singapore', label: t('Singapore') },
   ] as const
+  const custom = preset === 'custom'
+  const editableURL = custom || preset === 'gateway'
   const regionChanged = preset === 'tokenhub' && region !== initialRegion
-  let baseURL: string = configuration.baseURL
-  if (preset === 'tokenhub' && region === 'singapore') {
-    baseURL = tokenHubSingaporeURL
-  }
-  if (channel?.base_url && !regionChanged) baseURL = channel.base_url
-  const keyRequired = !channel || regionChanged
+  const presetURL =
+    preset === 'tokenhub' && region === 'singapore'
+      ? tokenHubSingaporeURL
+      : configuration.baseURL
+  const defaultURL = regionChanged ? presetURL : channel?.base_url || presetURL
+  const baseURL = (editableURL ? enteredURL.trim() : defaultURL).replace(
+    /\/+$/,
+    ''
+  )
+  const changedURL =
+    editableURL &&
+    baseURL !== (channel?.base_url ?? '').trim().replace(/\/+$/, '')
+  const keyRequired = !channel || regionChanged || changedURL
   const validKey = preset !== 'tokenhub' || !key.includes('|')
-  const canDiscover = validKey && (key.trim() !== '' || !keyRequired)
+  const parsedRoutes = useMemo(
+    () => parseAdvancedCustomConfig(routes),
+    [routes]
+  )
+  const needsBaseURL =
+    !custom || advancedCustomConfigUsesRelativeUpstreamPath(parsedRoutes)
+  const supportsModelList = custom
+    ? hasValidAdvancedCustomModelListRoute(parsedRoutes)
+    : !('fetchModels' in configuration && !configuration.fetchModels)
+  const canDiscover =
+    supportsModelList &&
+    validKey &&
+    (!needsBaseURL || baseURL !== '') &&
+    (key.trim() !== '' || !keyRequired)
+  const routesChanged = custom && routes !== initialRoutes
   const discoveryRequest = useMemo<ChannelModelDiscoveryRequest>(() => {
-    if (channel && !regionChanged && !key.trim()) {
+    if (channel && !keyRequired && !routesChanged && !key.trim()) {
       return { kind: 'saved', channelId: channel.id }
     }
     return {
       kind: 'preview',
-      data: { base_url: baseURL, type: configuration.type, key: key.trim() },
+      data: {
+        base_url: baseURL,
+        type: configuration.type,
+        ...(key.trim() ? { key: key.trim() } : {}),
+        ...(custom ? { advanced_custom: routes, channel_id: channel?.id } : {}),
+      },
     }
-  }, [baseURL, channel, configuration.type, key, regionChanged])
+  }, [
+    baseURL,
+    channel,
+    configuration.type,
+    custom,
+    key,
+    keyRequired,
+    routes,
+    routesChanged,
+  ])
   const discovery = useChannelModelDiscovery({
     enabled: canDiscover,
     request: discoveryRequest,
@@ -134,6 +188,17 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
     }
     if (!validKey) {
       setError(t('Enter a TokenHub API key.'))
+      return
+    }
+    if (custom) {
+      const routeError = validateAdvancedCustomConfig(parsedRoutes)
+      if (routeError) {
+        setError(t(routeError.message))
+        return
+      }
+    }
+    if (needsBaseURL && !baseURL) {
+      setError(t('Base URL is required for this channel type'))
       return
     }
     const validation = validateModelMappingJson(mapping)
@@ -159,13 +224,24 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
       model_mapping: mapping,
       priority,
     }
+    const routeSettings = custom
+      ? {
+          settings: routesChanged
+            ? JSON.stringify({
+                ...initialSettings,
+                advanced_custom: parsedRoutes,
+              })
+            : channel?.settings,
+        }
+      : {}
     try {
       if (channel) {
         requireServerSuccess(
           await updateChannel(channel.id, {
             ...values,
             type: channel.type,
-            ...(regionChanged ? { base_url: baseURL } : {}),
+            ...(editableURL || regionChanged ? { base_url: baseURL } : {}),
+            ...routeSettings,
             ...(apiKey ? { key: apiKey } : {}),
           })
         )
@@ -181,6 +257,7 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
               base_url: baseURL,
               key: apiKey,
               status: CHANNEL_STATUS.MANUAL_DISABLED,
+              ...routeSettings,
             },
           })
         )
@@ -228,6 +305,9 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                     setPreset(value)
                     setKey('')
                     setModels('')
+                    setEnteredURL('')
+                    setRoutes('')
+                    setError('')
                   }
                 }}
                 disabled={!!channel || saving}
@@ -240,9 +320,12 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                   alignItemWithTrigger={false}
                 >
                   {providerOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
+                    <Fragment key={option.value}>
+                      {option.value === 'gateway' && <SelectSeparator />}
+                      <SelectItem value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    </Fragment>
                   ))}
                 </SelectContent>
               </Select>
@@ -251,7 +334,13 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
               {t('Channel Name')}
               <Input name='name' defaultValue={channel?.name} required />
             </label>
-            <div className='grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]'>
+            <div
+              className={
+                preset === 'tokenhub'
+                  ? 'grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]'
+                  : 'grid gap-3'
+              }
+            >
               {preset === 'tokenhub' && (
                 <div className='grid gap-2'>
                   <Label htmlFor={`${fieldId}-region`}>{t('Region')}</Label>
@@ -285,12 +374,25 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                   </Select>
                 </div>
               )}
-              <div className='grid gap-2'>
-                <span className='font-medium'>{t('Base URL')}</span>
-                <output className='bg-muted text-muted-foreground border-border min-h-8 rounded-lg border px-2.5 py-1.5 text-xs break-all'>
-                  {baseURL}
-                </output>
-              </div>
+              {editableURL ? (
+                <label className='grid gap-2 font-medium'>
+                  {t('Base URL')}
+                  <Input
+                    type='url'
+                    value={enteredURL}
+                    required={needsBaseURL}
+                    placeholder='https://api.example.com'
+                    onChange={(event) => setEnteredURL(event.target.value)}
+                  />
+                </label>
+              ) : (
+                <div className='grid gap-2'>
+                  <span className='font-medium'>{t('Base URL')}</span>
+                  <output className='bg-muted text-muted-foreground border-border min-h-8 rounded-lg border px-2.5 py-1.5 text-xs break-all'>
+                    {baseURL}
+                  </output>
+                </div>
+              )}
             </div>
             <label className='grid gap-2 font-medium'>
               {t('API Key')}
@@ -302,27 +404,48 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                 required={keyRequired}
                 placeholder={
                   keyRequired
-                    ? t('Enter API Key')
+                    ? t(
+                        'keyPrompt' in configuration
+                          ? configuration.keyPrompt
+                          : 'Enter API Key'
+                      )
                     : t('Leave blank to keep the existing key')
                 }
                 onChange={(event) => setKey(event.target.value)}
               />
             </label>
-            <div className='grid gap-2'>
+            {custom && (
               <div className='flex items-center justify-between gap-2'>
-                <Label htmlFor={`${fieldId}-models`}>{t('Models')}</Label>
+                <span className='font-medium'>
+                  {t('Advanced Custom Routes')}
+                </span>
                 <Button
                   type='button'
                   variant='outline'
                   size='sm'
-                  disabled={!canDiscover || discovery.status === 'loading'}
-                  onClick={() => void discovery.fetch()}
+                  onClick={() => setRoutesOpen(true)}
                 >
-                  <RefreshCw aria-hidden='true' />
-                  {discovery.status === 'loading'
-                    ? t('Loading…')
-                    : t('Fetch Models')}
+                  {t('Configure routes')}
                 </Button>
+              </div>
+            )}
+            <div className='grid gap-2'>
+              <div className='flex items-center justify-between gap-2'>
+                <Label htmlFor={`${fieldId}-models`}>{t('Models')}</Label>
+                {supportsModelList && (
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    disabled={!canDiscover || discovery.status === 'loading'}
+                    onClick={() => void discovery.fetch()}
+                  >
+                    <RefreshCw aria-hidden='true' />
+                    {discovery.status === 'loading'
+                      ? t('Loading…')
+                      : t('Fetch Models')}
+                  </Button>
+                )}
               </div>
               <Input
                 id={`${fieldId}-models`}
@@ -408,6 +531,14 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
           </SheetFooter>
         </form>
       </SheetContent>
+      {routesOpen && (
+        <AdvancedCustomEditorDialog
+          open
+          value={routes}
+          onOpenChange={setRoutesOpen}
+          onSave={setRoutes}
+        />
+      )}
     </Sheet>
   )
 }
