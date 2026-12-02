@@ -760,6 +760,10 @@
 }
 
 @media (hover: hover) {
+  :is(.domestic-portal[data-layout='console'], .dc-dialog) thead > tr:hover {
+    background-color: transparent;
+  }
+
   body:has(.domestic-portal) tbody > tr:hover {
     background-color: #f4f6fb;
   }
