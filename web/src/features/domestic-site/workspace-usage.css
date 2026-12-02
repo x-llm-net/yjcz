@@ -236,6 +236,7 @@
 
 .dc-usage .dc-usage-filters {
   padding: 18px 20px;
+  background: var(--usage-surface);
   border-radius: 6px;
 }
 
@@ -270,7 +271,25 @@
 }
 
 .dc-usage [data-slot='native-select-wrapper'] {
+  min-width: 0;
   max-width: 100%;
+}
+
+.dc-usage .dc-usage-project {
+  flex: 0 1 11rem;
+}
+
+.dc-usage .dc-usage-project [data-slot='native-select-wrapper'] {
+  width: 100%;
+}
+
+.dc-usage .dc-usage-filters select[data-slot='native-select'] {
+  padding-inline-end: 2rem;
+  text-overflow: ellipsis;
+}
+
+.dc-usage .dc-usage-filters :is(input, select, form button) {
+  min-height: 34px;
 }
 
 .dc-usage-period {
@@ -284,6 +303,20 @@
   font-weight: 550;
 }
 
+.dc-usage .dc-usage-dates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  inline-size: min(100%, 18rem);
+}
+
+.dc-usage .dc-usage-dates input {
+  width: 100%;
+}
+
+.dc-usage .dc-usage-period button {
+  min-height: 34px;
+}
+
 .dc-usage .dc-usage-period button[aria-pressed='true'] {
   background: var(--usage-highlight);
   color: var(--dc-accent);
@@ -293,6 +326,11 @@
   border-top: 1px solid var(--dc-line);
   margin-top: 14px;
   padding-top: 14px;
+}
+
+.dc-usage .dc-usage-filter-form > label {
+  flex: 1 1 10rem;
+  max-inline-size: 15rem;
 }
 
 .dc-usage .dc-usage-filter-options {
@@ -457,6 +495,11 @@
   max-inline-size: 14rem;
 }
 
+.dc-usage-request-id {
+  inline-size: max-content;
+  min-inline-size: 22rem;
+}
+
 .dc-usage .dc-usage-event {
   display: inline-block;
   padding: 2px 7px;
@@ -498,6 +541,10 @@
   }
 
   .dc-usage .dc-usage-period {
+    flex-basis: 100%;
+  }
+
+  .dc-usage .dc-usage-project {
     flex-basis: 100%;
   }
 

@@ -29,7 +29,6 @@ import {
   Download,
   Filter,
   Info,
-  Plus,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -832,18 +831,8 @@ export function DomesticWorkspaceUsage(props: {
           {getServerErrorMessage(exportCsv.error, t('Failed to export logs'))}
         </p>
       )}
-      {usageMode && !focusedReceipt && (
+      {usageMode && !focusedReceipt && appliedLabels.some(Boolean) && (
         <div className='dc-usage-filter-strip'>
-          <Button
-            variant='ghost'
-            size='icon-sm'
-            aria-label={t('Filters')}
-            aria-controls='domestic-usage-controls'
-            aria-expanded={showControls}
-            onClick={() => setControlsOpen((open) => !open)}
-          >
-            <Plus size={15} aria-hidden='true' />
-          </Button>
           {appliedLabels.map((item) =>
             item ? <span key={item.key}>{item.label}</span> : null
           )}
@@ -889,7 +878,7 @@ export function DomesticWorkspaceUsage(props: {
           {workspace.isSuccess && !locateReceipt && (
             <>
               <div className='dc-usage-scope flex flex-wrap items-end gap-4'>
-                <label className='grid gap-1 text-sm'>
+                <label className='dc-usage-project grid gap-1 text-sm'>
                   {t('Project')}
                   <NativeSelect
                     ref={projectInput}
@@ -945,28 +934,30 @@ export function DomesticWorkspaceUsage(props: {
                   <legend className='mb-1 text-sm'>
                     {t('Period (Beijing time)')}
                   </legend>
-                  <Input
-                    ref={startInput}
-                    aria-label={t('Start')}
-                    type='date'
-                    className='w-auto'
-                    value={start}
-                    max={end || undefined}
-                    onChange={(e) => {
-                      setReport({ start: e.target.value, end })
-                    }}
-                  />
-                  <span aria-hidden='true'>–</span>
-                  <Input
-                    aria-label={t('End')}
-                    type='date'
-                    className='w-auto'
-                    value={end}
-                    min={start || undefined}
-                    onChange={(e) => {
-                      setReport({ start, end: e.target.value })
-                    }}
-                  />
+                  <div className='dc-usage-dates flex items-center gap-2'>
+                    <Input
+                      ref={startInput}
+                      aria-label={t('Start')}
+                      type='date'
+                      className='w-auto'
+                      value={start}
+                      max={end || undefined}
+                      onChange={(e) => {
+                        setReport({ start: e.target.value, end })
+                      }}
+                    />
+                    <span aria-hidden='true'>–</span>
+                    <Input
+                      aria-label={t('End')}
+                      type='date'
+                      className='w-auto'
+                      value={end}
+                      min={start || undefined}
+                      onChange={(e) => {
+                        setReport({ start, end: e.target.value })
+                      }}
+                    />
+                  </div>
                   {usageMode &&
                     [
                       { days: 7, label: t('Last 7 days') },
@@ -1205,27 +1196,29 @@ export function DomesticWorkspaceUsage(props: {
                       })
                     }
                   />
-                  <Button
-                    type='submit'
-                    size='sm'
-                    disabled={
-                      !changed ||
-                      invalidRange ||
-                      invalidRequestId ||
-                      invalidTaskId
-                    }
-                  >
-                    {t('Apply')}
-                  </Button>
-                  <Button
-                    type='button'
-                    size='sm'
-                    variant='ghost'
-                    disabled={!canClear}
-                    onClick={() => applyFilters(allUsageFilters)}
-                  >
-                    {t('Clear filters')}
-                  </Button>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <Button
+                      type='submit'
+                      size='sm'
+                      disabled={
+                        !changed ||
+                        invalidRange ||
+                        invalidRequestId ||
+                        invalidTaskId
+                      }
+                    >
+                      {t('Apply')}
+                    </Button>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='ghost'
+                      disabled={!canClear}
+                      onClick={() => applyFilters(allUsageFilters)}
+                    >
+                      {t('Clear filters')}
+                    </Button>
+                  </div>
                 </form>
               )}
               {invalidRange && (
@@ -1468,8 +1461,20 @@ export function DomesticWorkspaceUsage(props: {
                           </TableCell>
                           <TableCell>
                             {row.request_id ? (
-                              <div className='dc-usage-row-id flex items-center gap-1'>
-                                <span className='max-w-48 break-all whitespace-normal'>
+                              <div
+                                className={
+                                  usageMode
+                                    ? 'dc-usage-request-id flex items-center gap-2'
+                                    : 'dc-usage-row-id flex items-center gap-1'
+                                }
+                              >
+                                <span
+                                  className={
+                                    usageMode
+                                      ? 'whitespace-nowrap'
+                                      : 'max-w-48 break-all whitespace-normal'
+                                  }
+                                >
                                   {row.request_id}
                                 </span>
                                 <CopyButton

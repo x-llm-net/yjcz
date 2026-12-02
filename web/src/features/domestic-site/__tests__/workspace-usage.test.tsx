@@ -44,6 +44,7 @@ vi.mock('@/lib/api', () => ({ api: { get } }))
 
 test('the account ledger keeps its server totals across pages and filters by project for Beijing calendar dates', async () => {
   const user = userEvent.setup()
+  const firstRequestId = '202612020722556258400008268d9d6JkqGRVIv'
   const reads: { path: string; params: Record<string, number> }[] = []
   get.mockImplementation(
     async (path: string, config: { params: Record<string, number> }) => {
@@ -73,7 +74,8 @@ test('the account ledger keeps its server totals across pages and filters by pro
               {
                 id: params.page,
                 project_id: 7,
-                request_id: `request-${params.page}`,
+                request_id:
+                  params.page === 1 ? firstRequestId : `request-${params.page}`,
                 created_at: 1893456000,
                 key_id: 9,
                 key_name: 'app',
@@ -98,18 +100,26 @@ test('the account ledger keeps its server totals across pages and filters by pro
     </QueryClientProvider>
   )
 
-  const requestCell = await screen.findByRole('cell', { name: /^request-1\b/ })
+  const requestCell = await screen.findByRole('cell', {
+    name: new RegExp(firstRequestId),
+  })
   expect(requestCell).toBeVisible()
+  expect(within(requestCell).getByText(firstRequestId)).toHaveClass(
+    'whitespace-nowrap'
+  )
   const copyRequest = within(requestCell).getByRole('button', {
     name: 'Copy Request ID',
   })
   copyRequest.focus()
   await user.keyboard('{Enter}')
-  expect(await navigator.clipboard.readText()).toBe('request-1')
+  expect(await navigator.clipboard.readText()).toBe(firstRequestId)
   expect(reads[0].path).toBe('/api/domestic/usage')
   expect(reads[0].params).toMatchObject({ daily: true })
   const filter = screen.getByRole('button', { name: 'Filter' })
   expect(filter).toHaveAttribute('aria-expanded', 'false')
+  expect(
+    screen.queryByRole('button', { name: /^Clear$/ })
+  ).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox', { name: 'Request ID' })).toBeNull()
   expect(
     screen.queryByRole('combobox', { name: 'Member' })
@@ -123,7 +133,9 @@ test('the account ledger keeps its server totals across pages and filters by pro
 
   fireEvent.click(filter)
   expect(filter).toHaveAttribute('aria-expanded', 'true')
-  fireEvent.change(screen.getByLabelText('Project'), { target: { value: '7' } })
+  const project = screen.getByRole('combobox', { name: 'Project' })
+  expect(project).toHaveDisplayValue('All projects')
+  await user.selectOptions(project, '7')
   await waitFor(() =>
     expect(reads.at(-1)).toMatchObject({
       path: '/api/domestic/projects/7/usage',
