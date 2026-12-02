@@ -424,6 +424,10 @@
   background: white;
   color: #222c40;
 }
+.dc-dialog:has(.domestic-model-routing) {
+  width: min(760px, calc(100% - 30px));
+  max-width: 760px;
+}
 .dc-dialog form {
   display: grid;
   gap: 12px;

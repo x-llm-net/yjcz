@@ -32,7 +32,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Empty, EmptyTitle } from '@/components/ui/empty'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -41,13 +40,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { api } from '@/lib/api'
 import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
 
-import { ConsoleDialog } from './console-ui'
+import { ConsoleDialog, SearchBox } from './console-ui'
 
 type ModelRoute = {
   model: string
@@ -188,65 +195,103 @@ function ConfiguredModelRoutes(props: {
 }) {
   const { t } = useTranslation()
   const id = useId()
+  const [search, setSearch] = useState('')
+  const keyword = search.trim().toLowerCase()
+  const matchingRoutes = props.routes.filter((route) =>
+    route.model.toLowerCase().includes(keyword)
+  )
 
   return (
-    <section aria-labelledby={id} className='grid gap-2'>
-      <h3 id={id} className='font-medium'>
-        {t('Configured model routes')}
-      </h3>
-      {props.routes.length === 0 ? (
-        <Empty className='rounded-md border px-3 py-2'>
-          <EmptyTitle className='text-muted-foreground font-normal'>
-            {t('No model routes configured')}
-          </EmptyTitle>
-        </Empty>
-      ) : (
-        <ul className='max-h-48 divide-y overflow-y-auto rounded-md border'>
-          {props.routes.map((route) => {
-            const channelNames = new Map(
-              route.channels.map((channel) => [channel.id, channel.name])
-            )
-            const channelName = (channelId: number) =>
-              channelNames.get(channelId) ??
-              `#${channelId} · ${t('Channel unavailable')}`
-            const backups = route.backup_ids ?? []
-            return (
-              <li
-                key={route.model}
-                className='grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 p-3'
-              >
-                <div className='grid gap-1 wrap-anywhere'>
-                  <p className='font-medium'>{route.model}</p>
-                  <dl className='text-muted-foreground grid gap-1 text-xs'>
-                    <div className='flex items-baseline gap-2'>
-                      <dt className='shrink-0'>{t('Preferred channel')}</dt>
-                      <dd>{channelName(route.primary_id)}</dd>
-                    </div>
-                    <div className='flex items-baseline gap-2'>
-                      <dt className='shrink-0'>{t('Backup channels')}</dt>
-                      <dd>
-                        {backups.length > 0
-                          ? backups.map(channelName).join(' → ')
-                          : t('None')}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-                <Button
-                  type='button'
-                  size='sm'
-                  variant='outline'
-                  disabled={props.pending}
-                  aria-label={t('Edit {{name}}', { name: route.model })}
-                  onClick={() => props.onEdit(route.model)}
+    <section
+      aria-labelledby={id}
+      className='domestic-model-routing grid min-w-0 gap-2'
+    >
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <h3 id={id} className='font-medium'>
+          {t('Configured model routes')}
+        </h3>
+        {props.routes.length > 0 && (
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            placeholder={t('Search models')}
+          />
+        )}
+      </div>
+      <div className='max-h-64 overflow-auto overscroll-contain rounded-md border'>
+        <Table
+          withContainer={false}
+          aria-labelledby={id}
+          className='min-w-[34rem] table-fixed'
+        >
+          <TableHeader className='bg-muted sticky top-0 z-10'>
+            <TableRow className='hover:bg-muted'>
+              <TableHead scope='col' className='w-[28%] px-3'>
+                {t('Model')}
+              </TableHead>
+              <TableHead scope='col' className='w-[25%] px-3'>
+                {t('Preferred channel')}
+              </TableHead>
+              <TableHead scope='col' className='px-3'>
+                {t('Backup channels')}
+              </TableHead>
+              <TableHead scope='col' className='w-24 px-3 text-right'>
+                {t('Actions')}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className='[&>tr]:h-11'>
+            {matchingRoutes.map((route) => {
+              const channelNames = new Map(
+                route.channels.map((channel) => [channel.id, channel.name])
+              )
+              const channelName = (channelId: number) =>
+                channelNames.get(channelId) ??
+                `#${channelId} · ${t('Channel unavailable')}`
+              const backups = route.backup_ids ?? []
+              return (
+                <TableRow key={route.model}>
+                  <TableCell className='px-3 wrap-anywhere whitespace-normal'>
+                    {route.model}
+                  </TableCell>
+                  <TableCell className='text-muted-foreground px-3 wrap-anywhere whitespace-normal'>
+                    {channelName(route.primary_id)}
+                  </TableCell>
+                  <TableCell className='text-muted-foreground px-3 wrap-anywhere whitespace-normal'>
+                    {backups.length > 0
+                      ? backups.map(channelName).join(' → ')
+                      : t('None')}
+                  </TableCell>
+                  <TableCell className='px-3 text-right'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={props.pending}
+                      aria-label={t('Edit {{name}}', { name: route.model })}
+                      onClick={() => props.onEdit(route.model)}
+                    >
+                      {t('Edit')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+            {matchingRoutes.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={4}
+                  className='text-muted-foreground text-center'
                 >
-                  {t('Edit')}
-                </Button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+                  {props.routes.length === 0
+                    ? t('No model routes configured')
+                    : t('No matching models')}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
     </section>
   )
 }

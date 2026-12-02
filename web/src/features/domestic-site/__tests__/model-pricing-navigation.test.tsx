@@ -662,11 +662,25 @@ test('model routing closes after saving and lists the configured route when reop
       name: /Configured model routes|已配置路由/,
     })
   )
-  expect(savedRoutes.getByText(chat)).toBeVisible()
-  expect(savedRoutes.queryByText(pro)).toBeNull()
-  expect(savedRoutes.getByText('Primary fixture')).toBeVisible()
-  expect(savedRoutes.getByText('Second backup → Backup fixture')).toBeVisible()
-  await user.click(savedRoutes.getByRole('button', { name: new RegExp(chat) }))
+  const table = within(savedRoutes.getByRole('table'))
+  expect(
+    table.getByRole('columnheader', { name: /Backup channels|备用渠道/ })
+  ).toBeVisible()
+  expect(table.queryByText(pro)).toBeNull()
+  const row = within(table.getByRole('row', { name: new RegExp(chat) }))
+  expect(row.getByRole('cell', { name: 'Primary fixture' })).toBeVisible()
+  expect(
+    row.getByRole('cell', { name: 'Second backup → Backup fixture' })
+  ).toBeVisible()
+  const search = savedRoutes.getByRole('textbox', {
+    name: /Search models|搜索模型/,
+  })
+  await user.type(search, 'v4')
+  expect(table.queryByText(chat)).toBeNull()
+  expect(table.getByText(/No matching models|没有匹配的模型/)).toBeVisible()
+  await user.clear(search)
+  await user.type(search, 'CHAT')
+  await user.click(table.getByRole('button', { name: new RegExp(chat) }))
   await user.click(
     await overview.findByRole('button', {
       name: /Restore default routing|恢复默认路由/,
