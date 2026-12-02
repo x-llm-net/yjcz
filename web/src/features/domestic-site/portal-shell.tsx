@@ -74,6 +74,9 @@ import './portal-shell.css'
 
 const DomesticChannels = lazy(() => import('./workspace-channels'))
 const DomesticModelPricing = lazy(() => import('./workspace-model-pricing'))
+const DomesticPaymentSettings = lazy(
+  () => import('./workspace-payment-settings')
+)
 
 const consoleSections = [
   'overview',
@@ -87,6 +90,7 @@ const consoleSections = [
   'activity',
   'reviews',
   'bank-reconciliation',
+  'payment-settings',
   'discounts',
   'channels',
   'model-pricing',
@@ -280,28 +284,39 @@ function ConsoleShell({ section }: { section: Section }) {
     content = <DomesticBankReconciliation />
   } else if (section === 'discounts') {
     content = <DomesticDiscounts />
-  } else if (section === 'channels' || section === 'model-pricing') {
-    content =
-      user?.role === ROLE.SUPER_ADMIN ? (
+  } else if (
+    section === 'channels' ||
+    section === 'model-pricing' ||
+    section === 'payment-settings'
+  ) {
+    if (user?.role === ROLE.SUPER_ADMIN) {
+      let adminPage
+      if (section === 'channels') {
+        adminPage = <DomesticChannels key={user.id} userId={user.id} />
+      } else if (section === 'payment-settings') {
+        adminPage = <DomesticPaymentSettings key={user.id} userId={user.id} />
+      } else {
+        adminPage = (
+          <DomesticModelPricing
+            key={user.id}
+            userId={user.id}
+            modelName={location.searchParams.get('model')?.trim() || undefined}
+          />
+        )
+      }
+      content = (
         <Suspense fallback={<p role='status'>{t('Loading…')}</p>}>
-          {section === 'channels' ? (
-            <DomesticChannels key={user.id} userId={user.id} />
-          ) : (
-            <DomesticModelPricing
-              key={user.id}
-              userId={user.id}
-              modelName={
-                location.searchParams.get('model')?.trim() || undefined
-              }
-            />
-          )}
+          {adminPage}
         </Suspense>
-      ) : (
+      )
+    } else {
+      content = (
         <div className='domestic-account-gate'>
           <ShieldCheck aria-hidden='true' />
           <h1>{t('Unauthorized, insufficient privileges')}</h1>
         </div>
       )
+    }
   } else {
     content = <DomesticConsolePages section={section} />
   }
@@ -424,6 +439,11 @@ function ConsoleShell({ section }: { section: Section }) {
                 id: 'model-pricing',
                 text: t('Model Pricing'),
                 icon: Calculator,
+              },
+              {
+                id: 'payment-settings',
+                text: t('Payment settings'),
+                icon: Wallet,
               },
               {
                 id: 'bank-reconciliation',

@@ -21,12 +21,20 @@ import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import ReactDOM from 'react-dom/client'
 
+import {
+  domesticBrandMark,
+  domesticBrandName,
+} from '@/features/domestic-site/brand'
 import { installBuildMetadata } from '@/lib/build-metadata'
 import { applyFaviconToDom } from '@/lib/dom-utils'
 import '@/lib/dayjs'
 import { initializeFrontendCache } from '@/lib/frontend-cache'
 import { createAppQueryClient } from '@/lib/query-client'
-import { readCachedStatus, statusQueryOptions } from '@/lib/status-query'
+import {
+  readCachedStatus,
+  statusQueryOptions,
+  type StatusData,
+} from '@/lib/status-query'
 
 import { DirectionProvider } from './context/direction-provider'
 import { FontProvider } from './context/font-provider'
@@ -71,27 +79,36 @@ if (!rootElement) {
 ;(function initSystemBranding() {
   try {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
-    const apply = (name: string) => {
+    let status: StatusData | null = readCachedStatus()
+    const fallbackTitle = document.title
+    const fallbackIcon =
+      document.querySelector<HTMLLinkElement>('link[rel~="icon"]')?.href
+    const metaTitle = document.querySelector('meta[name="title"]')
+    const apply = () => {
+      const path = window.location.pathname
+      const domestic =
+        !!status?.domestic_revision ||
+        path === '/portal' ||
+        path.startsWith('/portal/')
+      const name = domestic
+        ? domesticBrandName
+        : String(status?.system_name || fallbackTitle)
+      const icon = domestic
+        ? domesticBrandMark
+        : String(status?.logo || fallbackIcon || '/favicon.ico')
       document.title = name
-      const metaTitle = document.querySelector(
-        'meta[name="title"]'
-      ) as HTMLMetaElement | null
-      if (metaTitle) metaTitle.setAttribute('content', name)
+      metaTitle?.setAttribute('content', name)
+      applyFaviconToDom(icon)
     }
-    // Cache-first
-    const cached = readCachedStatus()
-    if (cached?.system_name) apply(cached.system_name as string)
-    if (cached?.logo) applyFaviconToDom(cached.logo as string)
+    apply()
+    router.subscribe('onResolved', apply)
 
-    // Background refresh through the shared cache. This primes ['status']
-    // before React mounts, so the root guard and every status consumer reuse
-    // this one request instead of firing their own. `fetchStatus` owns the
-    // localStorage write and the system-config store sync.
+    // Prime the shared status query before React mounts.
     queryClient
       .ensureQueryData(statusQueryOptions)
-      .then((s) => {
-        if (s?.system_name) apply(s.system_name as string)
-        if (s?.logo) applyFaviconToDom(s.logo as string)
+      .then((data) => {
+        status = data
+        apply()
       })
       .catch(() => {
         /* empty */

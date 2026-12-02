@@ -16,12 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
 import { useState, useId, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IconAlipay } from '@/assets/brand-icons/icon-alipay'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { money } from './console-data'
 import { parseRechargeFen } from './recharge-amount'
@@ -34,6 +37,9 @@ export function OnlineRecharge(props: {
   onPay: (amountFen: number) => void
 }) {
   const { t } = useTranslation()
+  const isRoot = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
   const [amount, setAmount] = useState('50')
   const amountId = useId()
   const amountFen = parseRechargeFen(amount)
@@ -45,11 +51,27 @@ export function OnlineRecharge(props: {
   return (
     <form onSubmit={submit}>
       {!props.enabled && (
-        <p className='text-muted-foreground mt-3'>
-          {t(
-            'Online payment is not enabled. Please contact the administrator.'
+        <div className='mt-3 flex flex-wrap items-center gap-2'>
+          <p className='text-muted-foreground'>
+            {t(
+              'Online payment is not enabled. Please contact the administrator.'
+            )}
+          </p>
+          {isRoot && (
+            <Button
+              variant='outline'
+              type='button'
+              render={
+                <Link
+                  to='/portal/$'
+                  params={{ _splat: 'account/payment-settings' }}
+                />
+              }
+            >
+              {t('Payment settings')}
+            </Button>
           )}
-        </p>
+        </div>
       )}
       <div className='flex flex-wrap gap-x-10 gap-y-4 py-4'>
         <div className='grid min-w-0 gap-2'>
