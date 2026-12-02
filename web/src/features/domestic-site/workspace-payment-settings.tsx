@@ -272,7 +272,6 @@ function PaymentForm({
 
   return (
     <>
-      <CurrencySettings options={options} refresh={refreshPayment} />
       <Panel className='flex flex-wrap items-center justify-between gap-3'>
         <h2>
           {confirmed
@@ -307,6 +306,7 @@ function PaymentForm({
         isLoading={compliance.isPending}
         onConfirm={() => compliance.mutate()}
       />
+      <CurrencySettings options={options} refresh={refreshPayment} />
       <Panel className='space-y-4'>
         <h2>
           {t('Epay Gateway')} · {t('Alipay')}

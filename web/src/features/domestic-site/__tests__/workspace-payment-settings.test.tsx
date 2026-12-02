@@ -40,6 +40,16 @@ beforeEach(() => {
   api.put.mockResolvedValue({ data: { success: true } })
 })
 
+test('shows compliance confirmation first in payment settings', async () => {
+  mount()
+  await screen.findByRole('heading', {
+    name: 'Compliance confirmation required',
+  })
+
+  const headings = screen.getAllByRole('heading', { level: 2 })
+  expect(headings[0]).toHaveTextContent('Compliance confirmation required')
+})
+
 test('switches the balance to CNY without resaving the merchant or the exchange rate', async () => {
   mount()
   const form = within(
