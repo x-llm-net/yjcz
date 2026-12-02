@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import {
   Building2,
   ChevronDown,
@@ -32,7 +32,7 @@ import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Combobox,
@@ -63,6 +63,7 @@ import {
   getServerErrorMessage,
   requireServerSuccess,
 } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   ConsoleDialog,
@@ -77,7 +78,12 @@ import {
   incomingInvitationsKey,
   useIncomingInvitations,
 } from './use-incoming-invitations'
-import { useProjectScope, type WorkspaceChoice } from './use-project-scope'
+import {
+  useProjectScope,
+  useProjectScopeLocation,
+  type WorkspaceChoice,
+} from './use-project-scope'
+import { workspaceAccountName } from './workspace-account-name'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
 
 import './console-pages.css'
@@ -145,11 +151,62 @@ export function DomesticWorkspaceEnterprise(props: {
   userId: number
   mode: 'identity' | 'members'
 }) {
+  if (props.mode === 'members') return <ManagedMembers userId={props.userId} />
+  return <WorkspaceIdentity userId={props.userId} />
+}
+
+function WorkspaceIdentity({ userId }: { userId: number }) {
+  const scope = useProjectScopeLocation()
+  if (scope.accountId === undefined) return <OwnVerification userId={userId} />
+  return <ScopedVerification userId={userId} />
+}
+
+function ScopedVerification({ userId }: { userId: number }) {
   const { t } = useTranslation()
+  const scope = useProjectScope(userId, false)
+  const workspace = scope.workspace
+  if (workspace.isSuccess && scope.isOwner) {
+    return <OwnVerification userId={userId} />
+  }
+
+  const account = workspace.data?.account
+  const choice = scope.choices.data?.find((item) => item.id === account?.id)
+  return (
+    <section className='dc mx-auto w-full max-w-[820px] gap-3'>
+      <PageTitle title={t('Identity verification')} />
+      {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
+      {workspace.isError && (
+        <p role='alert'>{getServerErrorMessage(workspace.error)}</p>
+      )}
+      {account?.kind === 'enterprise' && (
+        <Panel className='grid gap-3'>
+          <h2>
+            {choice?.company_name ||
+              workspaceAccountName(account, t('Enterprise'))}
+          </h2>
+          <p>
+            <Badge variant='secondary'>{t('Verified')}</Badge>
+          </p>
+          <Link
+            className='dc-link justify-self-start'
+            to='/portal/$'
+            params={{ _splat: 'account/identity' }}
+            search={{}}
+          >
+            {t('Verify my account')}
+          </Link>
+        </Panel>
+      )}
+    </section>
+  )
+}
+
+function OwnVerification({ userId }: { userId: number }) {
+  const { t } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
   const cache = useQueryClient()
   const status = useQuery({
-    queryKey: ['domestic-enterprise', props.userId],
-    enabled: props.mode === 'identity',
+    queryKey: ['domestic-enterprise', userId],
     queryFn: ({ signal }) =>
       // React Query already deduplicates this query. Axios may still hold the
       // previous request after React Query aborts it and starts a fresh one.
@@ -160,21 +217,18 @@ export function DomesticWorkspaceEnterprise(props: {
       ),
   })
   const verifiedAccountId =
-    props.mode === 'identity' && status.data?.kind === 'enterprise'
-      ? status.data.account_id
-      : undefined
+    status.data?.kind === 'enterprise' ? status.data.account_id : undefined
   useEffect(() => {
     if (!verifiedAccountId) return
     for (const queryKey of [
-      ['domestic-workspace', props.userId],
-      ['domestic-scoped-workspace', props.userId, verifiedAccountId],
-      ['domestic-workspaces', props.userId],
-      ['domestic-recharge-owner', props.userId],
+      ['domestic-workspace', userId],
+      ['domestic-scoped-workspace', userId, verifiedAccountId],
+      ['domestic-workspaces', userId],
+      ['domestic-recharge-owner', userId],
     ]) {
       void cache.invalidateQueries({ queryKey })
     }
-  }, [cache, props.userId, verifiedAccountId])
-  if (props.mode === 'members') return <ManagedMembers userId={props.userId} />
+  }, [cache, userId, verifiedAccountId])
   return (
     <section className='dc mx-auto w-full max-w-[820px] gap-3'>
       <header>
@@ -211,13 +265,26 @@ export function DomesticWorkspaceEnterprise(props: {
         </Panel>
       )}
       {status.isSuccess && (
-        <Verification
-          key={props.userId}
-          userId={props.userId}
-          info={status.data}
-          refresh={() => void status.refetch()}
-          refreshing={status.isFetching}
-        />
+        <>
+          <p className='text-muted-foreground text-sm'>
+            {t('Account: {{name}}', {
+              name:
+                status.data.kind === 'enterprise'
+                  ? status.data.application?.company_name ||
+                    `#${status.data.account_id}`
+                  : user?.display_name ||
+                    user?.username ||
+                    `#${status.data.account_id}`,
+            })}
+          </p>
+          <Verification
+            key={status.data.account_id}
+            userId={userId}
+            info={status.data}
+            refresh={() => void status.refetch()}
+            refreshing={status.isFetching}
+          />
+        </>
       )}
     </section>
   )
@@ -228,7 +295,27 @@ function ManagedMembers({ userId }: { userId: number }) {
   const scope = useProjectScope(userId, false)
   const workspace = scope.workspace
   const role = workspace.data?.membership?.role
-  const accountPicker = <WorkspaceAccountPicker scope={scope} managedOnly />
+  const joined = (scope.choices.data ?? []).filter(
+    (item) => item.kind === 'enterprise' && item.role !== 'owner'
+  )
+  const accountPicker = (
+    <WorkspaceAccountPicker scope={scope} managedOnly={role !== 'member'} />
+  )
+  if (workspace.isSuccess && role === 'member') {
+    const account = workspace.data.account
+    const current = joined.find((item) => item.id === account.id)
+    return (
+      <section className='dc'>
+        <PageTitle title={t('Members')} />
+        {accountPicker}
+        <Panel className='grid gap-3'>
+          <h2>{workspaceAccountName(current ?? account, t('Enterprise'))}</h2>
+          <p className='text-muted-foreground'>{t('Member')}</p>
+          <EnterpriseWorkspaceLinks accountId={account.id} />
+        </Panel>
+      </section>
+    )
+  }
   if (workspace.isSuccess && (role === 'owner' || role === 'admin')) {
     const requestedTab = scope.searchParams.get('tab')
     const tab =
@@ -242,7 +329,29 @@ function ManagedMembers({ userId }: { userId: number }) {
         userId={userId}
         account={workspace.data.account}
         role={role}
-        accountPicker={accountPicker}
+        accountPicker={
+          <>
+            {accountPicker}
+            {role === 'owner' && joined.length > 0 && (
+              <Panel className='grid gap-3'>
+                <h2>{t('Joined enterprises')}</h2>
+                <ul className='grid gap-3'>
+                  {joined.map((item) => (
+                    <li
+                      key={item.id}
+                      className='flex flex-wrap items-center justify-between gap-3'
+                    >
+                      <strong>
+                        {workspaceAccountName(item, t('Enterprise'))}
+                      </strong>
+                      <EnterpriseWorkspaceLinks accountId={item.id} />
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            )}
+          </>
+        }
         tab={tab}
         onTabChange={(next) =>
           scope.replaceSearchParams({ tab: next === 'members' ? '' : next })
@@ -269,6 +378,31 @@ function ManagedMembers({ userId }: { userId: number }) {
         </p>
       )}
     </section>
+  )
+}
+
+function EnterpriseWorkspaceLinks({ accountId }: { accountId: number }) {
+  const { t } = useTranslation()
+  const className = buttonVariants({ size: 'sm', variant: 'outline' })
+  return (
+    <div className='flex flex-wrap gap-2'>
+      <Link
+        className={className}
+        to='/portal/$'
+        params={{ _splat: 'account/profile' }}
+        search={{ account_id: accountId }}
+      >
+        {t('Basic Information')}
+      </Link>
+      <Link
+        className={className}
+        to='/portal/$'
+        params={{ _splat: 'account/projects' }}
+        search={{ account_id: accountId }}
+      >
+        {t('Project management')}
+      </Link>
+    </div>
   )
 }
 

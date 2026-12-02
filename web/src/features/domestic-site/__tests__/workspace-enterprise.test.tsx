@@ -18,6 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import {
   render,
   screen,
   fireEvent,
@@ -568,9 +575,22 @@ test('an owner can appoint an administrator and an administrator in another ente
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  const root = createRootRoute()
+  const portal = createRoute({
+    getParentRoute: () => root,
+    path: '/portal/$',
+    component: () => <DomesticWorkspaceEnterprise mode='members' userId={4} />,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([portal]),
+    history: createMemoryHistory({
+      initialEntries: ['/portal/account/members'],
+    }),
+  })
+  await router.load()
   render(
     <QueryClientProvider client={client}>
-      <DomesticWorkspaceEnterprise mode='members' userId={4} />
+      <RouterProvider router={router} />
     </QueryClientProvider>
   )
   const promote = await screen.findByRole('combobox', {
@@ -583,6 +603,11 @@ test('an owner can appoint an administrator and an administrator in another ente
     { role: 'admin' },
     expect.anything()
   )
+  const joined = (await screen.findByText('Other')).closest('li')
+  if (!joined) throw new Error('Missing joined enterprise row')
+  expect(
+    within(joined).getByRole('link', { name: 'Project management' })
+  ).toHaveAttribute('href', '/portal/account/projects?account_id=11')
   const picker = screen.getByRole('combobox', { name: 'Workspaces' })
   expect(within(picker).queryByRole('option', { name: /Other/ })).toBeNull()
   fireEvent.change(picker, { target: { value: '9' } })
