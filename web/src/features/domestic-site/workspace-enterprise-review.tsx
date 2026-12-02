@@ -108,7 +108,13 @@ function ReviewQueue(props: { reviewerId: number }) {
           ? t('Application approved', { defaultValue: '申请已通过' })
           : t('Application rejected', { defaultValue: '申请已驳回' })
       )
-      await client.invalidateQueries({ queryKey })
+      await Promise.all([
+        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: ['domestic-enterprise'] }),
+        client.invalidateQueries({ queryKey: ['domestic-workspace'] }),
+        client.invalidateQueries({ queryKey: ['domestic-workspaces'] }),
+        client.invalidateQueries({ queryKey: ['domestic-scoped-workspace'] }),
+      ])
     },
     onError: async (error) => {
       if (getServerErrorStatus(error) === 409) {
@@ -138,11 +144,7 @@ function ReviewQueue(props: { reviewerId: number }) {
   }
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (
-      !selected ||
-      review.isPending ||
-      selected.application.applicant_user_id === props.reviewerId
-    ) {
+    if (!selected || review.isPending) {
       return
     }
     const trimmed = reason.trim()
@@ -160,7 +162,7 @@ function ReviewQueue(props: { reviewerId: number }) {
   }
   const applications = queue.data?.pages.flat() ?? []
   return (
-    <main className='dc-page'>
+    <section className='dc'>
       <PageTitle
         title={t('Enterprise verification reviews', {
           defaultValue: '企业认证审核',
@@ -206,37 +208,33 @@ function ReviewQueue(props: { reviewerId: number }) {
           rows={applications.map((application) => ({
             id: String(application.id),
             cells: [
-              <div key='company'>
-                <b>{application.company_name}</b>
-                <div>
-                  <code>{application.credit_code}</code>
-                </div>
+              <div key='company' className='grid min-w-48 gap-1'>
+                <strong className='wrap-anywhere whitespace-normal'>
+                  {application.company_name}
+                </strong>
+                <code className='text-muted-foreground text-xs'>
+                  {application.credit_code}
+                </code>
               </div>,
               application.applicant_user_id,
               application.account_id,
               formatTimestampToDate(application.published_at),
-              application.applicant_user_id === props.reviewerId ? (
-                t('Another reviewer is required', {
-                  defaultValue: '需由其他审核员处理',
-                })
-              ) : (
-                <div key='actions' className='dc-actions'>
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    onClick={() => open(application, 'approve')}
-                  >
-                    {t('Approve', { defaultValue: '批准' })}
-                  </Button>
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    onClick={() => open(application, 'reject')}
-                  >
-                    {t('Reject', { defaultValue: '驳回' })}
-                  </Button>
-                </div>
-              ),
+              <div key='actions' className='dc-actions'>
+                <Button
+                  variant='outline'
+                  size='sm'
+                  onClick={() => open(application, 'approve')}
+                >
+                  {t('Approve', { defaultValue: '批准' })}
+                </Button>
+                <Button
+                  variant='outline'
+                  size='sm'
+                  onClick={() => open(application, 'reject')}
+                >
+                  {t('Reject', { defaultValue: '驳回' })}
+                </Button>
+              </div>,
             ],
           }))}
         />
@@ -333,6 +331,6 @@ function ReviewQueue(props: { reviewerId: number }) {
           </form>
         </ConsoleDialog>
       )}
-    </main>
+    </section>
   )
 }

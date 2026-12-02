@@ -78,8 +78,17 @@ func ReviewDomesticEnterprise(c *gin.Context) {
 		enterpriseResponse(c, nil, model.ErrEnterpriseInput)
 		return
 	}
-	data, err := model.ReviewDomesticEnterprise(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), id, body.Decision, body.Reason)
+	reviewerID := c.GetInt("id")
+	data, err := model.ReviewDomesticEnterprise(model.DB.WithContext(c.Request.Context()), reviewerID, id, body.Decision, body.Reason)
 	enterpriseResponse(c, data, err)
+	if err == nil {
+		recordManageAudit(c, "domestic.enterprise_review", model.AuditFields{
+			"application_id": id,
+			"account_id":     data.AccountID,
+			"decision":       body.Decision,
+			"self_review":    data.ApplicantUserID == reviewerID,
+		})
+	}
 }
 func ListDomesticMembers(c *gin.Context) {
 	data, err := model.ListDomesticMembers(model.DB.WithContext(c.Request.Context()), c.GetInt("id"))

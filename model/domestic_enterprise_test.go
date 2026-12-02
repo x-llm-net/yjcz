@@ -89,8 +89,15 @@ func TestDomesticEnterpriseReviewPreservesAccountAndSettledResources(t *testing.
 	assert.Equal(t, "ent-request", historic.RequestId)
 	selfApp, err := ApplyDomesticEnterprise(db, reviewer.Id, "审核员企业", "91310000MA1G12345X")
 	require.NoError(t, err)
-	_, err = ReviewDomesticEnterprise(db, reviewer.Id, selfApp.ID, "approve", "")
-	assert.ErrorIs(t, err, ErrEnterprisePermission)
+	selfApproved, err := ReviewDomesticEnterprise(db, reviewer.Id, selfApp.ID, "approve", "")
+	require.NoError(t, err)
+	assert.Equal(t, "approved", selfApproved.Status)
+	assert.Equal(t, reviewer.Id, selfApproved.ReviewedBy)
+	assert.Positive(t, selfApproved.ReviewedAt)
+	selfAccount, err := GetDomesticEnterprise(db, reviewer.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "enterprise", selfAccount.Kind)
+	assert.Equal(t, selfApp.AccountID, selfAccount.AccountID)
 }
 
 func TestDomesticEnterpriseInvitationIsBoundToTargetAndCannotResurrectRemoval(t *testing.T) {

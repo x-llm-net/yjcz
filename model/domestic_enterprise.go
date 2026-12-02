@@ -163,9 +163,6 @@ func ReviewDomesticEnterprise(db *gorm.DB, reviewerID, applicationID int, decisi
 		if err := lockForUpdate(tx).First(&account, pointer.AccountID).Error; err != nil {
 			return err
 		}
-		if account.OwnerUserID == reviewerID {
-			return ErrEnterprisePermission
-		}
 		if err := lockForUpdate(tx).First(&app, applicationID).Error; err != nil {
 			return err
 		}
