@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/advancedcustom"
 	"github.com/QuantumNous/new-api/relay/channel/ollama"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -1292,11 +1294,6 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 
-	// If the request explicitly specifies a new MultiKeyMode, apply it on top of the original info.
-	if channel.MultiKeyMode != nil && *channel.MultiKeyMode != "" {
-		channel.ChannelInfo.MultiKeyMode = constant.MultiKeyMode(*channel.MultiKeyMode)
-	}
-
 	// nextKey is the key the edit sets on a stored key: a submitted key replaces
 	// it, and an empty one keeps it.
 	nextKey := func(stored string) (string, error) { return channel.Key, nil }
@@ -1422,28 +1419,20 @@ func UpdateChannel(c *gin.Context) {
 			return
 		}
 	}
-	// A new key is made from the key stored when the channel's key lock is
-	// held, the lock a credential refresh also takes to write its result.
-	var keyBefore, keyAfter string
+	var resolveKey func(string) (string, error)
 	if keyChanged {
-		stored, err := model.UpdateChannelLocked(channel.Id, func(stored *model.Channel) error {
-			next, err := nextKey(stored.Key)
+		resolveKey = func(storedKey string) (string, error) {
+			next, err := nextKey(storedKey)
 			if err != nil {
-				return err
+				return "", err
 			}
-			if err := service.CheckSubmittedPluginCredentials(keptType, keptPluginKey, next, stored.Key); err != nil {
-				return err
+			if err := service.CheckSubmittedPluginCredentials(keptType, keptPluginKey, next, storedKey); err != nil {
+				return "", err
 			}
-			keyBefore, stored.Key = stored.Key, next
-			return nil
-		})
-		if err != nil {
-			common.ApiError(c, err)
-			return
+			return next, nil
 		}
-		keyAfter = stored.Key
 	}
-	err = channel.Update()
+	keyBefore, err := channel.Update(resolveKey, channel.MultiKeyMode)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -1452,8 +1441,9 @@ func UpdateChannel(c *gin.Context) {
 	if proxyChanged {
 		service.InvalidateProxyClient(originProxy)
 	}
+	keyChanged = keyBefore != channel.Key
 	if keyChanged {
-		service.RevokeRemovedChannelCredentials(originChannel, keyBefore, keyAfter)
+		service.RevokeRemovedChannelCredentials(originChannel, keyBefore, channel.Key)
 	}
 	// 记录变更的字段名（语言无关的字段标识），密钥仅记录"已更换"绝不记录内容。
 	changedFields := make([]string, 0)
@@ -1581,25 +1571,40 @@ type fetchModelsRequest struct {
 	Proxy          *string `json:"proxy"`
 }
 
+// advancedCustomModelListOrigin identifies the destination that can receive the
+// saved credential. Build the URL without supplying the credential itself.
+func advancedCustomModelListOrigin(channel *model.Channel) (string, error) {
+	adaptor := &advancedcustom.Adaptor{}
+	requestURL, _, err := adaptor.BuildModelListRequest(&relaycommon.RelayInfo{
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelBaseUrl:       channel.GetBaseURL(),
+			ChannelOtherSettings: channel.GetOtherSettings(),
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	target, err := url.Parse(requestURL)
+	if err != nil {
+		return "", err
+	}
+	return strings.ToLower(target.Scheme + "://" + target.Host), nil
+}
+
 func buildAdvancedCustomModelPreviewChannel(req fetchModelsRequest) (*model.Channel, error) {
-	var channel *model.Channel
+	key, _, _ := strings.Cut(strings.TrimSpace(req.Key), "\n")
+	channel := &model.Channel{Type: req.Type, Key: key}
+	var savedChannel *model.Channel
 	if req.ChannelID > 0 {
-		savedChannel, err := model.GetChannelById(req.ChannelID, true)
+		var err error
+		savedChannel, err = model.GetChannelById(req.ChannelID, true)
 		if err != nil {
 			return nil, err
 		}
-		if savedChannel.Type != constant.ChannelTypeAdvancedCustom {
-			return nil, fmt.Errorf("channel %d is not an advanced custom channel", req.ChannelID)
-		}
-		channel = savedChannel
-	} else {
-		key := strings.TrimSpace(req.Key)
+		*channel = *savedChannel
 		if key != "" {
-			key = strings.Split(key, "\n")[0]
-		}
-		channel = &model.Channel{
-			Type: req.Type,
-			Key:  key,
+			channel.Key = key
+			channel.ChannelInfo = model.ChannelInfo{}
 		}
 	}
 
@@ -1641,6 +1646,30 @@ func buildAdvancedCustomModelPreviewChannel(req fetchModelsRequest) (*model.Chan
 		channelSettings := channel.GetSetting()
 		channelSettings.Proxy = strings.TrimSpace(*req.Proxy)
 		channel.SetSetting(channelSettings)
+	}
+
+	if savedChannel != nil && (req.BaseURL != nil || req.AdvancedCustom != nil || req.Proxy != nil || req.HeaderOverride != nil) {
+		savedOrigin, savedErr := advancedCustomModelListOrigin(savedChannel)
+		previewOrigin, previewErr := advancedCustomModelListOrigin(channel)
+		if previewErr != nil && key == "" {
+			return nil, previewErr
+		}
+		if savedErr != nil || previewOrigin != savedOrigin {
+			if key == "" {
+				return nil, common.NewMessage("Enter API Key")
+			}
+			if req.HeaderOverride == nil {
+				channel.HeaderOverride = nil
+			}
+			if req.Proxy == nil {
+				channelSettings := channel.GetSetting()
+				channelSettings.Proxy = ""
+				channel.SetSetting(channelSettings)
+			}
+		} else if key == "" && (channel.GetSetting().Proxy != savedChannel.GetSetting().Proxy ||
+			!equalStringPtr(channel.HeaderOverride, savedChannel.HeaderOverride)) {
+			return nil, common.NewMessage("Enter API Key")
+		}
 	}
 
 	if err := validateChannel(channel, false); err != nil {

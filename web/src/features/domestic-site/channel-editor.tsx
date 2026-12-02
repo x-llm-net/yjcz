@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { RefreshCw } from 'lucide-react'
-import { Fragment, useId, useMemo, useState, type FormEvent } from 'react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -28,6 +28,7 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectSeparator,
   SelectTrigger,
@@ -108,6 +109,12 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
     value,
     label: t(domesticChannelPresets[value].label),
   }))
+  const supplierOptions = providerOptions.filter(
+    (option) => option.value !== 'gateway' && option.value !== 'custom'
+  )
+  const customOptions = providerOptions.filter(
+    (option) => option.value === 'gateway' || option.value === 'custom'
+  )
   const regionOptions = [
     { value: 'guangzhou', label: t('Guangzhou') },
     { value: 'singapore', label: t('Singapore') },
@@ -316,17 +323,24 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent
-                  className='domestic-channel-popup'
+                  className='domestic-channel-popup max-h-[min(var(--available-height),24rem)]'
                   alignItemWithTrigger={false}
                 >
-                  {providerOptions.map((option) => (
-                    <Fragment key={option.value}>
-                      {option.value === 'gateway' && <SelectSeparator />}
-                      <SelectItem value={option.value}>
+                  <SelectGroup className='p-0'>
+                    {supplierOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
                         {option.label}
                       </SelectItem>
-                    </Fragment>
-                  ))}
+                    ))}
+                  </SelectGroup>
+                  <SelectSeparator />
+                  <SelectGroup className='p-0'>
+                    {customOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
                 </SelectContent>
               </Select>
             </div>

@@ -459,7 +459,8 @@ export default function DomesticChannels(props: { userId: number }) {
           onOpenChange={(open) => {
             if (!open) setChannelToTest(undefined)
           }}
-          onPassed={() => setTestResult(channelToTest.id, true)}
+          onTestResult={(passed) => setTestResult(channelToTest.id, passed)}
+          allowDeletingFailedModels={false}
         />
       )}
       {editor && (

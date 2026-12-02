@@ -17,7 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -29,7 +36,10 @@ import { useAuthStore } from '@/stores/auth-store'
 import type { TaskPluginOption } from '../../api'
 import { channelSchema, type Channel } from '../../types'
 import { ChannelsProvider, useChannels } from '../channels-provider'
-import { ChannelTestDialog } from '../dialogs/channel-test-dialog'
+import {
+  ChannelTestDialog,
+  ChannelTestDialogContent,
+} from '../dialogs/channel-test-dialog'
 
 const originalAuth = useAuthStore.getState().auth
 const pluginOptions: TaskPluginOption[] = [
@@ -129,4 +139,50 @@ test('a built-in channel offers every endpoint', async () => {
   expect(options).toHaveLength(9)
   expect(options).toContain('OpenAI (/v1/chat/completions)')
   expect(api.get).not.toHaveBeenCalledWith('/api/task_plugin_options')
+})
+
+test('the portal test dialog reports a failed retest and ignores results after closing', async () => {
+  const onTestResult = vi.fn()
+  const onOpenChange = vi.fn()
+  type TestResponse = { data: { success: boolean } }
+  let finishTest: (response: TestResponse) => void = () => {}
+  const pendingTest = new Promise<TestResponse>((resolve) => {
+    finishTest = resolve
+  })
+  vi.mocked(api.get)
+    .mockResolvedValueOnce({ data: { success: true } })
+    .mockResolvedValueOnce({ data: { success: false, message: 'Unavailable' } })
+    .mockReturnValueOnce(pendingTest)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelTestDialogContent
+        open
+        onOpenChange={onOpenChange}
+        currentRow={channel(1)}
+        onTestResult={onTestResult}
+        allowDeletingFailedModels={false}
+      />
+    </QueryClientProvider>
+  )
+
+  const user = userEvent.setup()
+  const dialog = within(await screen.findByRole('dialog'))
+  const testConnection = () =>
+    fireEvent.click(dialog.getByRole('button', { name: 'Test Connection' }))
+  testConnection()
+  await vi.waitFor(() => expect(onTestResult).toHaveBeenLastCalledWith(true))
+
+  testConnection()
+  await vi.waitFor(() =>
+    expect(onTestResult.mock.calls).toEqual([[false], [true], [false], [false]])
+  )
+  expect(
+    dialog.queryByRole('button', { name: /Delete failed models/i })
+  ).not.toBeInTheDocument()
+
+  testConnection()
+  await user.click(dialog.getByText('Close', { selector: 'button' }))
+  expect(onOpenChange).toHaveBeenCalledWith(false)
+  await act(async () => finishTest({ data: { success: true } }))
+  expect(onTestResult).toHaveBeenCalledTimes(5)
 })

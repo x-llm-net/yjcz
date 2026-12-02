@@ -545,3 +545,52 @@ func TestScheduledChannelDatabaseRowLock(t *testing.T) {
 	})
 	require.NoError(t, err)
 }
+
+func TestChannelEditCommitsCredentialsAndAbilitiesTogether(t *testing.T) {
+	useScheduledChannelDatabase(t)
+	originalURL, nextURL := "https://original.example", "https://new.example"
+	stored := Channel{
+		Name: "supplier", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		Key: "saved-key", BaseURL: &originalURL, Models: "before", Group: "default",
+	}
+	require.NoError(t, stored.Insert())
+	InitChannelCache()
+
+	writeFailure := errors.New("routing index write failed")
+	require.NoError(t, DB.Callback().Create().Before("gorm:create").Register("test:channel_ability_failure", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "Ability" {
+			_ = tx.AddError(writeFailure)
+		}
+	}))
+
+	edit := Channel{Id: stored.Id, BaseURL: &nextURL, Models: "after"}
+	resolveKey := func(_ string) (string, error) { return "replacement-key", nil }
+	_, err := edit.Update(resolveKey, nil)
+	require.ErrorIs(t, err, writeFailure)
+	require.NoError(t, DB.Callback().Create().Remove("test:channel_ability_failure"))
+
+	persisted, err := GetChannelById(stored.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, "saved-key", persisted.Key)
+	assert.Equal(t, originalURL, persisted.GetBaseURL())
+	assert.Equal(t, "before", persisted.Models)
+	cached, err := CacheGetChannel(stored.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "saved-key", cached.Key)
+	var abilities []Ability
+	require.NoError(t, DB.Where("channel_id = ?", stored.Id).Find(&abilities).Error)
+	require.Len(t, abilities, 1)
+	assert.Equal(t, "before", abilities[0].Model)
+
+	edit = Channel{Id: stored.Id, BaseURL: &nextURL, Models: "after"}
+	previousKey, err := edit.Update(resolveKey, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "saved-key", previousKey)
+	persisted, err = GetChannelById(stored.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, "replacement-key", persisted.Key)
+	assert.Equal(t, nextURL, persisted.GetBaseURL())
+	require.NoError(t, DB.Where("channel_id = ?", stored.Id).Find(&abilities).Error)
+	require.Len(t, abilities, 1)
+	assert.Equal(t, "after", abilities[0].Model)
+}

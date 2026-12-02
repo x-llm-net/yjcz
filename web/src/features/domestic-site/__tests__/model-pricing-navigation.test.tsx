@@ -14,6 +14,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import type { PricingValues } from '@/features/model-pricing/pricing'
@@ -422,6 +423,28 @@ test('a super administrator can price models from a disabled channel in the port
       ],
     })
   )
+})
+
+test('the domestic channel editor exposes supplier presets and both custom options', async () => {
+  await openPortal('/portal/account/channels')
+  const user = userEvent.setup()
+  await user.click(
+    await screen.findByRole('button', { name: /Create Channel|创建渠道/ })
+  )
+  const editor = within(await screen.findByRole('dialog'))
+  await user.click(editor.getByRole('combobox', { name: /Provider|提供商/ }))
+  const providers = within(await screen.findByRole('listbox'))
+  expect(providers.getAllByRole('option')).toHaveLength(14)
+  expect(providers.getByRole('option', { name: 'DeepSeek' })).toBeVisible()
+  expect(
+    providers.getByRole('option', { name: /Compatible Gateway|兼容网关/ })
+  ).toBeVisible()
+  await user.click(
+    providers.getByRole('option', { name: /Advanced Custom|高级自定义/ })
+  )
+  expect(
+    editor.getByRole('button', { name: /Configure routes|配置路由/i })
+  ).toBeVisible()
 })
 
 test('a channel pricing error links to the affected model editor within the portal', async () => {

@@ -104,7 +104,8 @@ type ChannelTestDialogProps = {
 
 type ChannelTestDialogContentProps = ChannelTestDialogProps & {
   currentRow: Channel
-  onPassed?: () => void
+  onTestResult?: (passed: boolean) => void
+  allowDeletingFailedModels?: boolean
 }
 
 type ModelRow = {
@@ -347,11 +348,13 @@ export function ChannelTestDialogContent({
   open,
   onOpenChange,
   currentRow,
-  onPassed,
+  onTestResult,
+  allowDeletingFailedModels = true,
 }: ChannelTestDialogContentProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const currentChannelId = currentRow.id
+  const testRun = useRef(0)
   const batchStopRequestedRef = useRef(false)
   const batchProgressToastIdRef = useRef<ReturnType<
     typeof toast.loading
@@ -433,6 +436,7 @@ export function ChannelTestDialogContent({
   useEffect(() => dismissBatchProgressToast, [dismissBatchProgressToast])
 
   const resetState = useCallback(() => {
+    testRun.current += 1
     batchStopRequestedRef.current = true
     setEndpointType('auto')
     setIsStreamTest(false)
@@ -583,7 +587,8 @@ export function ChannelTestDialogContent({
       silent = false,
       refreshList = true
     ): Promise<TestResult | undefined> => {
-      if (!currentRow) return
+      const run = refreshList && onTestResult ? ++testRun.current : undefined
+      if (run !== undefined) onTestResult?.(false)
 
       markModelTesting(model, true)
       updateTestResult(model, { status: 'testing' })
@@ -609,7 +614,6 @@ export function ChannelTestDialogContent({
               errorCode,
             }
             updateTestResult(model, finalResult)
-            if (success) onPassed?.()
           }
         )
       } catch (error: unknown) {
@@ -621,6 +625,9 @@ export function ChannelTestDialogContent({
         updateTestResult(model, finalResult)
       } finally {
         markModelTesting(model, false)
+        if (run !== undefined && run === testRun.current) {
+          onTestResult?.(finalResult?.status === 'success')
+        }
         if (refreshList) {
           refreshChannelLists(
             createChannelTestCachePatch(
@@ -637,7 +644,7 @@ export function ChannelTestDialogContent({
       endpointType,
       effectiveStreamTest,
       markModelTesting,
-      onPassed,
+      onTestResult,
       refreshChannelLists,
       t,
       updateTestResult,
@@ -658,6 +665,8 @@ export function ChannelTestDialogContent({
       ]
       if (!uniqueModels.length) return
 
+      const run = ++testRun.current
+      onTestResult?.(false)
       batchStopRequestedRef.current = false
       setIsBatchTesting(true)
       setIsBatchStopRequested(false)
@@ -779,11 +788,15 @@ export function ChannelTestDialogContent({
         setIsBatchStopRequested(false)
         setBatchProgress(null)
         setRowSelection({})
+        if (run === testRun.current) {
+          onTestResult?.(successCount === uniqueModels.length)
+        }
         refreshChannelLists(resultPatch)
       }
     },
     [
       dismissBatchProgressToast,
+      onTestResult,
       refreshChannelLists,
       t,
       testSingleModel,
@@ -1102,7 +1115,7 @@ export function ChannelTestDialogContent({
                           })}
                         </Button>
                       )}
-                      {failedModels.length > 0 && (
+                      {allowDeletingFailedModels && failedModels.length > 0 && (
                         <Button
                           variant='outline'
                           size='sm'

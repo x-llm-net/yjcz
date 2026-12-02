@@ -616,52 +616,63 @@ func (channel *Channel) Insert() error {
 	return err
 }
 
-// Update writes an edited channel, all but its key: a key changes only through
-// UpdateChannelLocked, so an edit never writes back a key a refresh replaced
-// after the edit read it.
-func (channel *Channel) Update() error {
-	// If this is a multi-key channel, recalculate MultiKeySize based on the stored key list to avoid inconsistency after editing keys
-	if channel.ChannelInfo.IsMultiKey {
-		var keyStr string
-		if existing, err := GetChannelById(channel.Id, true); err == nil {
-			keyStr = existing.Key
-		}
-		// Parse the key list (supports newline separation or JSON array)
-		keys := []string{}
-		if keyStr != "" {
-			trimmed := strings.TrimSpace(keyStr)
-			if strings.HasPrefix(trimmed, "[") {
-				var arr []json.RawMessage
-				if err := common.Unmarshal([]byte(trimmed), &arr); err == nil {
-					keys = make([]string, len(arr))
-					for i, v := range arr {
-						keys[i] = string(v)
-					}
-				}
-			}
-			if len(keys) == 0 { // fallback to newline split
-				keys = strings.Split(strings.Trim(keyStr, "\n"), "\n")
-			}
-		}
-		channel.ChannelInfo.MultiKeySize = len(keys)
-		// Clean up status data that exceeds the new key count to prevent index out of range
-		if channel.ChannelInfo.MultiKeyStatusList != nil {
-			for idx := range channel.ChannelInfo.MultiKeyStatusList {
-				if idx >= channel.ChannelInfo.MultiKeySize {
-					delete(channel.ChannelInfo.MultiKeyStatusList, idx)
-				}
-			}
-		}
+// Update commits the channel and its routing abilities together. Resolve any
+// credential edit under the same lock that credential refreshes use.
+func (channel *Channel) Update(nextKey func(string) (string, error), multiKeyMode *string) (string, error) {
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+		lock := sqliteChannelKeyLock(channel.Id)
+		lock.Lock()
+		defer lock.Unlock()
 	}
-	var err error
-	err = DB.Model(channel).Omit("key").Updates(channel).Error
+
+	var previousKey string
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var stored Channel
+		if err := lockForUpdate(tx).First(&stored, "id = ?", channel.Id).Error; err != nil {
+			return err
+		}
+
+		previousKey = stored.Key
+		if nextKey == nil {
+			channel.Key = stored.Key
+		} else {
+			key, err := nextKey(stored.Key)
+			if err != nil {
+				return err
+			}
+			channel.Key = key
+		}
+		channel.ChannelInfo = stored.ChannelInfo
+		if multiKeyMode != nil && *multiKeyMode != "" {
+			channel.ChannelInfo.MultiKeyMode = constant.MultiKeyMode(*multiKeyMode)
+		}
+		if channel.ChannelInfo.IsMultiKey {
+			channel.Keys = nil
+			channel.ChannelInfo.MultiKeySize = len(channel.GetKeys())
+			for index := range channel.ChannelInfo.MultiKeyStatusList {
+				if index >= channel.ChannelInfo.MultiKeySize {
+					delete(channel.ChannelInfo.MultiKeyStatusList, index)
+				}
+			}
+		}
+
+		update := tx.Model(channel)
+		if channel.Key == stored.Key {
+			update = update.Omit("key")
+		}
+		if err := update.Updates(channel).Error; err != nil {
+			return err
+		}
+		if err := tx.First(channel, "id = ?", channel.Id).Error; err != nil {
+			return err
+		}
+		return channel.UpdateAbilities(tx)
+	})
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer BumpSyncTopic(SyncTopicChannels)
-	DB.Model(channel).First(channel, "id = ?", channel.Id)
-	err = channel.UpdateAbilities(nil)
-	return err
+	BumpSyncTopic(SyncTopicChannels)
+	return previousKey, nil
 }
 
 func (channel *Channel) UpdateResponseTime(responseTime int64) {
