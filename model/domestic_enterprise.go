@@ -253,6 +253,36 @@ func ListDomesticAccountMembers(db *gorm.DB, actorID, accountID int) (DomesticMe
 	return result, err
 }
 
+// SearchDomesticInviteUsernames lists eligible usernames for an enterprise's invitation picker.
+func SearchDomesticInviteUsernames(db *gorm.DB, actorID, accountID int, prefix string) ([]string, error) {
+	account, _, err := readDomesticTeamManager(db, actorID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account.Kind != "enterprise" {
+		return nil, ErrEnterprisePermission
+	}
+	prefix = strings.TrimSpace(prefix)
+	length := utf8.RuneCountInString(prefix)
+	if length == 0 || length > UserNameMaxLength {
+		return nil, ErrEnterpriseInput
+	}
+	members := db.Model(&DomesticAccountMember{}).Select("user_id").Where("account_id = ?", account.ID)
+	pending := db.Model(&DomesticEnterpriseInvitation{}).Select("user_id").Where("account_id = ? AND status = ?", account.ID, "pending")
+	users := db.Model(&User{}).
+		Where("status = ? AND id NOT IN (?) AND id NOT IN (?)", common.UserStatusEnabled, members, pending)
+	if length == 1 {
+		// Preserve invitations to single-character usernames without listing a whole initial.
+		users = users.Where("LOWER(username) = LOWER(?)", prefix)
+	} else {
+		pattern := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(prefix) + "%"
+		users = users.Where("LOWER(username) LIKE LOWER(?) ESCAPE '!'", pattern)
+	}
+	usernames := []string{}
+	err = users.Order("username ASC").Limit(10).Pluck("username", &usernames).Error
+	return usernames, err
+}
+
 func InviteDomesticMember(db *gorm.DB, ownerID int, username string, roles ...string) (DomesticEnterpriseInvitation, error) {
 	return InviteDomesticAccountMember(db, ownerID, 0, username, roles...)
 }

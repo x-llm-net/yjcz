@@ -151,6 +151,15 @@ func ListDomesticAccountMembers(c *gin.Context) {
 	enterpriseResponse(c, data, err)
 }
 
+func SearchDomesticInviteUsernames(c *gin.Context) {
+	accountID, ok := domesticKeyParam(c, "accountId")
+	if !ok {
+		return
+	}
+	data, err := model.SearchDomesticInviteUsernames(model.DB.WithContext(c.Request.Context()), c.GetInt("id"), accountID, c.Query("keyword"))
+	enterpriseResponse(c, data, err)
+}
+
 func InviteDomesticAccountMember(c *gin.Context) {
 	accountID, ok := domesticKeyParam(c, "accountId")
 	if !ok {

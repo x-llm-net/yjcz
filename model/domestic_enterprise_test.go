@@ -348,3 +348,55 @@ func TestDomesticAccountAdminDowngradeRevokesOnlyLostPersonalKeys(t *testing.T) 
 	_, err = IssueDomesticKey(db, 2, lost.ID, "replacement")
 	assert.ErrorIs(t, err, ErrDomesticProjectPermission)
 }
+
+func TestDomesticInviteUsernameSearchRespectsTeamAndEligibility(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, MigrateDomesticEnterprise(db))
+	reviewer := User{Username: "search-root", AffCode: "search-root", Role: common.RoleRootUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&reviewer).Error)
+	app, err := ApplyDomesticEnterprise(db, 1, "Search test company", "91310000MA1G12345X")
+	require.NoError(t, err)
+	_, err = ReviewDomesticEnterprise(db, reviewer.Id, app.ID, "approve", "")
+	require.NoError(t, err)
+	accountID := app.AccountID
+
+	targets := []User{
+		{Username: "search%match", AffCode: "search-a", Status: common.UserStatusEnabled},
+		{Username: "search-other", AffCode: "search-b", Status: common.UserStatusEnabled},
+		{Username: "search-disabled", AffCode: "search-c", Status: common.UserStatusDisabled},
+		{Username: "search-deleted", AffCode: "search-d", Status: common.UserStatusEnabled},
+		{Username: "s", AffCode: "search-e", Status: common.UserStatusEnabled},
+	}
+	require.NoError(t, db.Create(&targets).Error)
+	require.NoError(t, db.Delete(&targets[3]).Error)
+	invite, err := InviteDomesticAccountMember(db, 1, accountID, "workspace-two")
+	require.NoError(t, err)
+	_, err = RespondDomesticInvitation(db, 2, invite.ID, "accept")
+	require.NoError(t, err)
+	_, err = InviteDomesticAccountMember(db, 1, accountID, targets[1].Username)
+	require.NoError(t, err)
+
+	results, err := SearchDomesticInviteUsernames(db, 1, accountID, "  SEARCH% ")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"search%match"}, results)
+	results, err = SearchDomesticInviteUsernames(db, 1, accountID, "search")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"search%match", "search-root"}, results)
+	results, err = SearchDomesticInviteUsernames(db, 1, accountID, "workspace")
+	require.NoError(t, err)
+	assert.Empty(t, results)
+	results, err = SearchDomesticInviteUsernames(db, 1, accountID, "s")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"s"}, results)
+	_, err = SearchDomesticInviteUsernames(db, 2, accountID, "search")
+	assert.ErrorIs(t, err, ErrEnterprisePermission)
+	_, err = SearchDomesticInviteUsernames(db, reviewer.Id, accountID, "search")
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = SearchDomesticInviteUsernames(db, 1, accountID, " ")
+	assert.ErrorIs(t, err, ErrEnterpriseInput)
+	require.NoError(t, db.Model(&DomesticAccountMember{}).
+		Where("account_id = ? AND user_id = ?", accountID, 2).Update("role", "admin").Error)
+	results, err = SearchDomesticInviteUsernames(db, 2, accountID, "search%")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"search%match"}, results)
+}

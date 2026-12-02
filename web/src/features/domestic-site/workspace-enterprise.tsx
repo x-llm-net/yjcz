@@ -26,13 +26,22 @@ import {
   RefreshCw,
   UserRound,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  useComboboxAnchor,
+} from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
@@ -40,6 +49,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { useDebounce } from '@/hooks/use-debounce'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import { getCurrencyDisplay } from '@/lib/currency'
@@ -523,7 +533,17 @@ function EnterpriseMembers(props: {
   const [roles, setRoles] = useState<WorkspaceChoice['role'][]>([])
   const [joinedDescending, setJoinedDescending] = useState(false)
   const [open, setOpen] = useState(false)
-  const [username, setUsername] = useState('')
+  const [username, setUsername] = useState<string | null>(null)
+  const [inviteInput, setInviteInput] = useState('')
+  const usernameFieldId = useId()
+  const usernameAnchor = useComboboxAnchor()
+  const inviteKeyword = inviteInput.trim()
+  const debouncedKeyword = useDebounce(inviteKeyword, 350)
+  const inviteSearching =
+    open &&
+    username === null &&
+    inviteKeyword !== '' &&
+    [...inviteKeyword].length <= 20
   const [quotaMember, setQuotaMember] = useState<Member>()
   const [quotaAmount, setQuotaAmount] = useState('')
   const { meta: quotaDisplay } = getCurrencyDisplay()
@@ -553,6 +573,34 @@ function EnterpriseMembers(props: {
     props.role,
   ]
   const incomingKey = ['domestic-enterprise-incoming', props.userId]
+  const candidates = useQuery({
+    queryKey: [
+      'domestic-invite-candidates',
+      props.userId,
+      props.account.id,
+      inviteKeyword,
+    ],
+    enabled: canInvite && inviteSearching && inviteKeyword === debouncedKeyword,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
+    queryFn: ({ signal }) =>
+      readEnterpriseResource<string[]>(
+        `${base}/invitations/candidates?${new URLSearchParams({ keyword: inviteKeyword })}`,
+        signal,
+        true
+      ),
+  })
+  let candidateFeedback = t('No results found')
+  if (candidates.isError) {
+    candidateFeedback = getServerErrorMessage(candidates.error)
+  } else if (
+    inviteSearching &&
+    (inviteKeyword !== debouncedKeyword || candidates.isPending)
+  ) {
+    candidateFeedback = t('Loading…')
+  }
   const team = useQuery({
     queryKey: teamKey,
     queryFn: ({ signal }) =>
@@ -632,7 +680,8 @@ function EnterpriseMembers(props: {
     },
     onSuccess: async (_result, operation) => {
       setOpen(false)
-      setUsername('')
+      setUsername(null)
+      setInviteInput('')
       setConfirmation(undefined)
       if (operation.kind === 'monthly-quota') {
         setQuotaMember(undefined)
@@ -670,6 +719,13 @@ function EnterpriseMembers(props: {
     (row) => row.status === 'pending'
   )
   const received = incoming.data ?? []
+  function closeInvite() {
+    if (action.isPending) return
+    setOpen(false)
+    setUsername(null)
+    setInviteInput('')
+  }
+
   const showingIncoming = tab === 'received'
   const current = showingIncoming ? incoming : team
   const query = search.trim().toLowerCase()
@@ -1057,35 +1113,61 @@ function EnterpriseMembers(props: {
       </ConsoleDialog>
       <ConsoleDialog
         open={open}
-        close={() => {
-          if (!action.isPending) setOpen(false)
-        }}
+        close={closeInvite}
         title={t('Invite members')}
-        description={t('Enter the exact username of a registered account.', {
-          defaultValue: '请输入已注册账户的完整用户名。',
-        })}
+        description={t('Search by username and select an account.')}
       >
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            if (!action.isPending && username.trim()) {
+            if (!action.isPending && username) {
               action.mutate({
                 kind: 'invite',
-                username: username.trim(),
+                username,
                 role: isOwner ? inviteRole : 'member',
               })
             }
           }}
         >
-          <label>
-            {t('Username')}
-            <Input
-              required
+          <div ref={usernameAnchor} className='grid gap-1.5'>
+            <label htmlFor={usernameFieldId}>{t('Username')}</label>
+            <Combobox<string>
               value={username}
-              autoComplete='off'
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </label>
+              inputValue={inviteInput}
+              items={inviteSearching ? (candidates.data ?? []) : []}
+              filter={null}
+              disabled={action.isPending}
+              onInputValueChange={(input, details) => {
+                if (details.reason === 'input-change') {
+                  setUsername(null)
+                  setInviteInput(input)
+                }
+              }}
+              onValueChange={(value) => {
+                setUsername(value)
+                setInviteInput(value ?? '')
+              }}
+            >
+              <ComboboxInput
+                id={usernameFieldId}
+                className='h-9 w-full'
+                showTrigger={false}
+                autoComplete='off'
+              />
+              {inviteKeyword && username === null && (
+                <ComboboxContent anchor={usernameAnchor}>
+                  <ComboboxEmpty>{candidateFeedback}</ComboboxEmpty>
+                  <ComboboxList>
+                    {(candidate: string) => (
+                      <ComboboxItem key={candidate} value={candidate}>
+                        {candidate}
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxContent>
+              )}
+            </Combobox>
+          </div>
           {isOwner && (
             <label>
               {t('Role')}
@@ -1111,9 +1193,9 @@ function EnterpriseMembers(props: {
             <p role='alert'>{getServerErrorMessage(action.error)}</p>
           )}
           <FormActions
-            close={() => setOpen(false)}
+            close={closeInvite}
             pending={action.isPending}
-            saveDisabled={!username.trim()}
+            saveDisabled={!username}
             save={t('Confirm invitation')}
           />
         </form>
@@ -1152,6 +1234,8 @@ function EnterpriseMembers(props: {
             className='dc-primary'
             onClick={() => {
               action.reset()
+              setUsername(null)
+              setInviteInput('')
               setInviteRole('member')
               setOpen(true)
             }}

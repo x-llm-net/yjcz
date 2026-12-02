@@ -117,12 +117,15 @@ test('submitting company information leaves ownership personal until the reviewe
     expect(client.getQueryState(key)?.isInvalidated).toBe(true)
   }
 })
-test('enterprise owners invite an exact username and revoke only after confirming', async () => {
+test('enterprise owners search for an invitee and revoke only after confirming', async () => {
   let invited = false
   transport.get.mockImplementation(async (path: string) => {
     if (path === '/api/domestic/workspace') return ownWorkspace('enterprise', 3)
     if (path === '/api/domestic/workspaces') return ok([])
     if (path === '/api/domestic/invitations') return ok([])
+    if (path.endsWith('/invitations/candidates?keyword=help')) {
+      return ok(['helper'])
+    }
     return ok({
       members: [
         { user_id: 4, username: 'owner', role: 'owner', created_at: 1000 },
@@ -154,12 +157,25 @@ test('enterprise owners invite an exact username and revoke only after confirmin
   )
   fireEvent.click(await screen.findByRole('button', { name: 'Invite members' }))
   const dialog = screen.getByRole('dialog')
-  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Username' }), {
-    target: { value: ' helper ' },
+  const combobox = within(dialog).getByRole('combobox', { name: 'Username' })
+  const confirm = within(dialog).getByRole('button', {
+    name: 'Confirm invitation',
   })
-  fireEvent.click(
-    within(dialog).getByRole('button', { name: 'Confirm invitation' })
+  const candidatesPath =
+    '/api/domestic/workspaces/3/enterprise/invitations/candidates'
+  const user = userEvent.setup()
+  await user.type(combobox, ' help ')
+  expect(confirm).toBeDisabled()
+  expect(transport.get).not.toHaveBeenCalledWith(
+    expect.stringContaining(candidatesPath),
+    expect.anything()
   )
+  await user.click(await screen.findByRole('option', { name: 'helper' }))
+  expect(combobox).toHaveValue('helper')
+  expect(
+    transport.get.mock.calls.filter(([path]) => path.startsWith(candidatesPath))
+  ).toHaveLength(1)
+  await user.click(confirm)
   expect(await screen.findByRole('cell', { name: 'helper' })).toBeVisible()
   expect(transport.post).toHaveBeenCalledWith(
     '/api/domestic/workspaces/3/enterprise/invitations',
