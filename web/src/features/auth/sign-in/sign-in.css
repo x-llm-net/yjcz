@@ -1,0 +1,69 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+.domestic-sign-in {
+  display: flex;
+  flex-direction: column;
+  --background: #fff;
+  --foreground: #172237;
+  --input: var(--domestic-line);
+  --border: var(--domestic-line);
+  --primary: var(--domestic-accent);
+  --primary-foreground: #fff;
+  --muted: #f3f4f8;
+  --muted-foreground: var(--domestic-muted);
+  --ring: #6741cd;
+}
+
+.domestic-sign-in .domestic-topbar-content {
+  min-height: 56px;
+}
+
+.domestic-sign-in .domestic-auth {
+  flex: 1;
+  min-height: 0;
+}
+
+.domestic-sign-in .domestic-auth-card {
+  padding-block-end: 30px;
+}
+
+.domestic-sign-in .domestic-auth-heading h1 {
+  font-size: 26px;
+}
+
+.domestic-sign-in input[data-slot='form-control']:not([type='checkbox']) {
+  height: 44px;
+  background: #fff;
+}
+
+.domestic-sign-in input[name='password'] {
+  padding-inline-end: 2.5rem;
+}
+
+.domestic-sign-in form > button[type='submit'] {
+  min-height: 44px;
+}
+
+.domestic-sign-in .domestic-auth-account a {
+  color: var(--domestic-accent);
+}
+
+.domestic-sign-in .domestic-footer {
+  justify-content: center;
+}

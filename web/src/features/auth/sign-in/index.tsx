@@ -21,9 +21,12 @@ import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
 
-import { AuthLayout } from '../auth-layout'
 import { TermsFooter } from '../components/terms-footer'
 import { UserAuthForm } from './components/user-auth-form'
+
+import '@/features/domestic-site/auth-page.css'
+import '@/features/domestic-site/portal-shell.css'
+import './sign-in.css'
 
 export function SignIn() {
   const { t } = useTranslation()
@@ -31,36 +34,38 @@ export function SignIn() {
   const { status } = useStatus()
 
   return (
-    <AuthLayout>
-      <div className='w-full space-y-8'>
-        <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Sign in')}
-          </h2>
+    <div className='domestic-portal domestic-sign-in'>
+      <header className='domestic-topbar'>
+        <div className='domestic-topbar-content'>
+          <Link to='/portal' className='domestic-brand'>
+            <span className='domestic-mark' aria-hidden='true'>
+              <span />
+            </span>
+            {t('Domestic AI Platform')}
+          </Link>
+        </div>
+      </header>
+      <main className='domestic-auth' aria-labelledby='sign-in-title'>
+        <section className='domestic-auth-card'>
+          <header className='domestic-auth-heading'>
+            <h1 id='sign-in-title'>{t('Sign in')}</h1>
+          </header>
+          <UserAuthForm redirectTo={redirect} />
           {!status?.self_use_mode_enabled &&
             status?.register_enabled !== false && (
-              <p className='text-muted-foreground text-left text-sm sm:text-base'>
-                {t("Don't have an account?")}{' '}
-                <Link
-                  to='/sign-up'
-                  search={{ redirect }}
-                  className='hover:text-primary font-medium underline underline-offset-4'
-                >
+              <p className='domestic-auth-account'>
+                {t("Don't have an account?")}
+                <Link to='/sign-up' search={{ redirect }}>
                   {t('Sign up')}
                 </Link>
-                .
               </p>
             )}
-        </div>
-
-        <UserAuthForm redirectTo={redirect} />
-
-        <TermsFooter
-          variant='sign-in'
-          status={status}
-          className='text-center'
-        />
-      </div>
-    </AuthLayout>
+          <TermsFooter variant='sign-in' status={status} className='mt-4' />
+        </section>
+      </main>
+      <footer className='domestic-footer'>
+        <a href='https://github.com/QuantumNous/new-api'>{t('New API')}</a>
+      </footer>
+    </div>
   )
 }
