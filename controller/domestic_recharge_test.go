@@ -82,9 +82,14 @@ func testDomesticRechargeCheckoutAndCallback(t *testing.T, kind, dsn string) {
 	unconfigured := request(http.MethodGet, base, "", "")
 	require.Equal(t, http.StatusOK, unconfigured.Code)
 	assert.Contains(t, unconfigured.Body.String(), `"online_enabled":false`)
+	assert.Contains(t, unconfigured.Body.String(), `"payment_origin_missing":true`)
 	assert.Equal(t, http.StatusServiceUnavailable, request(http.MethodPost, base, `{"amount_fen":1234}`, "").Code)
 
 	common.SessionCookieTrustedURLs = []string{"https://domestic.example.test"}
+	configured := request(http.MethodGet, base, "", "")
+	require.Equal(t, http.StatusOK, configured.Code)
+	assert.Contains(t, configured.Body.String(), `"online_enabled":true`)
+	assert.Contains(t, configured.Body.String(), `"payment_origin_missing":false`)
 	assert.Equal(t, http.StatusBadRequest, request(http.MethodPost, base, `{"amount_fen":12.345}`, "").Code)
 	response := request(http.MethodPost, base, `{"amount_fen":1234}`, "")
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
@@ -95,7 +100,7 @@ func testDomesticRechargeCheckoutAndCallback(t *testing.T, kind, dsn string) {
 	}
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &checkout))
 	orderNo := checkout.Data.Params["out_trade_no"]
-	require.NotEmpty(t, orderNo)
+	require.Len(t, orderNo, 32)
 	assert.Equal(t, "12.34", checkout.Data.Params["money"])
 	returnURL, err := url.Parse(checkout.Data.Params["return_url"])
 	require.NoError(t, err)
@@ -108,6 +113,8 @@ func testDomesticRechargeCheckoutAndCallback(t *testing.T, kind, dsn string) {
 	require.NoError(t, err)
 	assert.Equal(t, "/portal/account/recharge", location.Path)
 	assert.Equal(t, fmt.Sprintf("%d:%s", account.ID, orderNo), location.Query().Get("recharge_order"))
+	legacyReturn := request(http.MethodGet, returnURL.Path+"ab", "", "")
+	assert.Equal(t, http.StatusSeeOther, legacyReturn.Code)
 	assert.Equal(t, http.StatusNotFound, request(http.MethodGet, base+"/"+orderNo, "", "member").Code)
 	common.OptionMap["ServerAddress"] = "https://portal.example.test/"
 	operation_setting.CustomCallbackAddress = "https://notify.example.test/"

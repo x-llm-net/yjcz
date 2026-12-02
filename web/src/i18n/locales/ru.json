@@ -4178,6 +4178,7 @@
     "Merchant ID": "ID мерчанта",
     "Merchant ID is required": "Требуется ID мерчанта",
     "Merchant private key": "Закрытый ключ продавца",
+    "Merchant settings are saved. Online payment requires a public site address for payment notifications.": "Настройки продавца сохранены. Для получения уведомлений об оплате нужен публичный адрес сайта.",
     "Merge into Other": "Объединить в «Другое»",
     "Merge vendors": "Объединить поставщиков",
     "Message Priority": "Приоритет сообщения",

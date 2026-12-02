@@ -4178,6 +4178,7 @@
     "Merchant ID": "Merchant ID",
     "Merchant ID is required": "Merchant ID is required",
     "Merchant private key": "Merchant private key",
+    "Merchant settings are saved. Online payment requires a public site address for payment notifications.": "Merchant settings are saved. Online payment requires a public site address for payment notifications.",
     "Merge into Other": "Merge into Other",
     "Merge vendors": "Merge vendors",
     "Message Priority": "Message Priority",

@@ -33,7 +33,9 @@ func CreateDomesticOnlineTopUp(db *gorm.DB, accountID, userID int, amountFen int
 	}
 	order := TopUp{
 		AccountID: accountID, UserId: userID, AmountFen: amountFen, CreditQuota: quota,
-		Money: float64(amountFen) / 100, TradeNo: "CZ" + common.GetUUID(),
+		Money: float64(amountFen) / 100,
+		// ZPAY limits the merchant order number to 32 characters.
+		TradeNo:       "CZ" + common.GetUUID()[:30],
 		PaymentMethod: "alipay", PaymentProvider: PaymentProviderEpay,
 		CreateTime: common.GetTimestamp(), Status: common.TopUpStatusPending,
 	}

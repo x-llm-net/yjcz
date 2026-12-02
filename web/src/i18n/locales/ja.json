@@ -4178,6 +4178,7 @@
     "Merchant ID": "マーチャントID",
     "Merchant ID is required": "マーチャント ID は必須です",
     "Merchant private key": "マーチャント秘密鍵",
+    "Merchant settings are saved. Online payment requires a public site address for payment notifications.": "加盟店設定は保存済みです。オンライン決済通知の受信には、サイトの公開 URL が必要です。",
     "Merge into Other": "その他にまとめる",
     "Merge vendors": "プロバイダーを統合",
     "Message Priority": "メッセージの優先度",

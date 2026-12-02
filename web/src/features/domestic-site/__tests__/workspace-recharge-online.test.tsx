@@ -19,6 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
+
 import { OnlineRecharge } from '../workspace-recharge-online'
 
 test('offers only Alipay and submits the custom amount in fen', () => {
@@ -54,4 +57,29 @@ test('keeps unavailable checkout and invalid amounts from creating orders', () =
     screen.getByRole('button', { name: 'Proceed to payment' })
   ).toBeDisabled()
   expect(pay).not.toHaveBeenCalled()
+})
+
+test('explains the missing public address to the administrator', () => {
+  const saved = useAuthStore.getState().auth.user
+  useAuthStore
+    .getState()
+    .auth.setUser({ ...saved, id: 1, role: ROLE.SUPER_ADMIN } as NonNullable<
+      typeof saved
+    >)
+  try {
+    render(
+      <OnlineRecharge
+        enabled={false}
+        originMissing
+        pending={false}
+        onPay={vi.fn()}
+      />
+    )
+    expect(screen.getByText(/requires a public site address/)).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Proceed to payment' })
+    ).toBeDisabled()
+  } finally {
+    useAuthStore.getState().auth.setUser(saved)
+  }
 })

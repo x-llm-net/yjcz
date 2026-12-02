@@ -65,9 +65,11 @@ func ListDomesticRecharge(c *gin.Context) {
 		return
 	}
 	site, callback := domesticRechargeOrigins()
+	gatewayReady := isEpayTopUpEnabled() && operation_setting.ContainsPayMethod("alipay") && GetEpayClient() != nil
 	common.ApiSuccess(c, gin.H{
 		"items": items, "total": total,
-		"online_enabled": site != "" && callback != "" && isEpayTopUpEnabled() && operation_setting.ContainsPayMethod("alipay") && GetEpayClient() != nil,
+		"online_enabled":         gatewayReady && site != "" && callback != "",
+		"payment_origin_missing": gatewayReady && (site == "" || callback == ""),
 	})
 }
 
@@ -160,7 +162,7 @@ func PayDomesticRecharge(c *gin.Context) {
 	common.ApiSuccess(c, gin.H{"url": action, "params": params})
 }
 
-var domesticOnlineOrderNumber = regexp.MustCompile(`^CZ[0-9a-f]{32}$`)
+var domesticOnlineOrderNumber = regexp.MustCompile(`^CZ(?:[0-9a-f]{30}|[0-9a-f]{32})$`)
 
 func ReturnDomesticRecharge(c *gin.Context) {
 	accountID, ok := domesticKeyParam(c, "accountId")

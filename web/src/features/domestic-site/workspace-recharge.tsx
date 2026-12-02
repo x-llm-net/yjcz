@@ -69,7 +69,12 @@ type Order = {
   can_pay?: boolean
   recipient?: Recipient
 }
-type RechargePage = { items: Order[]; total: number; online_enabled: boolean }
+type RechargePage = {
+  items: Order[]
+  total: number
+  online_enabled: boolean
+  payment_origin_missing?: boolean
+}
 type Result<T> = { success: boolean; data: T }
 
 export function DomesticRecharge({ userId }: { userId: number }) {
@@ -146,7 +151,7 @@ function OwnerRecharge({
   ).split(':')
   const returnedOrder =
     returnAccount === String(account.id) &&
-    /^CZ[0-9a-f]{32}$/i.test(returnOrder)
+    /^CZ(?:[0-9a-f]{30}|[0-9a-f]{32})$/i.test(returnOrder)
       ? returnOrder
       : ''
   const orderNo = opened || returnedOrder
@@ -365,6 +370,7 @@ function OwnerRecharge({
         {method === 'online' && history.isSuccess && (
           <OnlineRecharge
             enabled={history.data.online_enabled}
+            originMissing={history.data.payment_origin_missing}
             pending={pay.isPending}
             onPay={(amountFen) => submitPayment({ amountFen })}
           />

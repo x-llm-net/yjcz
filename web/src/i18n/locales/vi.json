@@ -4178,6 +4178,7 @@
     "Merchant ID": "Mã thương gia",
     "Merchant ID is required": "Bắt buộc nhập Merchant ID",
     "Merchant private key": "Khóa riêng của người bán",
+    "Merchant settings are saved. Online payment requires a public site address for payment notifications.": "Đã lưu cấu hình người bán. Cần địa chỉ công khai của trang web để nhận thông báo thanh toán.",
     "Merge into Other": "Gộp vào Khác",
     "Merge vendors": "Hợp nhất nhà cung cấp",
     "Message Priority": "Ưu tiên tin nhắn",

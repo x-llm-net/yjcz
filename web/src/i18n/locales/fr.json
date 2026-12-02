@@ -4178,6 +4178,7 @@
     "Merchant ID": "ID du commerçant",
     "Merchant ID is required": "L'ID marchand est requis",
     "Merchant private key": "Clé privée du marchand",
+    "Merchant settings are saved. Online payment requires a public site address for payment notifications.": "Les paramètres du marchand sont enregistrés. Une adresse publique du site est requise pour recevoir les notifications de paiement.",
     "Merge into Other": "Fusionner dans Autres",
     "Merge vendors": "Fusionner les fournisseurs",
     "Message Priority": "Priorité du message",

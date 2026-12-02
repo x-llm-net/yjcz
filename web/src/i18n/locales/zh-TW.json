@@ -4178,6 +4178,7 @@
     "Merchant ID": "商戶 ID",
     "Merchant ID is required": "商戶 ID 為必填項",
     "Merchant private key": "商戶私鑰",
+    "Merchant settings are saved. Online payment requires a public site address for payment notifications.": "商戶設定已儲存。啟用線上付款需要設定站點的公開網址，以接收款項入帳通知。",
     "Merge into Other": "合併為其他",
     "Merge vendors": "合併供應商",
     "Message Priority": "訊息優先級",

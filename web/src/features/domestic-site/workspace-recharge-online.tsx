@@ -33,6 +33,7 @@ const quickAmounts = [10, 50, 100, 500]
 
 export function OnlineRecharge(props: {
   enabled: boolean
+  originMissing?: boolean
   pending: boolean
   onPay: (amountFen: number) => void
 }) {
@@ -53,11 +54,15 @@ export function OnlineRecharge(props: {
       {!props.enabled && (
         <div className='mt-3 flex flex-wrap items-center gap-2'>
           <p className='text-muted-foreground'>
-            {t(
-              'Online payment is not enabled. Please contact the administrator.'
-            )}
+            {isRoot && props.originMissing
+              ? t(
+                  'Merchant settings are saved. Online payment requires a public site address for payment notifications.'
+                )
+              : t(
+                  'Online payment is not enabled. Please contact the administrator.'
+                )}
           </p>
-          {isRoot && (
+          {isRoot && !props.originMissing && (
             <Button
               variant='outline'
               type='button'
