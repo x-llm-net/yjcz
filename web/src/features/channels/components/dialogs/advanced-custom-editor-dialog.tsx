@@ -123,6 +123,7 @@ import type {
 type AdvancedCustomEditorDialogProps = {
   open: boolean
   value: string
+  showOptionalSettings?: boolean
   onOpenChange: (open: boolean) => void
   onSave: (value: string) => void
 }
@@ -256,6 +257,7 @@ function buildRouteGroups(
 export function AdvancedCustomEditorDialog({
   open,
   value,
+  showOptionalSettings = true,
   onOpenChange,
   onSave,
 }: AdvancedCustomEditorDialogProps) {
@@ -274,6 +276,8 @@ export function AdvancedCustomEditorDialog({
   })
   const [activeTab, setActiveTab] =
     useState<AdvancedCustomEditorTab>('forwarding')
+  const [optionalSettingsOpen, setOptionalSettingsOpen] =
+    useState(showOptionalSettings)
   const [jsonText, setJsonText] = useState(() =>
     stringifyAdvancedCustomConfig(
       parseAdvancedCustomConfig(value) || createAdvancedCustomConfig()
@@ -364,14 +368,17 @@ export function AdvancedCustomEditorDialog({
     setJsonText(stringifyAdvancedCustomConfig(normalized))
     setJsonError('')
     setActiveTab('forwarding')
+    setOptionalSettingsOpen(showOptionalSettings)
     setTemplateConfirmOpen(false)
     const firstForwardingPath = (normalized.advanced_routes || [])
       .map((route) => getRouteIncomingPath(route))
       .find((path) => !isAdvancedCustomManagementPath(path))
     setExpandedRouteGroups(
-      firstForwardingPath ? new Set([firstForwardingPath]) : new Set()
+      showOptionalSettings && firstForwardingPath
+        ? new Set([firstForwardingPath])
+        : new Set()
     )
-  }, [open, value])
+  }, [open, value, showOptionalSettings])
 
   const createRouteKey = () => {
     routeKeyCounterRef.current += 1
@@ -679,11 +686,13 @@ export function AdvancedCustomEditorDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t('Advanced Custom Routes')}
-      description={t('Advanced Custom')}
-      contentClassName='flex max-h-[min(90dvh,var(--dialog-available-height))] flex-col gap-0 p-0 sm:max-w-5xl'
+      contentClassName={cn(
+        'flex max-h-[min(90dvh,var(--dialog-available-height))] flex-col gap-0 p-0 sm:max-w-5xl',
+        !showOptionalSettings && 'domestic-channel-popup'
+      )}
       headerClassName='border-b px-6 py-4'
       footerClassName='border-t px-6 py-4'
-      contentHeight='70vh'
+      contentHeight={showOptionalSettings ? '70vh' : 'auto'}
       footer={
         <>
           <Button
@@ -705,7 +714,7 @@ export function AdvancedCustomEditorDialog({
         onValueChange={(value) => switchTab(value as AdvancedCustomEditorTab)}
         className='min-w-0 gap-0'
       >
-        <div className='border-b px-4 py-3'>
+        <div className='border-b px-4 py-3' hidden={!optionalSettingsOpen}>
           <TabsList className='grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4'>
             <TabsTrigger value='forwarding'>
               <ListTree className='size-4' aria-hidden='true' />
@@ -736,9 +745,8 @@ export function AdvancedCustomEditorDialog({
         <TabsContent value='forwarding' className='flex flex-col gap-4 p-4'>
           <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
             <div>
-              <p className='font-medium'>{t('Forwarding Routes')}</p>
               <p className='text-muted-foreground text-xs'>
-                {t('Add routes individually or replace them from a template.')}
+                {t('Each route maps an incoming API path to an upstream path.')}
               </p>
             </div>
             <div className='flex flex-wrap gap-2'>
@@ -752,45 +760,63 @@ export function AdvancedCustomEditorDialog({
                 className='w-full'
                 placeholder={t('Add route')}
               />
-              <Select
-                value={null}
-                onValueChange={(value) => {
-                  if (typeof value === 'string') selectTemplate(value)
-                }}
-              >
-                <SelectTrigger size='sm'>
-                  <SelectValue placeholder={t('Add template')} />
-                </SelectTrigger>
-                <SelectContent align='end' alignItemWithTrigger={false}>
-                  <SelectGroup>
-                    {ADVANCED_CUSTOM_TEMPLATE_OPTIONS.map((template) => (
-                      <SelectItem key={template.value} value={template.value}>
-                        {t(template.label)}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                onClick={() => setExpandedRouteGroups(new Set())}
-              >
-                {t('Collapse all')}
-              </Button>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                onClick={() =>
-                  setExpandedRouteGroups(
-                    new Set(routeGroups.map((group) => group.incomingPath))
-                  )
-                }
-              >
-                {t('Expand all')}
-              </Button>
+              {!showOptionalSettings && (
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  aria-expanded={optionalSettingsOpen}
+                  onClick={() => setOptionalSettingsOpen((open) => !open)}
+                >
+                  {t('Advanced Settings')}
+                </Button>
+              )}
+              {optionalSettingsOpen && (
+                <>
+                  <Select
+                    value={null}
+                    onValueChange={(value) => {
+                      if (typeof value === 'string') selectTemplate(value)
+                    }}
+                  >
+                    <SelectTrigger size='sm'>
+                      <SelectValue placeholder={t('Add template')} />
+                    </SelectTrigger>
+                    <SelectContent align='end' alignItemWithTrigger={false}>
+                      <SelectGroup>
+                        {ADVANCED_CUSTOM_TEMPLATE_OPTIONS.map((template) => (
+                          <SelectItem
+                            key={template.value}
+                            value={template.value}
+                          >
+                            {t(template.label)}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => setExpandedRouteGroups(new Set())}
+                  >
+                    {t('Collapse all')}
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() =>
+                      setExpandedRouteGroups(
+                        new Set(routeGroups.map((group) => group.incomingPath))
+                      )
+                    }
+                  >
+                    {t('Expand all')}
+                  </Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -1184,12 +1210,12 @@ function RouteGroupEditor({
                 </Badge>
               ) : (
                 <Badge variant={hasCatchAll ? 'outline' : 'secondary'}>
-                  {hasCatchAll ? t('Fallback route') : t('Model-scoped only')}
+                  {hasCatchAll ? t('Default route') : t('Model-scoped only')}
                 </Badge>
               )}
               {!isModelListGroup && !catchAllIsLast ? (
                 <Badge variant='destructive'>
-                  {t('Fallback must be last')}
+                  {t('Default route must be last')}
                 </Badge>
               ) : null}
             </div>
@@ -1219,7 +1245,7 @@ function RouteGroupEditor({
                   'This route discovers upstream OpenAI models and cannot be split or matched by client model rules.'
                 )
               : t(
-                  'Routes with the same incoming path are split by client model rules. Unmatched requests use the final fallback.'
+                  'For this API path, requests that match no model rule use the default route.'
                 )}
           </p>
           {!isModelListGroup ? (
@@ -1423,7 +1449,7 @@ function RouteEditor({
                 </Badge>
               ) : null}
               {!isModelListRoute && isFallback ? (
-                <Badge variant='outline'>{t('Fallback')}</Badge>
+                <Badge variant='outline'>{t('Default route')}</Badge>
               ) : null}
               <RouteModeBadges routes={[route]} />
             </div>
@@ -1443,7 +1469,7 @@ function RouteEditor({
             />
             {catchAllOutOfOrder ? (
               <TooltipIconButton
-                label={t('Move fallback to end')}
+                label={t('Move default route to end')}
                 icon={ArrowDownToLine}
                 onClick={onMoveCatchAllToEnd}
               />
@@ -1480,35 +1506,35 @@ function RouteEditor({
                 onBlur={(event) => normalizeModelsInput(event.target.value)}
                 placeholder={
                   isFallback
-                    ? t('Leave empty for fallback')
+                    ? t('Leave empty to use as the default route')
                     : t('e.g. gpt-4o, gemini-2.5-flash')
                 }
                 aria-invalid={Boolean(errorMessage)}
               />
               <div className='flex flex-wrap gap-1'>
-                {isFallback ? (
-                  <Badge variant='outline'>{t('Fallback')}</Badge>
-                ) : (
-                  parsedRouteModels.map((model) => {
-                    const ruleKind = getAdvancedCustomModelRuleKind(model)
-                    const displayModel =
-                      ruleKind === 'regex'
-                        ? getAdvancedCustomRegexModelPattern(model) || model
-                        : model
-                    return (
-                      <Badge
-                        key={model}
-                        variant={ruleKind === 'regex' ? 'outline' : 'secondary'}
-                        className='max-w-full gap-1.5 font-mono'
-                      >
-                        <span className='font-sans text-[10px] font-semibold tracking-normal uppercase'>
-                          {t(ruleKind === 'regex' ? 'Regex' : 'Exact')}
-                        </span>
-                        <span className='truncate'>{displayModel}</span>
-                      </Badge>
-                    )
-                  })
-                )}
+                {isFallback
+                  ? null
+                  : parsedRouteModels.map((model) => {
+                      const ruleKind = getAdvancedCustomModelRuleKind(model)
+                      const displayModel =
+                        ruleKind === 'regex'
+                          ? getAdvancedCustomRegexModelPattern(model) || model
+                          : model
+                      return (
+                        <Badge
+                          key={model}
+                          variant={
+                            ruleKind === 'regex' ? 'outline' : 'secondary'
+                          }
+                          className='max-w-full gap-1.5 font-mono'
+                        >
+                          <span className='font-sans text-[10px] font-semibold tracking-normal uppercase'>
+                            {t(ruleKind === 'regex' ? 'Regex' : 'Exact')}
+                          </span>
+                          <span className='truncate'>{displayModel}</span>
+                        </Badge>
+                      )
+                    })}
               </div>
             </>
           )}
@@ -1642,7 +1668,7 @@ function RouteEditor({
           />
           {catchAllOutOfOrder ? (
             <TooltipIconButton
-              label={t('Move fallback to end')}
+              label={t('Move default route to end')}
               icon={ArrowDownToLine}
               onClick={onMoveCatchAllToEnd}
             />
@@ -1785,9 +1811,7 @@ function ModelRuleHelpPopover() {
             )}
           </p>
           <p>
-            {t(
-              'Leave the final split empty as the fallback for models not matched above.'
-            )}
+            {t('Leave the last model rule empty to make it the default route.')}
           </p>
         </div>
       </PopoverContent>

@@ -291,7 +291,11 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
             {channel ? t('Edit Channel') : t('Create Channel')}
           </SheetTitle>
           <SheetDescription>
-            {t('Choose the models this channel will serve.')}
+            {preset === 'gateway'
+              ? t(
+                  'Forwards each request to the same API path on the upstream gateway.'
+                )
+              : t('Choose the models this channel will serve.')}
           </SheetDescription>
         </SheetHeader>
         <form
@@ -389,16 +393,32 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                 </div>
               )}
               {editableURL ? (
-                <label className='grid gap-2 font-medium'>
-                  {t('Base URL')}
+                <div className='grid gap-2'>
+                  <Label htmlFor={`${fieldId}-base-url`}>{t('Base URL')}</Label>
                   <Input
+                    id={`${fieldId}-base-url`}
                     type='url'
                     value={enteredURL}
                     required={needsBaseURL}
                     placeholder='https://api.example.com'
+                    aria-describedby={
+                      preset === 'gateway'
+                        ? `${fieldId}-gateway-url`
+                        : undefined
+                    }
                     onChange={(event) => setEnteredURL(event.target.value)}
                   />
-                </label>
+                  {preset === 'gateway' && (
+                    <span
+                      id={`${fieldId}-gateway-url`}
+                      className='text-muted-foreground text-xs font-normal'
+                    >
+                      {t(
+                        'Enter the gateway address without /v1. Test each endpoint you plan to offer.'
+                      )}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <div className='grid gap-2'>
                   <span className='font-medium'>{t('Base URL')}</span>
@@ -429,9 +449,9 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
               />
             </label>
             {custom && (
-              <div className='flex items-center justify-between gap-2'>
-                <span className='font-medium'>
-                  {t('Advanced Custom Routes')}
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <span className='text-muted-foreground text-xs'>
+                  {t(routes ? 'Configured' : 'Not configured')}
                 </span>
                 <Button
                   type='button'
@@ -514,6 +534,9 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                     min={0}
                     max={2147483647}
                   />
+                  <span className='text-muted-foreground text-xs font-normal'>
+                    {t('Higher priority channels are selected first')}
+                  </span>
                 </label>
               </div>
             </details>
@@ -539,7 +562,7 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
                 {t('Cancel')}
               </Button>
               <Button type='submit' disabled={saving}>
-                {channel ? t('Save changes') : t('Create Channel')}
+                {channel ? t('Save changes') : t('Create and test')}
               </Button>
             </div>
           </SheetFooter>
@@ -548,6 +571,7 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
       {routesOpen && (
         <AdvancedCustomEditorDialog
           open
+          showOptionalSettings={false}
           value={routes}
           onOpenChange={setRoutesOpen}
           onSave={setRoutes}

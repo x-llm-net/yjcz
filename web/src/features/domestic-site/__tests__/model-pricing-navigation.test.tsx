@@ -445,6 +445,121 @@ test('the domestic channel editor exposes supplier presets and both custom optio
   expect(
     editor.getByRole('button', { name: /Configure routes|配置路由/i })
   ).toBeVisible()
+  await user.click(
+    editor.getByRole('button', { name: /Configure routes|配置路由/i })
+  )
+  const routes = within(
+    await screen.findByRole('dialog', {
+      name: /Advanced Custom Routes|高级自定义路由/,
+    })
+  )
+  expect(routes.queryByRole('tab', { name: /Full JSON|完整 JSON/ })).toBeNull()
+  fireEvent.click(routes.getByRole('button', { name: /OpenAI Chat/ }))
+  expect(await routes.findByText(/^(Default route|默认路由)$/)).toBeVisible()
+  await user.click(
+    routes.getByRole('button', { name: /Advanced Settings|高级设置/ })
+  )
+  expect(routes.getByRole('tab', { name: /Full JSON|完整 JSON/ })).toBeVisible()
+})
+
+test('creating a compatible gateway opens the saved channel connection test', async () => {
+  await openPortal('/portal/account/channels')
+  const get = transport.get.getMockImplementation()
+  transport.get.mockImplementation(async (url, config) => {
+    if (url === '/api/channel/47') {
+      return {
+        data: {
+          success: true,
+          data: {
+            id: 47,
+            name: 'Local gateway',
+            type: 60,
+            status: 2,
+            models: chat,
+          },
+        },
+      }
+    }
+    return get?.(url, config)
+  })
+  transport.post.mockResolvedValueOnce({
+    data: { success: true, data: { ids: [47] } },
+  })
+  const user = userEvent.setup()
+  await user.click(
+    await screen.findByRole('button', { name: /Create Channel|创建渠道/ })
+  )
+  const editor = within(await screen.findByRole('dialog'))
+  await user.click(editor.getByRole('combobox', { name: /Provider|提供商/ }))
+  await user.click(
+    await screen.findByRole('option', { name: /Compatible Gateway|兼容网关/ })
+  )
+  expect(editor.getByText(/same API path|相同的 API 路径/)).toBeVisible()
+  await user.type(
+    editor.getByRole('textbox', { name: /Channel Name|渠道名称/ }),
+    'Local gateway'
+  )
+  await user.type(
+    editor.getByRole('textbox', { name: /Base URL|API 地址/ }),
+    'https://upstream.example.com'
+  )
+  await user.type(editor.getByLabelText('API Key'), 'fixture-key')
+  await user.type(
+    editor.getByRole('textbox', { name: /^(Models|模型)$/ }),
+    chat
+  )
+  await user.click(
+    editor.getByRole('button', { name: /Create and test|创建并测试/ })
+  )
+  expect(
+    await screen.findByRole('dialog', { name: /Local gateway/ })
+  ).toBeVisible()
+  expect(transport.post.mock.calls[0]?.slice(0, 2)).toEqual([
+    '/api/channel',
+    {
+      mode: 'single',
+      channel: expect.objectContaining({ type: 60, status: 2, models: chat }),
+    },
+  ])
+})
+
+test('channel failover saves only edited request policy options', async () => {
+  await openPortal('/portal/account/channels')
+  const get = transport.get.getMockImplementation()
+  const fixture = {
+    RetryTimes: '0',
+    AutomaticRetryStatusCodes: '502-503',
+    'channel_affinity_setting.rules': '[]',
+    'channel_affinity_setting.max_entries': '100',
+    'channel_affinity_setting.default_ttl_seconds': '60',
+  }
+  transport.get.mockImplementation(async (url, config) => {
+    if (url === '/api/option/request_policy') {
+      return { data: { success: true, data: { options: fixture } } }
+    }
+    return get?.(url, config)
+  })
+  transport.patch.mockResolvedValueOnce({
+    data: { success: true, data: { options: { ...fixture, RetryTimes: '1' } } },
+  })
+  const user = userEvent.setup()
+  await user.click(
+    await screen.findByRole('button', { name: /Channel failover|渠道故障切换/ })
+  )
+  const dialog = within(await screen.findByRole('dialog'))
+  const retries = await dialog.findByRole('spinbutton', {
+    name: /Maximum retries|最大重试次数/,
+  })
+  expect(retries).toHaveValue(0)
+  fireEvent.change(retries, { target: { value: '1' } })
+  await user.click(
+    dialog.getByRole('button', { name: /Save changes|保存更改/ })
+  )
+  await waitFor(() => {
+    expect(transport.patch).toHaveBeenCalledWith('/api/option/request_policy', {
+      options: { RetryTimes: '1' },
+    })
+  })
 })
 
 test('a channel pricing error links to the affected model editor within the portal', async () => {

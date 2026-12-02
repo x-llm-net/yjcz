@@ -39,7 +39,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { getChannels, searchChannels } from '@/features/channels/api'
+import {
+  getChannel,
+  getChannels,
+  searchChannels,
+} from '@/features/channels/api'
 import { ChannelTestDialogContent } from '@/features/channels/components/dialogs/channel-test-dialog'
 import {
   CHANNEL_STATUS,
@@ -60,6 +64,7 @@ import {
 } from '@/lib/server-error-message'
 
 import { DomesticChannelEditor } from './channel-editor'
+import { ChannelFailoverDialog } from './channel-failover-dialog'
 import {
   domesticChannelFilterOptions,
   domesticChannelPresets,
@@ -81,6 +86,7 @@ export default function DomesticChannels(props: { userId: number }) {
   const [status, setStatus] = useState('')
   const [pagination, setPagination] = useState({ key: '', page: 1 })
   const [editor, setEditor] = useState<Editor>()
+  const [failoverOpen, setFailoverOpen] = useState(false)
   const [channelToTest, setChannelToTest] = useState<Channel>()
   const [passedTests, setPassedTests] = useState<Set<number>>(() => new Set())
   const [testFailure, setTestFailure] = useState<{
@@ -127,15 +133,25 @@ export default function DomesticChannels(props: { userId: number }) {
   }
 
   const operation = useMutation({
-    mutationFn: async (request: {
-      action: 'test' | 'status'
-      channel: Channel
-    }) => {
-      const { action, channel } = request
-      if (action === 'test') {
+    mutationFn: async (
+      request:
+        | { action: 'test' | 'status'; channel: Channel }
+        | { action: 'test-created'; id: number }
+    ) => {
+      const channel =
+        request.action === 'test-created'
+          ? requireServerSuccess(await getChannel(request.id)).data
+          : request.channel
+      if (!channel) throw new Error(t('Failed to load channel details'))
+      if (request.action !== 'status') {
         setTestFailure(undefined)
+        const preset = getDomesticChannelPreset(channel)
+        if (preset === 'gateway' || preset === 'custom') {
+          setChannelToTest(channel)
+          return
+        }
         const firstModel = parseModelsString(channel.models)[0]
-        const testModel = getDomesticChannelPreset(channel)
+        const testModel = preset
           ? firstModel
           : channel.test_model?.trim() || firstModel
         await handleTestChannel(
@@ -170,6 +186,15 @@ export default function DomesticChannels(props: { userId: number }) {
         setTestResult(channel.id, false)
       )
     },
+    onError: (error, request) => {
+      if (request.action === 'test-created') {
+        setTestFailure({
+          channelName: String(request.id),
+          message: getServerErrorMessage(error),
+          needsPrice: false,
+        })
+      }
+    },
   })
 
   const items = channels.data?.items ?? []
@@ -187,6 +212,9 @@ export default function DomesticChannels(props: { userId: number }) {
       })
     }
     void client.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+    if (channelId && !editor?.channel) {
+      operation.mutate({ action: 'test-created', id: channelId })
+    }
   }
 
   return (
@@ -196,6 +224,9 @@ export default function DomesticChannels(props: { userId: number }) {
         description={t('Test the connection before enabling.')}
       >
         <div className='flex flex-wrap justify-end gap-2'>
+          <Button variant='outline' onClick={() => setFailoverOpen(true)}>
+            {t('Channel failover')}
+          </Button>
           <Button
             variant='outline'
             render={
@@ -210,6 +241,7 @@ export default function DomesticChannels(props: { userId: number }) {
           </Button>
           <Button
             className='dc-primary'
+            disabled={operation.isPending}
             onClick={() => setEditor({ preset: 'tokenhub' })}
           >
             <Plus aria-hidden='true' />
@@ -320,7 +352,6 @@ export default function DomesticChannels(props: { userId: number }) {
           <TableBody>
             {items.map((channel) => {
               const preset = getDomesticChannelPreset(channel)
-              const testByEndpoint = preset === 'gateway' || preset === 'custom'
               const canEdit = preset && !channel.channel_info?.is_multi_key
               const enabled = channel.status === CHANNEL_STATUS.ENABLED
               const statusLabel =
@@ -357,14 +388,9 @@ export default function DomesticChannels(props: { userId: number }) {
                       variant='ghost'
                       size='sm'
                       disabled={operation.isPending || readOnly}
-                      onClick={() => {
-                        if (testByEndpoint) {
-                          setTestFailure(undefined)
-                          setChannelToTest(channel)
-                        } else {
-                          operation.mutate({ action: 'test', channel })
-                        }
-                      }}
+                      onClick={() =>
+                        operation.mutate({ action: 'test', channel })
+                      }
                     >
                       {testingPassed ? t('Connection successful') : t('Test')}
                     </Button>
@@ -470,6 +496,9 @@ export default function DomesticChannels(props: { userId: number }) {
           onClose={() => setEditor(undefined)}
           onSaved={onSaved}
         />
+      )}
+      {failoverOpen && (
+        <ChannelFailoverDialog onClose={() => setFailoverOpen(false)} />
       )}
     </div>
   )
