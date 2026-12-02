@@ -2502,6 +2502,7 @@
     "Enable {{parameter}}": "啟用 {{parameter}}",
     "Enable 2FA": "啟用 2FA",
     "Enable All": "啟用全部",
+    "Enable another channel that supports this model to add more backups.": "暫無可新增的備用渠道。請先啟用另一條支援此模型的渠道。",
     "Enable check-in feature": "啟用簽到功能",
     "Enable custom task plugins": "啟用自訂任務外掛",
     "Enable Data Dashboard": "啟用數據儀表板",

@@ -18,18 +18,24 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -254,8 +260,38 @@ function ModelChannelChoices({
           </SelectContent>
         </Select>
       </div>
-      <fieldset className='grid gap-2'>
-        <legend className='mb-2 font-medium'>{t('Backup channels')}</legend>
+      <section className='grid gap-2' aria-labelledby={`${id}-backups`}>
+        <div className='flex flex-wrap items-center justify-between gap-2'>
+          <h3 id={`${id}-backups`} className='font-medium'>
+            {t('Backup channels')}
+          </h3>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={pending || !validPrimary || available.length === 0}
+              render={<Button type='button' variant='outline' size='sm' />}
+            >
+              <Plus aria-hidden='true' />
+              {t('Add backup channel')}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align='end'
+              className='domestic-channel-popup w-max max-w-[min(20rem,90vw)]'
+            >
+              <DropdownMenuGroup>
+                {available.map(({ value, label }) => (
+                  <DropdownMenuItem
+                    key={value}
+                    onClick={() =>
+                      setBackups((current) => [...current, Number(value)])
+                    }
+                  >
+                    {label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
         {backups.length > 0 && (
           <ol className='grid gap-1'>
             {backups.map((channelId, index) => {
@@ -314,41 +350,14 @@ function ModelChannelChoices({
             })}
           </ol>
         )}
-        {validPrimary && available.length > 0 && (
-          <Select
-            items={available}
-            value={null}
-            disabled={pending}
-            onValueChange={(value) => {
-              if (value) setBackups((current) => [...current, Number(value)])
-            }}
-          >
-            <SelectTrigger
-              aria-label={t('Add backup channel')}
-              className='w-full'
-            >
-              <SelectValue placeholder={t('Add backup channel')} />
-            </SelectTrigger>
-            <SelectContent
-              className='domestic-channel-popup'
-              alignItemWithTrigger={false}
-            >
-              <SelectGroup>
-                {available.map(({ value, label }) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        )}
-        {validPrimary && available.length === 0 && backups.length === 0 && (
+        {validPrimary && available.length === 0 && (
           <p className='text-muted-foreground text-sm'>
-            {t('No backup channel available')}
+            {t(
+              'Enable another channel that supports this model to add more backups.'
+            )}
           </p>
         )}
-      </fieldset>
+      </section>
       {row.primary_id > 0 && (
         <Button
           type='button'
@@ -363,21 +372,26 @@ function ModelChannelChoices({
         </Button>
       )}
       <DialogFooter>
-        <Button
-          type='button'
-          variant='outline'
-          disabled={pending}
-          onClick={onClose}
-        >
-          {t('Cancel')}
-        </Button>
-        <Button
-          type='submit'
-          className='dc-primary'
-          disabled={pending || !canSave}
-        >
-          {t('Save changes')}
-        </Button>
+        <div className='grid grid-cols-2 gap-2'>
+          <Button
+            type='button'
+            variant='outline'
+            size='lg'
+            className='min-w-24 rounded-[6px]'
+            disabled={pending}
+            onClick={onClose}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            type='submit'
+            size='lg'
+            className='dc-primary min-w-24'
+            disabled={pending || !canSave}
+          >
+            {t('Save changes')}
+          </Button>
+        </div>
       </DialogFooter>
     </form>
   )

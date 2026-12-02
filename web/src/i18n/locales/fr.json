@@ -2502,6 +2502,7 @@
     "Enable {{parameter}}": "Activer {{parameter}}",
     "Enable 2FA": "Activer 2FA",
     "Enable All": "Tout activer",
+    "Enable another channel that supports this model to add more backups.": "Activez un autre canal compatible avec ce modèle pour ajouter un canal de secours.",
     "Enable check-in feature": "Activer la fonction de connexion",
     "Enable custom task plugins": "Activer les plugins de tâches personnalisés",
     "Enable Data Dashboard": "Activer le tableau de bord des données",

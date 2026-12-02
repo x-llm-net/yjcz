@@ -2502,6 +2502,7 @@
     "Enable {{parameter}}": "{{parameter}}を有効化",
     "Enable 2FA": "2FA を有効にする",
     "Enable All": "すべて有効にする",
+    "Enable another channel that supports this model to add more backups.": "予備を追加するには、このモデルに対応する別のチャネルを有効にしてください。",
     "Enable check-in feature": "チェックイン機能を有効にする",
     "Enable custom task plugins": "カスタムタスクプラグインを有効化",
     "Enable Data Dashboard": "データダッシュボードを有効にする",

@@ -612,16 +612,25 @@ test('model routing saves and clears ordered backup channels for the selected mo
     await screen.findByRole('option', { name: 'Primary fixture' })
   )
   await user.click(
-    dialog.getByRole('combobox', { name: /Add backup channel|添加备用渠道/ })
+    dialog.getByRole('button', { name: /Add backup channel|添加备用渠道/ })
   )
-  expect(screen.queryByRole('option', { name: 'Primary fixture' })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: 'Primary fixture' })).toBeNull()
   await user.click(
-    await screen.findByRole('option', { name: 'Backup fixture' })
+    await screen.findByRole('menuitem', { name: 'Backup fixture' })
   )
   await user.click(
-    dialog.getByRole('combobox', { name: /Add backup channel|添加备用渠道/ })
+    dialog.getByRole('button', { name: /Add backup channel|添加备用渠道/ })
   )
-  await user.click(await screen.findByRole('option', { name: 'Second backup' }))
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Second backup' })
+  )
+  expect(
+    dialog.getByRole('button', { name: /Add backup channel|添加备用渠道/ })
+  ).toBeDisabled()
+  expect(
+    dialog.getByText(/Enable another channel|暂无可添加的备用渠道/)
+  ).toBeVisible()
+
   await user.click(
     dialog.getByRole('button', {
       name: /Move Second backup up|下移|上移 Second backup/,
