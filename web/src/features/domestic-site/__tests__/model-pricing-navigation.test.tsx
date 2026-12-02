@@ -567,7 +567,7 @@ test('creating a custom connection opens the saved channel connection test', asy
   ])
 })
 
-test('model routing saves and clears ordered backup channels for the selected model', async () => {
+test('model routing closes after saving and lists the configured route when reopened', async () => {
   await openPortal('/portal/account/channels')
   const get = transport.get.getMockImplementation()
   const endpoint = '/api/domestic/admin/model-routing'
@@ -586,6 +586,12 @@ test('model routing saves and clears ordered backup channels for the selected mo
                 { id: 33, name: 'Second backup' },
               ],
             },
+            {
+              model: pro,
+              primary_id: 0,
+              backup_ids: [],
+              channels: [{ id: 31, name: 'Primary fixture' }],
+            },
           ],
         },
       }
@@ -597,9 +603,10 @@ test('model routing saves and clears ordered backup channels for the selected mo
     return { data: { success: true, data: rule } }
   })
   const user = userEvent.setup()
-  await user.click(
-    await screen.findByRole('button', { name: /Model routing|模型路由/ })
-  )
+  const routingButton = await screen.findByRole('button', {
+    name: /Model routing|模型路由/,
+  })
+  await user.click(routingButton)
   const dialog = within(await screen.findByRole('dialog'))
   await user.click(
     await dialog.findByRole('combobox', { name: /^(Model|模型)$/ })
@@ -646,8 +653,22 @@ test('model routing saves and clears ordered backup channels for the selected mo
       backup_ids: [33, 32],
     })
   )
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+  await user.click(routingButton)
+  const overview = within(await screen.findByRole('dialog'))
+  const savedRoutes = within(
+    await overview.findByRole('region', {
+      name: /Configured model routes|已配置路由/,
+    })
+  )
+  expect(savedRoutes.getByText(chat)).toBeVisible()
+  expect(savedRoutes.queryByText(pro)).toBeNull()
+  expect(savedRoutes.getByText('Primary fixture')).toBeVisible()
+  expect(savedRoutes.getByText('Second backup → Backup fixture')).toBeVisible()
+  await user.click(savedRoutes.getByRole('button', { name: new RegExp(chat) }))
   await user.click(
-    await dialog.findByRole('button', {
+    await overview.findByRole('button', {
       name: /Restore default routing|恢复默认路由/,
     })
   )
@@ -658,6 +679,11 @@ test('model routing saves and clears ordered backup channels for the selected mo
       backup_ids: [],
     })
   )
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await user.click(routingButton)
+  expect(
+    await screen.findByText(/No model routes configured|暂无已配置的路由/)
+  ).toBeVisible()
 })
 
 test('a channel pricing error links to the affected model editor within the portal', async () => {

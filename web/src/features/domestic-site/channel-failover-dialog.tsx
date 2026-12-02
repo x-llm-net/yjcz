@@ -32,6 +32,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Empty, EmptyTitle } from '@/components/ui/empty'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -94,12 +95,18 @@ export function ModelRoutingDialog({
       )
       void client.invalidateQueries({ queryKey })
       toast.success(t('Saved successfully'))
+      onClose()
     },
     meta: { errorToast: false },
   })
   const rows = query.data ?? []
   const row = rows.find((item) => item.model === modelName)
   const modelOptions = rows.map(({ model }) => ({ value: model, label: model }))
+
+  function selectModel(name: string | null) {
+    setModelName(name ?? '')
+    save.reset()
+  }
 
   return (
     <ConsoleDialog
@@ -126,16 +133,18 @@ export function ModelRoutingDialog({
       )}
       {query.isSuccess && rows.length > 0 && (
         <div className='grid gap-4'>
+          <ConfiguredModelRoutes
+            routes={rows.filter((item) => item.primary_id > 0)}
+            pending={save.isPending}
+            onEdit={selectModel}
+          />
           <div className='grid gap-2'>
             <Label htmlFor={id}>{t('Model')}</Label>
             <Select
               items={modelOptions}
               value={modelName || null}
               disabled={save.isPending}
-              onValueChange={(value) => {
-                setModelName(value ?? '')
-                save.reset()
-              }}
+              onValueChange={selectModel}
             >
               <SelectTrigger id={id} className='w-full'>
                 <SelectValue placeholder={t('Select model')} />
@@ -169,6 +178,76 @@ export function ModelRoutingDialog({
         </div>
       )}
     </ConsoleDialog>
+  )
+}
+
+function ConfiguredModelRoutes(props: {
+  routes: ModelRouting[]
+  pending: boolean
+  onEdit: (name: string) => void
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+
+  return (
+    <section aria-labelledby={id} className='grid gap-2'>
+      <h3 id={id} className='font-medium'>
+        {t('Configured model routes')}
+      </h3>
+      {props.routes.length === 0 ? (
+        <Empty className='rounded-md border px-3 py-2'>
+          <EmptyTitle className='text-muted-foreground font-normal'>
+            {t('No model routes configured')}
+          </EmptyTitle>
+        </Empty>
+      ) : (
+        <ul className='max-h-48 divide-y overflow-y-auto rounded-md border'>
+          {props.routes.map((route) => {
+            const channelNames = new Map(
+              route.channels.map((channel) => [channel.id, channel.name])
+            )
+            const channelName = (channelId: number) =>
+              channelNames.get(channelId) ??
+              `#${channelId} · ${t('Channel unavailable')}`
+            const backups = route.backup_ids ?? []
+            return (
+              <li
+                key={route.model}
+                className='grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 p-3'
+              >
+                <div className='grid gap-1 wrap-anywhere'>
+                  <p className='font-medium'>{route.model}</p>
+                  <dl className='text-muted-foreground grid gap-1 text-xs'>
+                    <div className='flex items-baseline gap-2'>
+                      <dt className='shrink-0'>{t('Preferred channel')}</dt>
+                      <dd>{channelName(route.primary_id)}</dd>
+                    </div>
+                    <div className='flex items-baseline gap-2'>
+                      <dt className='shrink-0'>{t('Backup channels')}</dt>
+                      <dd>
+                        {backups.length > 0
+                          ? backups.map(channelName).join(' → ')
+                          : t('None')}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={props.pending}
+                  aria-label={t('Edit {{name}}', { name: route.model })}
+                  onClick={() => props.onEdit(route.model)}
+                >
+                  {t('Edit')}
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }
 
