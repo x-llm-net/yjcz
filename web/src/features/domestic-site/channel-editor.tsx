@@ -188,10 +188,9 @@ export function DomesticChannelEditor(props: DomesticChannelEditorProps) {
   )
   const [routesOpen, setRoutesOpen] = useState(false)
   const [enteredURL, setEnteredURL] = useState(channel?.base_url ?? '')
-  const providerOptions = domesticChannelOptions.map((value) => ({
-    value,
-    label: t(domesticChannelPresets[value].label),
-  }))
+  const providerOptions = domesticChannelOptions
+    .filter((value) => value !== 'gateway' || preset === 'gateway')
+    .map((value) => ({ value, label: t(domesticChannelPresets[value].label) }))
   const supplierOptions = providerOptions.filter(
     (option) => option.value !== 'gateway' && option.value !== 'custom'
   )

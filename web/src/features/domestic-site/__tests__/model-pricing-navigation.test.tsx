@@ -426,7 +426,7 @@ test('a super administrator can price models from a disabled channel in the port
   )
 })
 
-test('the domestic channel editor exposes supplier presets and both custom options', async () => {
+test('the domestic channel editor exposes supplier presets and custom connection', async () => {
   await openPortal('/portal/account/channels')
   const user = userEvent.setup()
   await user.click(
@@ -435,11 +435,11 @@ test('the domestic channel editor exposes supplier presets and both custom optio
   const editor = within(await screen.findByRole('dialog'))
   await user.click(editor.getByRole('combobox', { name: /Provider|提供商/ }))
   const providers = within(await screen.findByRole('listbox'))
-  expect(providers.getAllByRole('option')).toHaveLength(14)
+  expect(providers.getAllByRole('option')).toHaveLength(13)
   expect(providers.getByRole('option', { name: 'DeepSeek' })).toBeVisible()
   expect(
-    providers.getByRole('option', { name: /Compatible Gateway|兼容网关/ })
-  ).toBeVisible()
+    providers.queryByRole('option', { name: /Compatible Gateway|兼容网关/ })
+  ).not.toBeInTheDocument()
   await user.click(
     providers.getByRole('option', { name: /Custom connection|自定义连接/ })
   )
@@ -524,7 +524,7 @@ test('marking a channel as backup updates only its priority', async () => {
   )
 })
 
-test('creating a compatible gateway opens the saved channel connection test', async () => {
+test('creating a custom connection opens the saved channel connection test', async () => {
   await openPortal('/portal/account/channels')
   const get = transport.get.getMockImplementation()
   transport.get.mockImplementation(async (url, config) => {
@@ -534,8 +534,8 @@ test('creating a compatible gateway opens the saved channel connection test', as
           success: true,
           data: {
             id: 47,
-            name: 'Local gateway',
-            type: 60,
+            name: 'Local custom connection',
+            type: 58,
             status: 2,
             models: chat,
           },
@@ -554,12 +554,11 @@ test('creating a compatible gateway opens the saved channel connection test', as
   const editor = within(await screen.findByRole('dialog'))
   await user.click(editor.getByRole('combobox', { name: /Provider|提供商/ }))
   await user.click(
-    await screen.findByRole('option', { name: /Compatible Gateway|兼容网关/ })
+    await screen.findByRole('option', { name: /Custom connection|自定义连接/ })
   )
-  expect(editor.getByText(/same API path|相同的 API 路径/)).toBeVisible()
   await user.type(
     editor.getByRole('textbox', { name: /Channel Name|渠道名称/ }),
-    'Local gateway'
+    'Local custom connection'
   )
   await user.type(
     editor.getByRole('textbox', { name: /Base URL|API 地址/ }),
@@ -574,13 +573,13 @@ test('creating a compatible gateway opens the saved channel connection test', as
     editor.getByRole('button', { name: /Create and test|创建并测试/ })
   )
   expect(
-    await screen.findByRole('dialog', { name: /Local gateway/ })
+    await screen.findByRole('dialog', { name: /Local custom connection/ })
   ).toBeVisible()
   expect(transport.post.mock.calls[0]?.slice(0, 2)).toEqual([
     '/api/channel',
     {
       mode: 'single',
-      channel: expect.objectContaining({ type: 60, status: 2, models: chat }),
+      channel: expect.objectContaining({ type: 58, status: 2, models: chat }),
     },
   ])
 })
