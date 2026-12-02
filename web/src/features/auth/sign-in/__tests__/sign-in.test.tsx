@@ -60,9 +60,10 @@ test.each([true, false])(
     expect(
       main.getByRole('heading', { level: 1, name: 'Sign in' })
     ).toBeVisible()
-    expect(
-      screen.getByRole('link', { name: 'Domestic AI Platform' })
-    ).toHaveAttribute('href', '/portal')
+    expect(screen.getByRole('link', { name: '云极创智' })).toHaveAttribute(
+      'href',
+      '/portal'
+    )
     expect(
       main.getByRole('textbox', { name: 'Username or Email' })
     ).toBeVisible()

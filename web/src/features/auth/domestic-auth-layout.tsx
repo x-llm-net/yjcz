@@ -20,6 +20,8 @@ import { Link } from '@tanstack/react-router'
 import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { DomesticBrand } from '@/features/domestic-site/brand'
+
 import '@/features/domestic-site/auth-page.css'
 import '@/features/domestic-site/portal-shell.css'
 import './domestic-auth-layout.css'
@@ -36,10 +38,7 @@ export function DomesticAuthLayout(props: {
       <header className='domestic-topbar'>
         <div className='domestic-topbar-content'>
           <Link to='/portal' className='domestic-brand'>
-            <span className='domestic-mark' aria-hidden='true'>
-              <span />
-            </span>
-            {t('Domestic AI Platform')}
+            <DomesticBrand />
           </Link>
         </div>
       </header>

@@ -49,6 +49,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DomesticAuthPage } from './auth-page'
+import { DomesticBrand, domesticBrandName } from './brand'
 import { ConsoleAccountContext } from './console-account-context'
 import { DomesticConsolePages } from './console-pages'
 import { getDomesticPreview } from './demo-access'
@@ -145,12 +146,7 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
       <header className='domestic-topbar'>
         <div className='domestic-topbar-content'>
           <a className='domestic-brand' href='/portal'>
-            <span className='domestic-mark' aria-hidden='true'>
-              <span />
-            </span>
-            <span>
-              {t('Domestic AI Platform', { defaultValue: '国产模型开放平台' })}
-            </span>
+            <DomesticBrand />
           </a>
           <nav className='domestic-top-nav' aria-label={t('Navigation')}>
             {nav
@@ -247,9 +243,7 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
       {children ?? <Outlet />}
       {!console && (
         <footer className='domestic-footer'>
-          <span>
-            {t('Domestic AI Platform', { defaultValue: '国产模型开放平台' })}
-          </span>
+          <span>{domesticBrandName}</span>
           <div className='domestic-footer-links'>
             <a href='/user-agreement'>{t('User Agreement')}</a>
             <a href='/privacy-policy'>{t('Privacy Policy')}</a>

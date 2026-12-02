@@ -26,6 +26,13 @@ test('the portal entry returns users to the customer console after sign-in', asy
   await router.load()
   render(<RouterProvider router={router} />)
 
+  const brand = await screen.findByRole('link', { name: '云极创智' })
+  expect(brand).toHaveAttribute('href', '/portal')
+  expect(brand.querySelector('img')).toHaveAttribute(
+    'src',
+    '/yunjichuangzhi-mark.png'
+  )
+
   expect(
     await screen.findByRole('button', { name: /Get started|立即开始/ })
   ).toHaveAttribute('href', '/sign-in?redirect=%2Fportal%2Faccount')

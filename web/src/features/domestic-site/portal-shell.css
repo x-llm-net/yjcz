@@ -116,21 +116,10 @@
 }
 
 .domestic-mark {
-  display: grid;
-  width: 24px;
+  width: 36px;
   height: 24px;
-  transform: rotate(-12deg);
-  place-items: center;
-  border-radius: 6px;
-  background: var(--domestic-accent);
-}
-
-.domestic-mark > span {
-  width: 10px;
-  height: 10px;
-  border: 2px solid white;
-  border-radius: 2px;
-  transform: rotate(30deg);
+  flex: none;
+  object-fit: contain;
 }
 
 .domestic-top-nav {
