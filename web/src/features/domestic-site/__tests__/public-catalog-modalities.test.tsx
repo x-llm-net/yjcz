@@ -115,6 +115,9 @@ test('model details show the activity copy and discounted tiers while a promotio
   expect(
     screen.getByText('Launch week pricing for all accounts.')
   ).toBeVisible()
+  expect(
+    screen.getByText('Public promotion price is 50% of the regular price.')
+  ).toBeVisible()
   expect(within(peak).getByText('$1.0000')).toBeVisible()
   expect(within(peak).getByText('$3.0000')).toBeVisible()
 

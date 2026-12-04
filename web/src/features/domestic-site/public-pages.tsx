@@ -472,7 +472,7 @@ function ModelPage(props: {
               <p className='whitespace-pre-line'>{promotion.description}</p>
             )}
             <p>
-              {t('All accounts pay {{rate}} of the list price.', {
+              {t('Public promotion price is {{rate}} of the regular price.', {
                 rate: new Intl.NumberFormat(locale, {
                   style: 'percent',
                   maximumFractionDigits: 2,

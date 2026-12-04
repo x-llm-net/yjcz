@@ -187,6 +187,7 @@ export function usePublicModels() {
       return requireServerSuccess(data).data ?? []
     },
     staleTime: 60_000,
+    refetchOnWindowFocus: 'always',
     refetchInterval: (query) => {
       const now = Date.now()
       const ends = (query.state.data ?? []).flatMap((row) => {
