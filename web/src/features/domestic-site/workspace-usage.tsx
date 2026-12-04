@@ -193,10 +193,7 @@ function BillingMonths(props: {
   userId: number
   path: string
   currentMonth: string
-  selectedMonth: string
   canRead: boolean
-  onSelect: (month: string) => void
-  onViewDetails: () => void
 }) {
   const { t } = useTranslation()
   const previousMonth = dayjs(`${props.currentMonth}-01`)
@@ -261,16 +258,6 @@ function BillingMonths(props: {
       <div className='dc-bills-section'>
         <h2>{t('Monthly statements')}</h2>
         <Panel className='dc-bills-monthly'>
-          <div className='dc-bills-toolbar'>
-            <label className='dc-bills-month'>
-              <span>{t('Billing month')}</span>
-              <Input
-                type='month'
-                value={props.selectedMonth}
-                onChange={(event) => props.onSelect(event.target.value)}
-              />
-            </label>
-          </div>
           {monthly.isPending && props.canRead && (
             <p role='status' className='dc-bills-note'>
               {t('Loading…')}
@@ -302,7 +289,6 @@ function BillingMonths(props: {
                     <TableHead>{t('Charges')}</TableHead>
                     <TableHead>{t('Refunds')}</TableHead>
                     <TableHead>{t('Net charges')}</TableHead>
-                    <TableHead>{t('Actions')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -316,18 +302,6 @@ function BillingMonths(props: {
                         {formatLogQuota(totals.refunded_quota)}
                       </TableCell>
                       <TableCell>{formatLogQuota(totals.net_quota)}</TableCell>
-                      <TableCell>
-                        <Button
-                          size='sm'
-                          variant='link'
-                          onClick={() => {
-                            props.onSelect(month)
-                            props.onViewDetails()
-                          }}
-                        >
-                          {t('View details')}
-                        </Button>
-                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -489,7 +463,6 @@ export function DomesticWorkspaceUsage(props: {
   const end = report?.end ?? defaultEnd
   const startInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLSelectElement>(null)
-  const billingDetails = useRef<HTMLHeadingElement>(null)
   const [pageSize, setPageSize] = useState(20)
   const projectNames = new Map(
     projects.map((item) => [
@@ -819,25 +792,12 @@ export function DomesticWorkspaceUsage(props: {
           userId={props.userId}
           path={path}
           currentMonth={monthLabel(now)}
-          selectedMonth={billingMonth}
           canRead={canRead}
-          onSelect={(month) => {
-            const firstDay = month ? `${month}-01` : ''
-            setReport({
-              start: firstDay,
-              end: firstDay
-                ? dayjs(firstDay).endOf('month').format('YYYY-MM-DD')
-                : '',
-            })
-          }}
-          onViewDetails={() => billingDetails.current?.focus()}
         />
       )}
       {!usageMode && (
         <div className='dc-bills-details-heading'>
-          <h2 ref={billingDetails} tabIndex={-1}>
-            {t('Consumption details')}
-          </h2>
+          <h2>{t('Consumption details')}</h2>
           <div className='dc-bills-details-actions'>
             {liveBills && usage.isSuccess && (
               <span>

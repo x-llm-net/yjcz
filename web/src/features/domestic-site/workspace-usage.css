@@ -97,22 +97,8 @@
   box-shadow: 0 1px 3px #1322390b;
 }
 
-.dc-bills-monthly > .dc-bills-note,
-.dc-bills-toolbar {
+.dc-bills-monthly > .dc-bills-note {
   padding: 10px 12px;
-}
-
-.dc-bills-month {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.dc-bills-month input {
-  width: auto;
-  max-width: 100%;
 }
 
 .dc-bills .dc-bills-filters {

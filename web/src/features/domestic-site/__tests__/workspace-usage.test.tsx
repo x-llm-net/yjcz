@@ -400,8 +400,18 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
       <DomesticWorkspaceUsage userId={5} mode='bills' />
     </QueryClientProvider>
   )
-  const month = await screen.findByLabelText('Billing month')
-  expect(month).toHaveValue('2028-03')
+  const monthly = await screen.findByRole('table', {
+    name: 'Monthly statements',
+  })
+  expect(within(monthly).getByRole('row', { name: /2028\/03/ })).toBeVisible()
+  expect(within(monthly).getByRole('row', { name: /2028\/02/ })).toBeVisible()
+  expect(
+    within(monthly).queryByRole('columnheader', { name: 'Actions' })
+  ).not.toBeInTheDocument()
+  expect(
+    within(monthly).queryByRole('button', { name: 'View details' })
+  ).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Billing month')).not.toBeInTheDocument()
   expect(await screen.findByLabelText('Start')).toHaveValue('2028-03-01')
   expect(screen.getByLabelText('End')).toHaveValue('2028-03-31')
   const request = await screen.findByText(requestId)
@@ -415,7 +425,12 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   expect(
     screen.getByText('Totals update as charges and refunds are recorded.')
   ).toBeVisible()
-  fireEvent.change(month, { target: { value: '2028-02' } })
+  fireEvent.change(screen.getByLabelText('Start'), {
+    target: { value: '2028-02-01' },
+  })
+  fireEvent.change(screen.getByLabelText('End'), {
+    target: { value: '2028-02-29' },
+  })
   expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
   expect(screen.getByLabelText('End')).toHaveValue('2028-02-29')
   await waitFor(() =>
@@ -426,6 +441,7 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
           start_timestamp: Date.parse('2028-01-31T16:00:00Z') / 1000,
           end_timestamp: Date.parse('2028-02-29T16:00:00Z') / 1000,
           page: 1,
+          page_size: 20,
         }),
       })
     )
@@ -433,7 +449,6 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   fireEvent.change(screen.getByLabelText('End'), {
     target: { value: '2028-02-18' },
   })
-  expect(month).toHaveValue('')
   view.rerender(
     <QueryClientProvider client={client}>
       <DomesticWorkspaceUsage userId={5} mode='usage' />
@@ -448,10 +463,7 @@ test('billing defaults to the current Beijing month and keeps custom dates separ
   )
   expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
   expect(screen.getByLabelText('End')).toHaveValue('2028-02-18')
-  const restoredMonth = screen.getByLabelText('Billing month')
-  fireEvent.change(restoredMonth, { target: { value: '2028-12' } })
-  expect(screen.getByLabelText('End')).toHaveValue('2028-12-31')
-  fireEvent.change(restoredMonth, { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Clear dates' }))
   expect(screen.getByLabelText('Start')).toHaveValue('')
   expect(screen.getByLabelText('End')).toHaveValue('')
 })
@@ -519,8 +531,11 @@ test('the project summary drills into a bill while retaining the accounting mont
       <DomesticWorkspaceUsage userId={8} mode='bills' />
     </QueryClientProvider>
   )
-  fireEvent.change(await screen.findByLabelText('Billing month'), {
-    target: { value: '2028-02' },
+  fireEvent.change(await screen.findByLabelText('Start'), {
+    target: { value: '2028-02-01' },
+  })
+  fireEvent.change(screen.getByLabelText('End'), {
+    target: { value: '2028-02-29' },
   })
   const summary = await screen.findByRole('table', { name: 'Project summary' })
   const row = within(summary).getByRole('row', { name: /Production/ })
@@ -836,8 +851,11 @@ test('applied member, key, model and receipt filters constrain totals, rows and 
     fireEvent.change(await screen.findByLabelText('Project'), {
       target: { value: '21' },
     })
-    fireEvent.change(screen.getByLabelText('Billing month'), {
-      target: { value: '2028-02' },
+    fireEvent.change(screen.getByLabelText('Start'), {
+      target: { value: '2028-02-01' },
+    })
+    fireEvent.change(screen.getByLabelText('End'), {
+      target: { value: '2028-02-29' },
     })
     const button = screen.getByRole('button', { name: /CSV/ })
     await waitFor(() => expect(button).toBeEnabled())
@@ -914,7 +932,8 @@ test('applied member, key, model and receipt filters constrain totals, rows and 
       )
     )
     expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('21')
-    expect(screen.getByLabelText('Billing month')).toHaveValue('2028-02')
+    expect(screen.getByLabelText('Start')).toHaveValue('2028-02-01')
+    expect(screen.getByLabelText('End')).toHaveValue('2028-02-29')
     expect(screen.getByRole('combobox', { name: 'Member' })).toHaveValue('0')
     expect(screen.getByRole('combobox', { name: 'API Key' })).toHaveValue('0')
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('')
