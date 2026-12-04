@@ -41,6 +41,8 @@ type domesticCatalogModel struct {
 	AudioCompletionRatio   *float64                `json:"audio_completion_ratio,omitempty"`
 	BillingMode            string                  `json:"billing_mode,omitempty"`
 	BillingExpr            string                  `json:"billing_expr,omitempty"`
+
+	Promotion *model.DomesticPublicModelPromotion `json:"promotion,omitempty"`
 }
 
 func GetDomesticCatalog(c *gin.Context) {
@@ -58,6 +60,25 @@ func GetDomesticCatalog(c *gin.Context) {
 		common.SysError("domestic catalog endpoints: " + err.Error())
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false})
 		return
+	}
+	if len(result) > 0 {
+		campaigns, err := model.ActiveDomesticModelPromotions(model.DB.WithContext(c.Request.Context()), common.GetTimestamp())
+		if err != nil {
+			common.SysError("domestic catalog model promotions: " + err.Error())
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false})
+			return
+		}
+		best := make(map[string]*model.DomesticPublicModelPromotion)
+		for i := range campaigns {
+			for _, name := range campaigns[i].ModelNames {
+				if best[name] == nil {
+					best[name] = &campaigns[i].DomesticPublicModelPromotion
+				}
+			}
+		}
+		for i := range result {
+			result[i].Promotion = best[result[i].ModelName]
+		}
 	}
 	slices.SortFunc(result, func(a, b domesticCatalogModel) int { return cmp.Compare(a.ModelName, b.ModelName) })
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})

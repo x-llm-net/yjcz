@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next'
 
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 
-import type { PublicModel } from './public-models'
+import { publicModelPriceMultiplier, type PublicModel } from './public-models'
 
 function mediaUnitPrice(usd: number) {
   return formatBillingCurrencyFromUSD(usd, {
@@ -35,6 +35,7 @@ export function PublicMediaPrices(props: {
   compact?: boolean
 }) {
   const { t } = useTranslation()
+  const multiplier = publicModelPriceMultiplier(props.record)
   const labels = {
     output_image: t('Per successful image'),
     output_video: t('Per delivered video second'),
@@ -64,7 +65,7 @@ export function PublicMediaPrices(props: {
     }
     return (
       <span>
-        {labels[first.kind]} · {mediaUnitPrice(first.usd_per_unit)}
+        {labels[first.kind]} · {mediaUnitPrice(first.usd_per_unit * multiplier)}
       </span>
     )
   }
@@ -103,7 +104,7 @@ export function PublicMediaPrices(props: {
               )}
             </dt>
             <dd className='font-semibold'>
-              {mediaUnitPrice(row.usd_per_unit)}
+              {mediaUnitPrice(row.usd_per_unit * multiplier)}
             </dd>
           </div>
         )

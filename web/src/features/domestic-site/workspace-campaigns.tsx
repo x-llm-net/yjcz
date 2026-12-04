@@ -1,12 +1,20 @@
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { defaultStringifySearch } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Table,
@@ -16,6 +24,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
+import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import {
@@ -26,6 +37,11 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { money } from './console-data'
 import { ConsoleDialog, FormActions, PageTitle } from './console-ui'
+import {
+  modelPromotionSchema,
+  type PromotionFields,
+} from './lib/model-promotion-schema'
+import { usePublicModels } from './public-models'
 
 import './console-pages.css'
 
@@ -64,9 +80,47 @@ type Fields = {
   end: string
 }
 const campaignsUrl = '/api/domestic/admin/campaigns'
+const promotionsUrl = `${campaignsUrl}/model-promotions`
+
+type ModelPromotion = Pick<
+  Campaign,
+  'id' | 'title' | 'starts_at' | 'ends_at' | 'enabled'
+> & {
+  description: string
+  model_names: string[]
+  basis_points: number
+}
+type ModelPromotionInput = Omit<ModelPromotion, 'id' | 'enabled'>
 
 function beijingDateTime(seconds: number) {
   return new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 16)
+}
+
+function useCampaignClock(
+  items: Pick<Campaign, 'starts_at' | 'ends_at'>[] | undefined,
+  updatedAt: number
+) {
+  const [lastTick, setLastTick] = useState(() => Date.now())
+  const now = Math.max(lastTick, updatedAt) / 1000
+  useEffect(() => {
+    const boundaries = items?.flatMap((campaign) => [
+      campaign.starts_at,
+      campaign.ends_at,
+    ])
+    const next = Math.min(
+      ...(boundaries ?? []).filter((boundary) => boundary > now)
+    )
+    if (!Number.isFinite(next)) return
+    const updateTime = () => setLastTick(Date.now())
+    const delay = Math.min(Math.max(0, next * 1000 - Date.now()), 2 ** 31 - 1)
+    const timer = window.setTimeout(updateTime, delay)
+    document.addEventListener('visibilitychange', updateTime)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', updateTime)
+    }
+  }, [items, now])
+  return now
 }
 
 function useCampaignPage<T>(
@@ -184,7 +238,22 @@ export function DomesticCampaigns() {
   if (user?.role !== ROLE.SUPER_ADMIN) {
     return <p role='alert'>{t('Super administrator access required')}</p>
   }
-  return <CampaignWorkspace key={user.id} userId={user.id} />
+  return (
+    <Tabs key={user.id} defaultValue='signup'>
+      <TabsList aria-label={t('Campaign management')} className='mb-3'>
+        <TabsTrigger value='signup'>{t('Registration activities')}</TabsTrigger>
+        <TabsTrigger value='model-discount'>
+          {t('Model discount activities')}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value='signup'>
+        <CampaignWorkspace userId={user.id} />
+      </TabsContent>
+      <TabsContent value='model-discount'>
+        <ModelPromotionWorkspace userId={user.id} />
+      </TabsContent>
+    </Tabs>
+  )
 }
 
 function CampaignWorkspace({ userId }: { userId: number }) {
@@ -195,7 +264,6 @@ function CampaignWorkspace({ userId }: { userId: number }) {
   const [selected, setSelected] = useState<Pick<Campaign, 'id' | 'code'>>()
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState('')
-  const [lastTick, setLastTick] = useState(() => Date.now())
   const {
     register,
     handleSubmit,
@@ -209,26 +277,7 @@ function CampaignWorkspace({ userId }: { userId: number }) {
     campaignPage.page,
     campaignPage.size
   )
-  const campaignItems = campaigns.data?.items
-  const now = Math.max(lastTick, campaigns.dataUpdatedAt) / 1000
-  useEffect(() => {
-    const boundaries = campaignItems?.flatMap((campaign) => [
-      campaign.starts_at,
-      campaign.ends_at,
-    ])
-    const next = Math.min(
-      ...(boundaries ?? []).filter((boundary) => boundary > now)
-    )
-    if (!Number.isFinite(next)) return
-    const updateTime = () => setLastTick(Date.now())
-    const delay = Math.min(Math.max(0, next * 1000 - Date.now()), 2 ** 31 - 1)
-    const timer = window.setTimeout(updateTime, delay)
-    document.addEventListener('visibilitychange', updateTime)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange', updateTime)
-    }
-  }, [campaignItems, now])
+  const now = useCampaignClock(campaigns.data?.items, campaigns.dataUpdatedAt)
   const grants = useCampaignPage<Grant>(
     userId,
     `${campaignsUrl}/grants`,
@@ -539,5 +588,358 @@ function CampaignWorkspace({ userId }: { userId: number }) {
         </form>
       </ConsoleDialog>
     </main>
+  )
+}
+
+function ModelPromotionWorkspace({ userId }: { userId: number }) {
+  const { t, i18n } = useTranslation()
+  const client = useQueryClient()
+  const [page, setPage] = useState({ page: 1, size: 20 })
+  const [edit, setEdit] = useState<ModelPromotion | 'new'>()
+  const campaigns = useCampaignPage<ModelPromotion>(
+    userId,
+    promotionsUrl,
+    page.page,
+    page.size
+  )
+  const now = useCampaignClock(campaigns.data?.items, campaigns.dataUpdatedAt)
+  const percent = new Intl.NumberFormat(
+    toIntlLocale(i18n.resolvedLanguage || i18n.language),
+    {
+      style: 'percent',
+      maximumFractionDigits: 2,
+    }
+  )
+
+  async function refresh() {
+    await Promise.all([
+      client.invalidateQueries({
+        queryKey: ['domestic-campaign-admin', userId, promotionsUrl],
+      }),
+      client.invalidateQueries({ queryKey: ['domestic-public-catalog'] }),
+      client.invalidateQueries({
+        queryKey: ['domestic-account-model-discount'],
+      }),
+    ])
+  }
+
+  const save = useMutation({
+    mutationFn: async (fields: ModelPromotionInput) => {
+      const requestOptions = { skipErrorHandler: true }
+      const response =
+        edit && edit !== 'new'
+          ? await api.put<Result<null>>(
+              `${promotionsUrl}/${edit.id}`,
+              fields,
+              requestOptions
+            )
+          : await api.post<Result<null>>(promotionsUrl, fields, requestOptions)
+      requireServerSuccess(response.data)
+    },
+    onSuccess: async () => {
+      if (edit === 'new') setPage((current) => ({ ...current, page: 1 }))
+      setEdit(undefined)
+      await refresh()
+    },
+  })
+  const toggle = useMutation({
+    mutationFn: async (campaign: ModelPromotion) => {
+      const { data } = await api.patch<Result<null>>(
+        `${promotionsUrl}/${campaign.id}`,
+        { enabled: !campaign.enabled },
+        { skipErrorHandler: true }
+      )
+      requireServerSuccess(data)
+    },
+    onSuccess: refresh,
+  })
+
+  return (
+    <main className='dc'>
+      <PageTitle title={t('Model discount activities')}>
+        <Button
+          className='dc-primary'
+          onClick={() => {
+            save.reset()
+            setEdit('new')
+          }}
+        >
+          <Plus aria-hidden='true' />
+          {t('Create activity')}
+        </Button>
+      </PageTitle>
+      {campaigns.isPending && <p role='status'>{t('Loading…')}</p>}
+      {campaigns.isError && (
+        <p role='alert'>
+          {getServerErrorMessage(campaigns.error)}{' '}
+          <Button
+            size='sm'
+            variant='outline'
+            onClick={() => void campaigns.refetch()}
+          >
+            {t('Retry')}
+          </Button>
+        </p>
+      )}
+      {toggle.error && (
+        <p role='alert'>{getServerErrorMessage(toggle.error)}</p>
+      )}
+      {campaigns.data && (
+        <CampaignTable
+          label={t('Model discount activities')}
+          columns={[
+            t('Activity'),
+            t('Models'),
+            t('Percent of list price'),
+            t('Period (Beijing time)'),
+            t('Status'),
+            t('Actions'),
+          ]}
+          rows={campaigns.data}
+          empty={t('No activities')}
+          setPage={setPage}
+          cells={(campaign) => {
+            const ended = campaign.ends_at <= now
+            let status = t('Active')
+            if (ended) status = t('Ended')
+            else if (!campaign.enabled) status = t('Paused')
+            else if (campaign.starts_at > now) status = t('Upcoming')
+            return [
+              campaign.title,
+              <span
+                key='models'
+                className='block max-w-52 [overflow-wrap:anywhere] whitespace-normal'
+              >
+                {campaign.model_names.join(', ')}
+              </span>,
+              percent.format(campaign.basis_points / 10000),
+              <span key='period' className='dc-period'>
+                {beijingDateTime(campaign.starts_at).replace('T', ' ')}
+                <br />
+                {beijingDateTime(campaign.ends_at).replace('T', ' ')}
+              </span>,
+              status,
+              <div key='actions' className='dc-actions'>
+                {!ended && (
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    disabled={toggle.isPending}
+                    onClick={() => toggle.mutate(campaign)}
+                  >
+                    {campaign.enabled ? t('Pause') : t('Enable')}
+                  </Button>
+                )}
+                {!ended && (
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() => {
+                      save.reset()
+                      setEdit(campaign)
+                    }}
+                  >
+                    {t('Edit')}
+                  </Button>
+                )}
+              </div>,
+            ]
+          }}
+        />
+      )}
+      {edit && (
+        <ModelPromotionEditor
+          campaign={edit === 'new' ? undefined : edit}
+          pending={save.isPending}
+          error={save.error}
+          submit={(input) => save.mutate(input)}
+          close={() => {
+            if (!save.isPending) setEdit(undefined)
+          }}
+        />
+      )}
+    </main>
+  )
+}
+
+function ModelPromotionEditor(props: {
+  campaign?: ModelPromotion
+  error: unknown
+  pending: boolean
+  submit: (fields: ModelPromotionInput) => void
+  close: () => void
+}) {
+  const { t } = useTranslation()
+  const campaign = props.campaign
+  const now = Date.now() / 1000
+  const models = usePublicModels()
+  const {
+    control,
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors },
+  } = useForm<PromotionFields>({
+    resolver: zodResolver(modelPromotionSchema(t)),
+    defaultValues: {
+      title: campaign?.title ?? '',
+      description: campaign?.description ?? '',
+      model_names: campaign?.model_names ?? [],
+      percent: campaign ? String(campaign.basis_points / 100) : '',
+      start: beijingDateTime(campaign?.starts_at ?? now),
+      end: campaign ? beijingDateTime(campaign.ends_at) : '',
+    },
+  })
+  const modelOptions = models.preview
+    ? []
+    : models.models.map((model) => ({ value: model.id, label: model.id }))
+  const submit = handleSubmit((fields) => {
+    const start = Date.parse(`${fields.start}+08:00`) / 1000
+    const end = Date.parse(`${fields.end}+08:00`) / 1000
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      end <= start ||
+      end <= Date.now() / 1000
+    ) {
+      setError('end', { message: t('Invalid campaign settings') })
+      return
+    }
+    props.submit({
+      title: fields.title,
+      description: fields.description,
+      model_names: fields.model_names,
+      basis_points: Math.round(Number(fields.percent) * 100),
+      starts_at: start,
+      ends_at: end,
+    })
+  })
+
+  return (
+    <ConsoleDialog
+      open
+      title={campaign ? t('Edit activity') : t('Create activity')}
+      close={props.close}
+    >
+      <form onSubmit={submit}>
+        <FieldGroup className='gap-3'>
+          <Field>
+            <FieldLabel htmlFor='promotion-title'>
+              {t('Activity name')}
+            </FieldLabel>
+            <Input
+              id='promotion-title'
+              required
+              maxLength={100}
+              aria-invalid={!!errors.title}
+              {...register('title')}
+            />
+            {errors.title && <FieldError>{errors.title.message}</FieldError>}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor='promotion-description'>
+              {t('Public activity description')}
+            </FieldLabel>
+            <Textarea
+              id='promotion-description'
+              maxLength={500}
+              aria-invalid={!!errors.description}
+              {...register('description')}
+            />
+            {errors.description && (
+              <FieldError>{errors.description.message}</FieldError>
+            )}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor='promotion-models'>{t('Models')}</FieldLabel>
+            <Controller
+              name='model_names'
+              control={control}
+              render={({ field }) => (
+                <MultiSelect
+                  id='promotion-models'
+                  options={modelOptions}
+                  selected={field.value}
+                  onChange={field.onChange}
+                  placeholder={t('Select models')}
+                  disabled={props.pending || models.loading}
+                />
+              )}
+            />
+            {errors.model_names && (
+              <FieldError>{errors.model_names.message}</FieldError>
+            )}
+            {models.error && (
+              <p role='alert'>
+                {getServerErrorMessage(models.error)}{' '}
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  onClick={() => void models.retry()}
+                >
+                  {t('Retry')}
+                </Button>
+              </p>
+            )}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor='promotion-percent'>
+              {t('Percent of list price')} (%)
+            </FieldLabel>
+            <Input
+              id='promotion-percent'
+              required
+              min='0.01'
+              max='99.99'
+              step='0.01'
+              type='number'
+              inputMode='decimal'
+              aria-invalid={!!errors.percent}
+              {...register('percent')}
+            />
+            {errors.percent && (
+              <FieldError>{errors.percent.message}</FieldError>
+            )}
+          </Field>
+          <div className='grid gap-3 sm:grid-cols-2'>
+            <Field>
+              <FieldLabel htmlFor='promotion-start'>
+                {t('Starts at (Beijing time)')}
+              </FieldLabel>
+              <Input
+                id='promotion-start'
+                required
+                type='datetime-local'
+                aria-invalid={!!errors.start}
+                {...register('start')}
+              />
+              {errors.start && <FieldError>{errors.start.message}</FieldError>}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor='promotion-end'>
+                {t('Ends at (Beijing time)')}
+              </FieldLabel>
+              <Input
+                id='promotion-end'
+                required
+                type='datetime-local'
+                aria-invalid={!!errors.end}
+                {...register('end')}
+              />
+              {errors.end && <FieldError>{errors.end.message}</FieldError>}
+            </Field>
+          </div>
+        </FieldGroup>
+        {props.error != null && (
+          <p role='alert'>{getServerErrorMessage(props.error)}</p>
+        )}
+        <FormActions
+          close={props.close}
+          pending={props.pending}
+          save={campaign ? t('Save changes') : t('Create paused activity')}
+        />
+      </form>
+    </ConsoleDialog>
   )
 }

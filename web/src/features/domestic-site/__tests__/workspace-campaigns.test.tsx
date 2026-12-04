@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { ROLE } from '@/lib/roles'
@@ -108,6 +109,64 @@ test('creation sends integer fen and interprets the entered wall clock in Beijin
   )
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Activity created.'
+  )
+})
+
+test('model discount activity saves selected models, public copy and dates as a paused promotion', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-01T00:00:00Z'))
+  transport.get.mockImplementation(async (path: string) => {
+    if (path === '/api/domestic/catalog') {
+      return ok([
+        {
+          model_name: 'deepseek-chat',
+          family: 'deepseek',
+          pricing_available: true,
+        },
+      ])
+    }
+    return ok({ items: [], page: 1, page_size: 20, total: 0 })
+  })
+  transport.post.mockResolvedValue(ok(null))
+  show(ROLE.SUPER_ADMIN)
+  fireEvent.click(
+    screen.getByRole('tab', { name: 'Model discount activities' })
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Create activity' }))
+  const dialog = within(screen.getByRole('dialog'))
+  const models = dialog.getByRole('combobox', { name: 'Select models' })
+  await waitFor(() => expect(models).toBeEnabled())
+  const user = userEvent.setup()
+  await user.type(models, 'deepseek')
+  await user.click(await screen.findByRole('option', { name: 'deepseek-chat' }))
+  for (const [label, value] of [
+    ['Activity name', 'DeepSeek week'],
+    ['Public activity description', 'Launch week pricing for all accounts.'],
+    ['Percent of list price (%)', '50'],
+    ['Starts at (Beijing time)', '2027-01-02T00:00'],
+    ['Ends at (Beijing time)', '2027-01-03T00:00'],
+  ]) {
+    fireEvent.change(dialog.getByLabelText(label), { target: { value } })
+  }
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'Create paused activity' })
+  )
+  await waitFor(() =>
+    expect(transport.post).toHaveBeenCalledWith(
+      `${url}/model-promotions`,
+      {
+        title: 'DeepSeek week',
+        description: 'Launch week pricing for all accounts.',
+        model_names: ['deepseek-chat'],
+        basis_points: 5000,
+        starts_at: Date.UTC(2027, 0, 1, 16) / 1000,
+        ends_at: Date.UTC(2027, 0, 2, 16) / 1000,
+      },
+      expect.anything()
+    )
+  )
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   )
 })
 

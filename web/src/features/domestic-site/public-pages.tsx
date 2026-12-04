@@ -33,6 +33,7 @@ import { PublicMediaPrices } from './public-media-prices'
 import {
   hasPublicMediaPricing,
   publicFamilies,
+  publicModelPromotion,
   publicPlaygroundModes,
   publicPrice,
   publicTokenCount,
@@ -234,15 +235,23 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
 function AccountModelDiscount({
   userId,
   modelId,
+  promotionRate,
 }: {
   userId: number
   modelId: string
+  promotionRate?: number
 }) {
   const { t, i18n } = useTranslation()
   const scope = useProjectScope(userId, true)
   const accountId = scope.workspace.data?.account?.id
   const discount = useQuery({
-    queryKey: ['domestic-account-model-discount', userId, accountId, modelId],
+    queryKey: [
+      'domestic-account-model-discount',
+      userId,
+      accountId,
+      modelId,
+      promotionRate,
+    ],
     enabled: scope.workspace.isSuccess && !!accountId,
     retry: false,
     gcTime: 0,
@@ -315,6 +324,8 @@ function ModelPage(props: {
   const { model } = props
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { record } = model
+  const promotion = publicModelPromotion(record)
+  const promotionMultiplier = promotion ? promotion.basis_points / 10000 : 1
   const priceAvailable = record.pricing_available !== false
   const mediaPricing = priceAvailable && hasPublicMediaPricing(record)
   const endpointLabels: Record<string, string> = {
@@ -454,6 +465,32 @@ function ModelPage(props: {
       <section id='pricing' className='dp-panel dp-price-panel'>
         <h2>{t('Model pricing', { defaultValue: '模型价格' })}</h2>
         {props.notice}
+        {promotion && (
+          <aside className='border-primary/20 bg-primary/5 mb-4 grid gap-1 rounded-md border p-3 text-sm [overflow-wrap:anywhere]'>
+            <strong>{promotion.title}</strong>
+            {promotion.description && (
+              <p className='whitespace-pre-line'>{promotion.description}</p>
+            )}
+            <p>
+              {t('All accounts pay {{rate}} of the list price.', {
+                rate: new Intl.NumberFormat(locale, {
+                  style: 'percent',
+                  maximumFractionDigits: 2,
+                }).format(promotionMultiplier),
+              })}
+            </p>
+            <p className='text-muted-foreground'>
+              {t('Ends at (Beijing time)')}{' '}
+              <time dateTime={new Date(promotion.ends_at * 1000).toISOString()}>
+                {new Intl.DateTimeFormat(locale, {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                  timeZone: 'Asia/Shanghai',
+                }).format(promotion.ends_at * 1000)}
+              </time>
+            </p>
+          </aside>
+        )}
         {!priceAvailable && <p>{t('Pricing unavailable')}</p>}
         {mediaPricing && <PublicMediaPrices record={record} />}
         {priceAvailable &&
@@ -466,6 +503,7 @@ function ModelPage(props: {
                   billingExpr={record.billing_expr}
                   usageSchema={record.billing_usage_schema}
                   friendlyTierLabels
+                  priceMultiplier={promotionMultiplier}
                 />
               )}
               {variants.map((v) => (
@@ -474,6 +512,7 @@ function ModelPage(props: {
                   modelName={model.id}
                   billingExpr={v.billing_expr}
                   usageSchema={v.billing_usage_schema}
+                  priceMultiplier={promotionMultiplier}
                 />
               ))}
             </Suspense>
@@ -492,6 +531,7 @@ function ModelPage(props: {
             key={userId}
             userId={userId}
             modelId={model.id}
+            promotionRate={promotion?.basis_points}
           />
         )}
       </section>

@@ -43,7 +43,7 @@ type DomesticDiscountRule struct {
 }
 
 func MigrateDomesticDiscounts(db *gorm.DB) error {
-	return db.AutoMigrate(&DomesticModelDiscount{})
+	return db.AutoMigrate(&DomesticModelDiscount{}, &DomesticModelPromotion{})
 }
 
 func domesticDiscountDigest(name string) (string, error) {

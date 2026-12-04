@@ -93,6 +93,7 @@ type DynamicPricingBreakdownProps = {
    */
   compact?: boolean
   friendlyTierLabels?: boolean
+  priceMultiplier?: number
   usageSchema?: BillingUsageSchema
   taskPriceOptions?: Pick<
     DynamicPriceOptions,
@@ -297,6 +298,7 @@ export function DynamicPricingBreakdown({
   hideCacheColumns = false,
   compact = false,
   friendlyTierLabels = false,
+  priceMultiplier = 1,
   usageSchema,
   taskPriceOptions,
   usageFacts,
@@ -580,7 +582,7 @@ export function DynamicPricingBreakdown({
                               field.unit === 'image') &&
                               Number.isFinite(value))
                               ? formatBreakdownPrice(
-                                  value,
+                                  value * priceMultiplier,
                                   field,
                                   symbol,
                                   rate,
@@ -701,7 +703,7 @@ export function DynamicPricingBreakdown({
                       Number.isFinite(value)) ? (
                     <span className={cn(!compact && 'font-semibold')}>
                       {formatBreakdownPrice(
-                        value,
+                        value * priceMultiplier,
                         field,
                         symbol,
                         rate,

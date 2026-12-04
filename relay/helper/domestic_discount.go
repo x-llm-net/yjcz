@@ -19,7 +19,7 @@ func FreezeDomesticDiscount(c *gin.Context, info *relaycommon.RelayInfo) error {
 	if info.DomesticDiscountBasisPoints != 0 {
 		return nil
 	}
-	basisPoints, err := model.LookupDomesticModelDiscount(model.DB.WithContext(c.Request.Context()), info.UserId, info.OriginModelName)
+	basisPoints, err := model.LookupDomesticEffectiveModelDiscount(model.DB.WithContext(c.Request.Context()), info.UserId, info.OriginModelName, info.StartTime.Unix())
 	if err != nil {
 		common.SysError(common.LogText("failed to resolve account model discount (user_id=%d): %v", info.UserId, err))
 		return errors.New("Account model price is temporarily unavailable")

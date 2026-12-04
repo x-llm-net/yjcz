@@ -106,7 +106,7 @@ func GetDomesticWorkspaceModelDiscount(c *gin.Context) {
 		domesticDiscountError(c, model.ErrDomesticDiscountInput)
 		return
 	}
-	points, err := model.LookupDomesticModelDiscount(db, workspace.Account.OwnerUserID, name)
+	points, err := model.LookupDomesticEffectiveModelDiscount(db, workspace.Account.OwnerUserID, name, common.GetTimestamp())
 	if err != nil {
 		domesticDiscountError(c, err)
 		return

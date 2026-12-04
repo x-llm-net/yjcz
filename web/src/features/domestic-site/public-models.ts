@@ -69,6 +69,12 @@ type PublicPricing = {
   public_description?: string
   pricing_available?: boolean
   media_prices?: MediaPrice[]
+  promotion?: {
+    title: string
+    description: string
+    basis_points: number
+    ends_at: number
+  }
 }
 type PublicOutputModality = Modality | 'embeddings' | 'rerank'
 export type PublicModel = {
@@ -181,6 +187,14 @@ export function usePublicModels() {
       return requireServerSuccess(data).data ?? []
     },
     staleTime: 60_000,
+    refetchInterval: (query) => {
+      const now = Date.now()
+      const ends = (query.state.data ?? []).flatMap((row) => {
+        const end = row.promotion?.ends_at ?? 0
+        return end * 1000 > now ? [end * 1000 - now] : []
+      })
+      return Math.max(1000, Math.min(60_000, ...ends))
+    },
   })
   const live = useMemo(
     () =>
@@ -259,6 +273,24 @@ const priceFields = {
   request: 'fixedPrice',
 } as const
 
+export function publicModelPromotion(record: PublicModel['record']) {
+  const promotion = record.promotion
+  if (
+    record.pricing_available !== false &&
+    promotion &&
+    Number.isInteger(promotion.basis_points) &&
+    promotion.basis_points > 0 &&
+    promotion.basis_points < 10000 &&
+    promotion.ends_at * 1000 > Date.now()
+  ) {
+    return promotion
+  }
+}
+
+export function publicModelPriceMultiplier(record: PublicModel['record']) {
+  return (publicModelPromotion(record)?.basis_points ?? 10000) / 10000
+}
+
 export function publicPriceRange(
   record: PublicModel['record'],
   type: keyof typeof priceFields,
@@ -271,6 +303,7 @@ export function publicPriceRange(
   ) {
     return
   }
+  const multiplier = publicModelPriceMultiplier(record)
   if (record.billing_expr) {
     const amounts = tiers.flatMap((tier) => {
       if ('unitPrices' in tier || (type === 'request' && tier.imageCount)) {
@@ -280,7 +313,7 @@ export function publicPriceRange(
       return typeof amount === 'number' &&
         Number.isFinite(amount) &&
         amount >= 0
-        ? [amount]
+        ? [amount * multiplier]
         : []
     })
     if (amounts.length) {
@@ -299,7 +332,8 @@ export function publicPriceRange(
   ) {
     return
   }
-  return [amount, amount] as const
+  const effective = amount * multiplier
+  return [effective, effective] as const
 }
 
 export function publicPrice(

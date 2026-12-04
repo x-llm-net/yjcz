@@ -26,6 +26,7 @@ import {
   modelHref,
   publicContext,
   publicFamilies,
+  publicModelPromotion,
   publicPrice,
   publicPriceRange,
   publicTokenCount,
@@ -37,6 +38,7 @@ export function PublicModelCard(props: { model: PublicModel }) {
   const { t, i18n } = useTranslation()
   const labels = usePublicLabels()
   const { model } = props
+  const promotion = publicModelPromotion(model.record)
   const outputs = model.outputModalities
   const context = publicTokenCount(
     model.record.context_length,
@@ -72,6 +74,11 @@ export function PublicModelCard(props: { model: PublicModel }) {
       </div>
       {model.record.public_description && (
         <p className='dp-card-description'>{model.record.public_description}</p>
+      )}
+      {promotion && (
+        <p className='text-primary truncate text-sm font-medium'>
+          {promotion.title}
+        </p>
       )}
       {outputs.length > 0 && (
         <div className='dp-card-data'>
@@ -421,6 +428,7 @@ export function PublicCatalog(props: {
                   </thead>
                   <tbody>
                     {models.map((m) => {
+                      const promotion = publicModelPromotion(m.record)
                       const tiers = priceTiers.get(m.id)
                       const input = publicPrice(m.record, 'input', tiers)
                       const output = publicPrice(m.record, 'output', tiers)
@@ -480,6 +488,11 @@ export function PublicCatalog(props: {
                             {m.record.public_description && (
                               <p className='dp-list-description'>
                                 {m.record.public_description}
+                              </p>
+                            )}
+                            {promotion && (
+                              <p className='dp-list-description text-primary'>
+                                {promotion.title}
                               </p>
                             )}
                           </td>

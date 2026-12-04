@@ -122,6 +122,36 @@ func TestDomesticProjectKeyRequiresPublishableTextPricing(t *testing.T) {
 	require.NoError(t, model.LOG_DB.Where("type = ? AND token_id = ?", model.LogTypeConsume, key.ID).First(&log).Error)
 	require.Equal(t, wantCharge, log.Quota)
 
+	now := common.GetTimestamp()
+	require.NoError(t, model.SaveDomesticModelPromotion(model.DB, 0, model.DomesticModelPromotionInput{
+		DomesticPublicModelPromotion: model.DomesticPublicModelPromotion{
+			Title: "DeepSeek week", Description: "Launch offer", BasisPoints: 5000, EndsAt: now + 3600,
+		},
+		ModelNames: []string{name}, StartsAt: now - 1,
+	}, now))
+	promotions, _, err := model.ListDomesticModelPromotions(model.DB, 0, 20)
+	require.NoError(t, err)
+	require.Len(t, promotions, 1)
+	require.False(t, readCatalog().Get("promotion").Exists())
+	require.NoError(t, model.SetDomesticModelPromotionEnabled(model.DB, promotions[0].ID, true, now))
+	publicPromotion := readCatalog().Get("promotion")
+	require.Equal(t, "DeepSeek week", publicPromotion.Get("title").String())
+	require.Equal(t, "Launch offer", publicPromotion.Get("description").String())
+	require.EqualValues(t, 5000, publicPromotion.Get("basis_points").Int())
+	before = after
+	status, reply = makeRequest(http.MethodPost, "/v1/chat/completions", chatBody)
+	require.Equal(t, http.StatusOK, status, reply)
+	after, err = model.GetUserQuota(h.userID, true)
+	require.NoError(t, err)
+	promotionalCharge := common.QuotaRound(float64(1000*4+2000*6) / 1_000_000 * common.QuotaPerUnit * .5)
+	require.Equal(t, promotionalCharge, before-after)
+	log = model.Log{}
+	require.NoError(t, model.LOG_DB.Where("type = ? AND token_id = ?", model.LogTypeConsume, key.ID).Last(&log).Error)
+	require.Equal(t, promotionalCharge, log.Quota)
+	require.EqualValues(t, 5000, gjson.Get(log.Other, "domestic_discount_basis_points").Int())
+	require.NoError(t, model.SetDomesticModelPromotionEnabled(model.DB, promotions[0].ID, false, now))
+	require.False(t, readCatalog().Get("promotion").Exists())
+
 	// A member's own keys consume one shared monthly limit across projects.
 	require.NoError(t, model.MigrateDomesticEnterprise(model.DB))
 	require.NoError(t, model.DB.Model(&workspace.Account).Update("kind", "enterprise").Error)
@@ -152,7 +182,7 @@ func TestDomesticProjectKeyRequiresPublishableTextPricing(t *testing.T) {
 	status, reply = makeRequest(http.MethodPost, "/v1/chat/completions", chatBody)
 	require.Equal(t, http.StatusForbidden, status, reply)
 	require.Equal(t, "insufficient_user_quota", gjson.Get(reply, "error.code").String())
-	require.Len(t, h.upstream.captured(), 3)
+	require.Len(t, h.upstream.captured(), 4)
 	team, err := model.ListDomesticAccountMembers(model.DB, h.userID, workspace.Account.ID)
 	require.NoError(t, err)
 	require.Len(t, team.Members, 2)
@@ -162,7 +192,7 @@ func TestDomesticProjectKeyRequiresPublishableTextPricing(t *testing.T) {
 	key = sharedKey
 	status, reply = makeRequest(http.MethodPost, "/v1/chat/completions", chatBody)
 	require.Equal(t, http.StatusOK, status, reply)
-	require.Len(t, h.upstream.captured(), 4)
+	require.Len(t, h.upstream.captured(), 5)
 	afterMember, err := model.GetUserQuota(member.Id, true)
 	require.NoError(t, err)
 	require.Zero(t, afterMember)

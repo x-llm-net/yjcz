@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 
 import { PublicModelCard } from '../public-catalog'
@@ -81,6 +81,46 @@ test('model details show readable names for generated price tiers beside their t
   expect(within(peak).getByText(/09:00.*Asia\/Shanghai/)).toBeVisible()
   expect(screen.getByRole('row', { name: /Pricing tier 2/ })).toBeVisible()
   expect(screen.queryByText('tier_1')).not.toBeInTheDocument()
+})
+
+test('model details show the activity copy and discounted tiers while a promotion applies', async () => {
+  const client = new QueryClient()
+  const key = ['domestic-public-catalog']
+  const model = {
+    model_name: 'deepseek-v4-pro',
+    family: 'deepseek',
+    supported_endpoint_types: ['openai'],
+    pricing_available: true,
+    billing_mode: 'tiered_expr',
+    billing_expr:
+      'hour("Asia/Shanghai") >= 9 ? tier("tier_1", p * 2 + c * 6) : tier("tier_2", p * 1 + c * 3)',
+  }
+  client.setQueryData(key, [
+    {
+      ...model,
+      promotion: {
+        title: 'DeepSeek week',
+        description: 'Launch week pricing for all accounts.',
+        basis_points: 5000,
+        ends_at: Math.floor(Date.now() / 1000) + 3600,
+      },
+    },
+  ])
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='deepseek-v4-pro' />
+    </QueryClientProvider>
+  )
+  const peak = await screen.findByRole('row', { name: /Pricing tier 1/ })
+  expect(
+    screen.getByText('Launch week pricing for all accounts.')
+  ).toBeVisible()
+  expect(within(peak).getByText('$1.0000')).toBeVisible()
+  expect(within(peak).getByText('$3.0000')).toBeVisible()
+
+  act(() => client.setQueryData(key, [model]))
+  expect(await within(peak).findByText('$2.0000')).toBeVisible()
+  expect(screen.queryByText('DeepSeek week')).not.toBeInTheDocument()
 })
 
 test('output filtering distinguishes chat, image and video models that all accept text', () => {
