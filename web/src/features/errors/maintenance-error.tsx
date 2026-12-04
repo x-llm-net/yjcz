@@ -16,9 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 
 export function MaintenanceError() {
   const { t } = useTranslation()
@@ -34,7 +35,9 @@ export function MaintenanceError() {
           {t("We'll be back online shortly.")}
         </p>
         <div className='mt-6 flex gap-4'>
-          <Button variant='outline'>{t('Learn more')}</Button>
+          <Link to='/' className={buttonVariants({ variant: 'outline' })}>
+            {t('Back to home')}
+          </Link>
         </div>
       </div>
     </div>
