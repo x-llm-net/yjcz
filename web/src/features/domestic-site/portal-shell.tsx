@@ -65,6 +65,7 @@ import {
   PendingInvitationDot,
 } from './workspace-enterprise'
 import { DomesticEnterpriseReview } from './workspace-enterprise-review'
+import { DomesticInvoicePage } from './workspace-invoices'
 import { DomesticWorkspaceKeys } from './workspace-keys'
 import { DomesticWorkspacePage } from './workspace-page'
 import { DomesticRecharge } from './workspace-recharge'
@@ -88,9 +89,11 @@ const consoleSections = [
   'usage',
   'bills',
   'recharge',
+  'invoices',
   'activity',
   'reviews',
   'bank-reconciliation',
+  'invoice-review',
   'payment-settings',
   'discounts',
   'channels',
@@ -110,6 +113,7 @@ const accountScopedSections = new Set([
   'usage',
   'bills',
   'recharge',
+  'invoices',
 ])
 
 function isConsoleSection(section: string): section is Section {
@@ -283,6 +287,14 @@ function ConsoleShell({ section }: { section: Section }) {
     content = <DomesticEnterpriseReview />
   } else if (section === 'bank-reconciliation') {
     content = <DomesticBankReconciliation />
+  } else if (section === 'invoices' || section === 'invoice-review') {
+    content = user && (
+      <DomesticInvoicePage
+        key={`${user.id}:${section}`}
+        userId={user.id}
+        review={section === 'invoice-review'}
+      />
+    )
   } else if (section === 'discounts') {
     content = <DomesticDiscounts />
   } else if (
@@ -421,6 +433,7 @@ function ConsoleShell({ section }: { section: Section }) {
           text: t('Billing statements'),
           icon: FileText,
         },
+        { id: 'invoices', text: t('Invoices'), icon: FileText },
       ],
     },
   ]
@@ -450,6 +463,11 @@ function ConsoleShell({ section }: { section: Section }) {
                 id: 'bank-reconciliation',
                 text: t('Bank reconciliation'),
                 icon: Building2,
+              },
+              {
+                id: 'invoice-review',
+                text: t('Invoice review'),
+                icon: FileText,
               },
               { id: 'discounts', text: t('Model discounts'), icon: Tags },
               {
