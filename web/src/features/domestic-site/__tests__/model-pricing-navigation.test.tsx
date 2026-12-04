@@ -383,7 +383,7 @@ test('an unsupported legacy rate can be configured manually after explaining why
 test('a super administrator can price models from a disabled channel in the portal', async () => {
   await openPortal('/portal/account/channels')
   const sidebar = screen.getByRole('navigation', {
-    name: /Account management|账户管理/,
+    name: /Console|控制台/,
   })
   const pricing = within(sidebar).getByRole('link', {
     name: /Model Pricing|模型定价/i,

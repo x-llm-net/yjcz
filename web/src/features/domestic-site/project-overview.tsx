@@ -18,18 +18,18 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import {
-  Activity,
-  ArrowRight,
-  ChevronRight,
-  Coins,
-  KeyRound,
-} from 'lucide-react'
+import { Activity, ArrowRight, Coins, KeyRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from '@/components/ui/empty'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import { formatLogQuota, formatNumber } from '@/lib/format'
@@ -65,18 +65,6 @@ export default function DomesticProjectOverview({ user }: { user: AuthUser }) {
 
   return (
     <section className='dc domestic-project-overview'>
-      <div className='dc-breadcrumb'>
-        <Link
-          className='hover:underline'
-          to='/portal/$'
-          params={{ _splat: 'account/projects' }}
-          search={{ account_id: scope.accountId }}
-        >
-          {t('Project list')}
-        </Link>
-        <ChevronRight size={12} aria-hidden='true' />
-        <b>{t('Project overview')}</b>
-      </div>
       {scope.canRead && account && project ? (
         <ProjectSummary
           key={`${user.id}:${account.id}:${project.id}`}
@@ -135,10 +123,8 @@ export default function DomesticProjectOverview({ user }: { user: AuthUser }) {
 }
 
 type ProjectScope = ReturnType<typeof useProjectScope>
-type OverviewUsage = Pick<
-  Usage,
-  'total' | 'daily' | 'input_tokens' | 'output_tokens'
->
+type OverviewUsage = Pick<Usage, 'total' | 'input_tokens' | 'output_tokens'> &
+  Required<Pick<Usage, 'daily'>>
 
 function ProjectSummary({
   user,
@@ -224,54 +210,58 @@ function ProjectSummary({
     (key) => (key.last_recorded_usage_at ?? 0) > 0 || (key.used_quota ?? 0) > 0
   )
   const emptyKeys = activeKeys?.length === 0
-  const readyForFirstCall =
+  const showQuickStart =
     !!activeKeys?.length &&
     recent?.total === 0 &&
     !hasRecordedUse &&
     activeKeys.every((key) => key.last_recorded_usage_at === 0)
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  let action = {
-    title: t('Track usage and costs'),
-    label: t('View usage'),
-    path: 'account/usage',
-  }
+  const hasTrend = !!recent?.daily.length && recent.total > 0
+  let firstAction: { title: string; label: string; path: string } | undefined
   if (emptyKeys) {
-    action = {
-      title: t('Create an API key to get started'),
+    firstAction = {
+      title: t('No active API keys'),
       label: t('Create API key'),
       path: 'account/keys',
     }
-  } else if (readyForFirstCall) {
-    action = {
-      title: t('Make your first API call'),
+  } else if (showQuickStart) {
+    firstAction = {
+      title: t('Call the API'),
       label: t('Quick start'),
       path: 'docs',
     }
   }
-  const emptyTrend = usage.isPending ? t('Loading…') : '—'
 
   return (
     <>
-      <PageTitle title={projectName} description={project.description}>
-        <div className='text-muted-foreground flex max-w-full flex-wrap items-center gap-2 text-sm'>
+      <div className='domestic-project-heading'>
+        <div className='domestic-project-context'>
           <span className='min-w-0 wrap-break-word'>{accountName}</span>
           {role && <Badge variant='outline'>{roleNames[role]}</Badge>}
         </div>
-      </PageTitle>
-
-      <Panel className='domestic-project-next'>
-        <h2 className='font-semibold wrap-break-word'>{action.title}</h2>
-        <Link
-          className={buttonVariants({ className: 'dc-primary' })}
-          to='/portal/$'
-          params={{ _splat: action.path }}
-          search={{ ...search, create_key: emptyKeys ? 1 : undefined }}
-          hash={readyForFirstCall ? 'quickstart' : undefined}
-        >
-          {action.label}
-          <ArrowRight aria-hidden='true' />
-        </Link>
-      </Panel>
+        <PageTitle title={projectName} description={project.description}>
+          <div className='domestic-project-actions'>
+            {account.kind === 'enterprise' &&
+              (scope.isOwner || role === 'admin') && (
+                <ProjectAccess
+                  userId={user.id}
+                  projectId={project.id}
+                  projectName={projectName}
+                  canManageProjectAdmins={canManageEnterprise}
+                />
+              )}
+            {canEditProjectMetadata(project) && (
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() => setEditing(true)}
+              >
+                {t('Project settings')}
+              </Button>
+            )}
+          </div>
+        </PageTitle>
+      </div>
 
       {(keys.isPending || usage.isPending) && (
         <span className='sr-only' role='status'>
@@ -314,7 +304,7 @@ function ProjectSummary({
           </Button>
         </div>
       )}
-      {recent?.daily && recent.total > 0 ? (
+      {hasTrend && (
         <WorkspaceUsageTrend
           title={t('Cost trend · Last 7 days')}
           rows={recent.daily}
@@ -326,60 +316,40 @@ function ProjectSummary({
             })
           }
         />
-      ) : (
-        <Panel>
-          <h2 className='text-sm font-semibold'>
-            {t('Cost trend · Last 7 days')}
-          </h2>
-          <p className='dc-empty'>
-            {recent ? t('No usage recorded') : emptyTrend}
-          </p>
+      )}
+      {(firstAction || recent?.total === 0) && (
+        <Panel className='domestic-project-empty-panel'>
+          <Empty className='domestic-project-empty'>
+            <EmptyMedia variant='icon'>
+              {emptyKeys ? (
+                <KeyRound aria-hidden='true' />
+              ) : (
+                <Activity aria-hidden='true' />
+              )}
+            </EmptyMedia>
+            <EmptyHeader>
+              {firstAction && <h2>{firstAction.title}</h2>}
+              {recent?.total === 0 && (
+                <EmptyDescription>
+                  {t('No usage recorded in the last 7 days')}
+                </EmptyDescription>
+              )}
+            </EmptyHeader>
+            {firstAction && (
+              <Link
+                className={buttonVariants({ className: 'dc-primary' })}
+                to='/portal/$'
+                params={{ _splat: firstAction.path }}
+                search={{ ...search, create_key: emptyKeys ? 1 : undefined }}
+                hash={showQuickStart ? 'quickstart' : undefined}
+              >
+                {firstAction.label}
+                <ArrowRight aria-hidden='true' />
+              </Link>
+            )}
+          </Empty>
         </Panel>
       )}
-      <Panel className='flex flex-wrap items-center gap-2'>
-        <Link
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          to='/portal/$'
-          params={{ _splat: 'account/keys' }}
-          search={search}
-        >
-          {t('API Keys')}
-        </Link>
-        <Link
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          to='/portal/$'
-          params={{ _splat: 'account/usage' }}
-          search={search}
-        >
-          {t('Usage analytics')}
-        </Link>
-        {account.kind === 'enterprise' &&
-          project.is_default &&
-          canManageEnterprise && (
-            <Link
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              to='/portal/$'
-              params={{ _splat: 'account/members' }}
-              search={search}
-            >
-              {t('Account members')}
-            </Link>
-          )}
-        {account.kind === 'enterprise' &&
-          (scope.isOwner || role === 'admin') && (
-            <ProjectAccess
-              userId={user.id}
-              projectId={project.id}
-              projectName={projectName}
-              canManageProjectAdmins={canManageEnterprise}
-            />
-          )}
-        {canEditProjectMetadata(project) && (
-          <Button variant='outline' size='sm' onClick={() => setEditing(true)}>
-            {t('Project settings')}
-          </Button>
-        )}
-      </Panel>
       {editing && canEditProjectMetadata(project) && (
         <ProjectEditDialog
           project={{ ...project, description: project.description ?? '' }}

@@ -174,7 +174,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-test('a first visit to the console opens the personal default project and keeps the profile and project list available', async () => {
+test('a first visit opens the default project and gives project navigation priority', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   const router = await openUsagePage('/portal/account')
   const main = within(screen.getByRole('main'))
@@ -184,6 +184,20 @@ test('a first visit to the console opens the personal default project and keeps 
   expect(router.state.location.pathname).toBe(
     '/portal/account/project-overview'
   )
+  const sidebar = within(screen.getByRole('complementary'))
+  const groups = within(
+    sidebar.getByRole('navigation', { name: 'Console' })
+  ).getAllByRole('group')
+  expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([
+    'Project',
+    'Finance',
+    'Account',
+  ])
+  expect(
+    within(groups[0])
+      .getAllByRole('link')
+      .map((link) => link.textContent)
+  ).toEqual(['Project overview', 'API Keys', '用量分析', 'Project management'])
   expect(
     screen.getByRole('link', { name: 'Project management' })
   ).toHaveAttribute('href', '/portal/account/projects?project_id=12')
@@ -271,11 +285,11 @@ test('a workspace member follows the sidebar key link to their selected project'
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   const router = await openUsagePage(undefined, 'member')
   const keys = await screen.findByRole('link', {
-    name: /Key management|密钥管理/,
+    name: 'API Keys',
   })
   expect(keys).toHaveAttribute(
     'href',
-    '/portal/account/keys?account_id=28&project_id=9&key_scope=account'
+    '/portal/account/keys?account_id=28&project_id=9'
   )
   fireEvent.click(keys)
   await waitFor(() =>
@@ -311,10 +325,16 @@ test('a workspace member follows the sidebar key link to their selected project'
   )
 })
 
-test('the sidebar sends an account owner to all keys while preserving project context', async () => {
+test('an owner can open all account keys from the account menu while preserving project context', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage()
-  const keys = await screen.findByRole('link', {
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Account: Research account' })
+  )
+  const accountMenu = within(
+    await screen.findByRole('dialog', { name: 'Account management' })
+  )
+  const keys = accountMenu.getByRole('link', {
     name: /Key management|密钥管理/,
   })
   expect(keys).toHaveAttribute(
@@ -330,6 +350,23 @@ test('the sidebar sends an account owner to all keys while preserving project co
   expect(screen.getByRole('link', { name: '用量分析' })).toHaveAttribute(
     'href',
     '/portal/account/usage?account_id=28&project_id=9'
+  )
+})
+
+test('an account owner who follows the project key entry from scoped usage sees only that project', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  await openUsagePage()
+  const keys = within(screen.getByRole('complementary')).getByRole('link', {
+    name: 'API Keys',
+  })
+  expect(keys).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=28&project_id=9'
+  )
+  fireEvent.click(keys)
+  expect(await screen.findByText('No API keys in this project')).toBeVisible()
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/workspaces/28/keys'
   )
 })
 
@@ -577,12 +614,18 @@ test('an unused key links to the quick start with the same project', async () =>
     'href',
     '/portal/docs?account_id=28&project_id=9#quickstart'
   )
-  expect(main.getByRole('button', { name: 'Project members' })).toBeVisible()
-  expect(main.getByRole('button', { name: 'Project settings' })).toBeVisible()
-  expect(main.getByRole('link', { name: 'API Keys' })).toHaveAttribute(
-    'href',
-    '/portal/account/keys?account_id=28&project_id=9'
-  )
+  const titleHeader = main
+    .getByRole('heading', { name: 'Studio' })
+    .closest('header')
+  if (!titleHeader) throw new Error('Project title header is missing')
+  const header = within(titleHeader)
+  expect(header.getByRole('button', { name: 'Project members' })).toBeVisible()
+  expect(header.getByRole('button', { name: 'Project settings' })).toBeVisible()
+  expect(main.queryByRole('link', { name: 'API Keys' })).toBeNull()
+  expect(
+    main.queryByRole('heading', { name: 'Cost trend · Last 7 days' })
+  ).toBeNull()
+  expect(main.getByText('No usage recorded in the last 7 days')).toBeVisible()
 })
 
 test('the project cost trend opens the same project and day in usage analysis', async () => {
@@ -595,6 +638,9 @@ test('the project cost trend opens the same project and day in usage analysis', 
   const main = within(screen.getByRole('main'))
   const yesterday = beijingDate.format(Date.now() - daySeconds * 1000)
   expect(await main.findByText('1,234')).toBeVisible()
+  expect(
+    main.queryByRole('heading', { name: 'Track usage and costs' })
+  ).toBeNull()
   fireEvent.change(main.getByRole('combobox', { name: 'Date' }), {
     target: { value: yesterday },
   })

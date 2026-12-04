@@ -286,9 +286,13 @@ function ConsoleShell({ section }: { section: Section }) {
     location.accountId !== undefined || location.projectId !== undefined
   const projectKeysView =
     section === 'project-overview' ||
-    (section === 'keys' &&
+    (!!user &&
+      accountScopedSections.has(section) &&
       location.projectId !== undefined &&
-      location.searchParams.get('key_scope') !== 'account')
+      !(
+        section === 'keys' &&
+        location.searchParams.get('key_scope') === 'account'
+      ))
   let content
   if (section === 'project-overview') {
     content = user ? (
@@ -395,24 +399,8 @@ function ConsoleShell({ section }: { section: Section }) {
   }
   const navigation = [
     {
-      label: t('Account'),
+      label: t('Project'),
       items: [
-        { id: 'overview', text: t('Basic Information'), icon: CircleUserRound },
-        {
-          id: 'identity',
-          text: t('Identity verification', { defaultValue: '实名认证' }),
-          icon: ShieldCheck,
-        },
-      ],
-    },
-    {
-      label: t('Manage'),
-      items: [
-        {
-          id: 'members',
-          text: t('Account members'),
-          icon: UsersRound,
-        },
         ...(user
           ? [
               {
@@ -427,24 +415,19 @@ function ConsoleShell({ section }: { section: Section }) {
             ]
           : []),
         {
-          id: 'projects',
-          text: t('Project management'),
-          icon: FolderOpen,
-        },
-        {
           id: 'keys',
           text: projectKeysView ? t('API Keys') : t('Key management'),
           icon: KeyRound,
         },
-      ],
-    },
-    {
-      label: t('Observe'),
-      items: [
         {
           id: 'usage',
           text: t('Usage analysis', { defaultValue: '用量分析' }),
           icon: Activity,
+        },
+        {
+          id: 'projects',
+          text: t('Project management'),
+          icon: FolderOpen,
         },
       ],
     },
@@ -462,6 +445,22 @@ function ConsoleShell({ section }: { section: Section }) {
           icon: FileText,
         },
         { id: 'invoices', text: t('Invoices'), icon: FileText },
+      ],
+    },
+    {
+      label: t('Account'),
+      items: [
+        { id: 'overview', text: t('Basic Information'), icon: CircleUserRound },
+        {
+          id: 'identity',
+          text: t('Identity verification', { defaultValue: '实名认证' }),
+          icon: ShieldCheck,
+        },
+        {
+          id: 'members',
+          text: t('Account members'),
+          icon: UsersRound,
+        },
       ],
     },
   ]
@@ -521,7 +520,7 @@ function ConsoleShell({ section }: { section: Section }) {
         onClick={() => setSidebarOpen(!sidebarOpen)}
       >
         {sidebarOpen ? <X aria-hidden='true' /> : <Menu aria-hidden='true' />}
-        {t('Account management')}
+        {t('Console')}
         {hasInvitations && <PendingInvitationDot />}
       </Button>
       <aside
@@ -537,7 +536,7 @@ function ConsoleShell({ section }: { section: Section }) {
             sidebar
           />
         )}
-        <nav aria-label={t('Account management', { defaultValue: '账户管理' })}>
+        <nav aria-label={t('Console')}>
           {navigation.map(({ label, items }) => (
             <div
               className='domestic-sidebar-group'
