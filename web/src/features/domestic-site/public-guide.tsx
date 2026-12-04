@@ -114,8 +114,7 @@ export function PublicGuide(props: {
   const [streaming, setStreaming] = useState(() => search.get('stream') === '1')
   const streamingId = useId()
   const quickstartRef = useRef<HTMLElement>(null)
-  const isReturning =
-    window.location.hash === '#quickstart' && search.has('language')
+  const isReturning = window.location.hash === '#quickstart'
   useEffect(() => {
     // A model guide can mount after the browser handles the fragment.
     if (isReturning) quickstartRef.current?.scrollIntoView()
@@ -318,17 +317,28 @@ export function PublicGuide(props: {
   }
   const statusCode = statusLines[language].join('\n')
   const code = lines[language].join('\n')
-  let keysHref = '/portal/account/keys'
+  const projectSearch = new URLSearchParams()
+  if (search.has('project_id')) {
+    for (const field of ['account_id', 'project_id']) {
+      const value = search.get(field)
+      if (value !== null) projectSearch.set(field, value)
+    }
+  }
+  const workspaceSearch = projectSearch.toString()
+  const workspaceHref = (page: string) =>
+    `/portal/account/${page}${workspaceSearch ? `?${workspaceSearch}` : ''}`
+  const keySearch = new URLSearchParams(projectSearch)
   if (model) {
     const guidePath = props.model ? modelHref(props.model.id) : '/portal/docs'
-    const selection = new URLSearchParams()
+    const selection = new URLSearchParams(projectSearch)
     if (!props.model) selection.set('model', model.id)
     selection.set('endpoint', endpoint)
     if (textStream) selection.set('stream', '1')
     selection.set('language', language)
     const quickstart = `${guidePath}?${selection}#quickstart`
-    keysHref += `?${new URLSearchParams({ return_to: quickstart })}`
+    keySearch.set('return_to', quickstart)
   }
+  const keysHref = `/portal/account/keys${keySearch.size ? `?${keySearch}` : ''}`
   return (
     <section ref={quickstartRef} className='dp-guide dp-panel' id='quickstart'>
       <h2>{t('Quick start', { defaultValue: '快速开始' })}</h2>
@@ -360,7 +370,7 @@ export function PublicGuide(props: {
                 'Use the default project or create one for your application. Its keys and usage are tracked together.'
               )}
             </p>
-            <GuideLink href='/portal/account/projects'>
+            <GuideLink href={workspaceHref('projects')}>
               {t('Projects')}
             </GuideLink>
           </GuideStep>
@@ -384,7 +394,9 @@ export function PublicGuide(props: {
               'Open the recharge page to see your available balance and the top-up options available to your account.'
             )}
           </p>
-          <GuideLink href='/portal/account/recharge'>{t('Recharge')}</GuideLink>
+          <GuideLink href={workspaceHref('recharge')}>
+            {t('Recharge')}
+          </GuideLink>
         </GuideStep>
       )}
       <GuideStep
@@ -518,7 +530,7 @@ export function PublicGuide(props: {
                 'Find the call in your usage records. Search by request ID or, for an asynchronous task, by task ID.'
               )}
             </p>
-            <GuideLink href='/portal/account/usage'>{t('Usage')}</GuideLink>
+            <GuideLink href={workspaceHref('usage')}>{t('Usage')}</GuideLink>
           </GuideStep>
           <h2 className='mt-8'>{t('FAQ')}</h2>
           <Accordion>

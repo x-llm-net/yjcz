@@ -9,6 +9,7 @@ type Result<T> = { success: boolean; data?: T; message?: string }
 type Project = {
   id: number
   name: string
+  description?: string
   is_default: boolean
   project_role?: 'owner' | 'admin' | 'member'
 }

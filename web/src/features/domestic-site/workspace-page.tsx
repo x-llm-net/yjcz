@@ -41,6 +41,7 @@ import {
   Panel,
   SearchBox,
 } from './console-ui'
+import { canEditProjectMetadata } from './lib/project-metadata'
 import { ProjectAccess } from './project-access'
 import { ProjectEditDialog } from './project-edit-dialog'
 import {
@@ -65,13 +66,6 @@ type Workspace = {
   projects: Project[]
 }
 type Result<T> = { success: boolean; data?: T; message?: string }
-
-function canEditProjectMetadata(project: Project) {
-  return (
-    !project.is_default &&
-    (project.project_role === 'owner' || project.project_role === 'admin')
-  )
-}
 
 async function readWorkspace<T>(path: string, signal: AbortSignal) {
   const response = await api.get<Result<T>>(path, {
@@ -370,7 +364,12 @@ function WorkspacePage({
                 </span>
                 <div className='min-w-0'>
                   <strong>
-                    {project.is_default ? defaultProjectName : project.name}
+                    <a
+                      className='wrap-break-word hover:underline'
+                      href={`/portal/account/project-overview?account_id=${selected.id}&project_id=${project.id}`}
+                    >
+                      {project.is_default ? defaultProjectName : project.name}
+                    </a>
                   </strong>
                   <p>{project.description || t('No description')}</p>
                 </div>

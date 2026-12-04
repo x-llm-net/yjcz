@@ -59,6 +59,7 @@ import {
 
 import { monthLabel } from './console-data'
 import { Metrics, PageTitle, Panel } from './console-ui'
+import { beijingDate, daySeconds } from './lib/usage-days'
 import {
   normalizeRequestId,
   normalizeTaskId,
@@ -142,7 +143,7 @@ function MediaUsageCell(
   )
 }
 
-type Usage = {
+export type Usage = {
   page: number
   page_size: number
   total: number
@@ -171,6 +172,7 @@ type Usage = {
 type UsageReport = {
   start: string
   end: string
+  linkedDate?: string
   pagination?: { scope: string; page: number }
 }
 
@@ -181,15 +183,8 @@ const allUsageFilters = {
   requestId: '',
   taskId: '',
 }
-const daySeconds = 86_400
 const maxDailyTrendDays = 93
 const billRefreshSeconds = 15
-const beijingDate = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
 
 function BillingMonths(props: {
   userId: number
@@ -446,7 +441,23 @@ export function DomesticWorkspaceUsage(props: {
   const queryClient = useQueryClient()
   const usageReport = useState<UsageReport>()
   const billingReport = useState<UsageReport>()
-  const [report, setReport] = usageMode ? usageReport : billingReport
+  const dates = scope.searchParams.getAll('date')
+  const date = dates[0] ?? ''
+  const dateTime = Date.parse(`${date}T00:00:00Z`)
+  const linkedDate =
+    usageMode &&
+    !focusedReceipt &&
+    dates.length === 1 &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(dateTime) &&
+    new Date(dateTime).toISOString().slice(0, 10) === date
+      ? date
+      : undefined
+  const [savedReport, setSavedReport] = usageMode ? usageReport : billingReport
+  const report =
+    savedReport?.linkedDate === linkedDate ? savedReport : undefined
+  const setReport = (next: UsageReport) =>
+    setSavedReport({ ...next, linkedDate })
   const now = Date.now()
   const today = beijingDate.format(now)
   const last30Start = beijingDate.format(now - 29 * daySeconds * 1000)
@@ -454,8 +465,8 @@ export function DomesticWorkspaceUsage(props: {
   let defaultEnd = ''
   if (!focusedReceipt) {
     if (usageMode) {
-      defaultStart = last30Start
-      defaultEnd = today
+      defaultStart = linkedDate ?? last30Start
+      defaultEnd = linkedDate ?? today
     } else {
       defaultStart = `${monthLabel(now)}-01`
       defaultEnd = dayjs(defaultStart).endOf('month').format('YYYY-MM-DD')

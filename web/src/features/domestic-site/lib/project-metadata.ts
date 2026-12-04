@@ -34,3 +34,13 @@ export const projectMetadataSchema = z.object({
 })
 
 export type ProjectMetadata = z.infer<typeof projectMetadataSchema>
+
+export function canEditProjectMetadata(project: {
+  is_default: boolean
+  project_role?: 'owner' | 'admin' | 'member'
+}) {
+  return (
+    !project.is_default &&
+    (project.project_role === 'owner' || project.project_role === 'admin')
+  )
+}

@@ -117,14 +117,25 @@ afterEach(() => {
 })
 
 test.each(['member', 'admin'] as const)(
-  'enterprise project %s can read legacy keys without a create action',
+  'enterprise project %s can create a personal key in the project',
   async (role) => {
     openScope('keys', role, 9)
     expect(await screen.findByRole('row', { name: /1111/ })).toBeVisible()
-    expect(
-      screen.queryByRole('button', { name: 'Create API key' })
-    ).not.toBeInTheDocument()
-    expect(transport.post).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Create API key' }))
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Create API key' })
+    )
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Member integration' },
+    })
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+    await waitFor(() =>
+      expect(transport.post).toHaveBeenCalledWith(
+        '/api/domestic/projects/9/keys',
+        { name: 'Member integration', kind: 'personal' },
+        expect.anything()
+      )
+    )
   }
 )
 

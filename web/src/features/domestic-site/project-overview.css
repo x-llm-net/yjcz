@@ -1,0 +1,25 @@
+.domestic-project-overview > .dc-title {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.domestic-project-overview > .dc-title h1,
+.domestic-project-overview > .dc-title p {
+  overflow-wrap: anywhere;
+}
+.domestic-project-next {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 20px;
+  background: #f8f5ff;
+  border-color: #e6dafa;
+}
+.domestic-project-overview .dc-metric > span {
+  flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  .domestic-project-overview .dc-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -26,6 +26,7 @@ import {
   CircleUserRound,
   FileText,
   FolderOpen,
+  LayoutDashboard,
   Gift,
   KeyRound,
   Menu,
@@ -74,6 +75,7 @@ import { DomesticWorkspaceUsage } from './workspace-usage'
 
 import './portal-shell.css'
 
+const DomesticProjectOverview = lazy(() => import('./project-overview'))
 const DomesticChannels = lazy(() => import('./workspace-channels'))
 const DomesticModelPricing = lazy(() => import('./workspace-model-pricing'))
 const DomesticPaymentSettings = lazy(
@@ -85,6 +87,7 @@ const consoleSections = [
   'identity',
   'members',
   'projects',
+  'project-overview',
   'keys',
   'usage',
   'bills',
@@ -109,6 +112,7 @@ const accountScopedSections = new Set([
   'identity',
   'members',
   'projects',
+  'project-overview',
   'keys',
   'usage',
   'bills',
@@ -279,11 +283,18 @@ function ConsoleShell({ section }: { section: Section }) {
   const invitations = useIncomingInvitations(user?.id, true)
   const hasInvitations = (invitations.data?.length ?? 0) > 0
   const projectKeysView =
-    section === 'keys' &&
-    location.projectId !== undefined &&
-    location.searchParams.get('key_scope') !== 'account'
+    section === 'project-overview' ||
+    (section === 'keys' &&
+      location.projectId !== undefined &&
+      location.searchParams.get('key_scope') !== 'account')
   let content
-  if (section === 'reviews') {
+  if (section === 'project-overview') {
+    content = user && (
+      <Suspense fallback={<p role='status'>{t('Loading…')}</p>}>
+        <DomesticProjectOverview user={user} />
+      </Suspense>
+    )
+  } else if (section === 'reviews') {
     content = <DomesticEnterpriseReview />
   } else if (section === 'bank-reconciliation') {
     content = <DomesticBankReconciliation />
@@ -403,6 +414,17 @@ function ConsoleShell({ section }: { section: Section }) {
           text: t('Project management'),
           icon: FolderOpen,
         },
+        ...(user &&
+        (section === 'project-overview' ||
+          (location.projectId && (section === 'usage' || projectKeysView)))
+          ? [
+              {
+                id: 'project-overview',
+                text: t('Project overview'),
+                icon: LayoutDashboard,
+              },
+            ]
+          : []),
         {
           id: 'keys',
           text: projectKeysView ? t('API Keys') : t('Key management'),

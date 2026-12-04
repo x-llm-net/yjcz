@@ -49,6 +49,7 @@ export type DailyUsage = {
 export function WorkspaceUsageTrend(props: {
   rows: DailyUsage[]
   onViewDate: (date: string) => void
+  title?: string
 }) {
   const { t, i18n } = useTranslation()
   const [selectedDate, setSelectedDate] = useState('')
@@ -74,7 +75,9 @@ export function WorkspaceUsageTrend(props: {
   return (
     <Panel className='dc-usage-trend'>
       <div className='dc-usage-trend-header mb-3 flex flex-wrap items-center justify-between gap-2'>
-        <h2 className='text-sm font-semibold'>{t('Daily cost trend')}</h2>
+        <h2 className='text-sm font-semibold'>
+          {props.title ?? t('Daily cost trend')}
+        </h2>
         <span className='text-muted-foreground flex items-center gap-1.5 text-xs'>
           <span
             aria-hidden='true'

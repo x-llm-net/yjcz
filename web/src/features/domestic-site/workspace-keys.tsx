@@ -78,32 +78,16 @@ import {
 } from '@/lib/server-error-message'
 
 import { ConsoleDialog, PageTitle, Panel, SearchBox } from './console-ui'
+import { workspaceKeysQuery, type KeyRow } from './lib/workspace-keys-query'
 import { useProjectScope } from './use-project-scope'
 
 import './console-pages.css'
 import './workspace-keys.css'
 
 type Result<T> = { success: boolean; data?: T; message?: string }
-type KeyKind = 'personal' | 'project'
 const maxKeyNameBytes = 50
 const hourSeconds = 3_600
 const daySeconds = 24 * hourSeconds
-type KeyRow = {
-  kind: KeyKind
-  creator_user_id: number
-  creator_username?: string
-  id: number
-  project_id: number
-  name: string
-  masked_key: string
-  enabled: boolean
-  expired?: boolean
-  expired_time?: number
-  created_at: number
-  last_recorded_usage_at?: number
-  used_quota?: number
-}
-
 export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
   const { t } = useTranslation()
   const scope = useProjectScope(userId, false)
@@ -179,6 +163,14 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
         <ProjectKeys
           key={`${userId}-${account.id}-${allProjects ? 'all' : project?.id}`}
           accountId={account.id}
+          createRequested={
+            !allProjects &&
+            scope.projectId === project?.id &&
+            scope.searchParams.get('create_key') === '1'
+          }
+          clearCreateRequest={() =>
+            scope.replaceSearchParams({ create_key: '' })
+          }
           projectId={allProjects ? undefined : project?.id}
           filteredProjectId={filteredProjectId}
           projects={projects}
@@ -229,6 +221,8 @@ export function DomesticWorkspaceKeys({ userId }: { userId: number }) {
 
 function ProjectKeys(props: {
   accountId: number
+  createRequested: boolean
+  clearCreateRequest: () => void
   projectId?: number
   filteredProjectId?: number
   projects: { id: number; name: string; is_default: boolean }[]
@@ -270,24 +264,13 @@ function ProjectKeys(props: {
     props.userId,
     props.accountId,
   ]
-  const path = allProjects
-    ? `/api/domestic/workspaces/${props.accountId}/keys`
-    : `/api/domestic/projects/${props.projectId}/keys`
-  const queryKey = allProjects
-    ? accountQueryKey
-    : ['domestic-project-keys', props.userId, props.projectId]
-  const keys = useQuery({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const { data } = await api.get<Result<KeyRow[]>>(path, {
-        signal,
-        skipErrorHandler: true,
-      })
-      const rows = requireServerSuccess(data).data
-      if (!Array.isArray(rows)) throw new Error('Failed to load API keys')
-      return rows
-    },
-  })
+  const keys = useQuery(
+    workspaceKeysQuery(props.userId, props.accountId, props.projectId)
+  )
+  function closeCreateDialog() {
+    setCreating(false)
+    if (props.createRequested) props.clearCreateRequest()
+  }
   const create = useMutation({
     retry: false,
     mutationFn: async (input: {
@@ -308,7 +291,7 @@ function ProjectKeys(props: {
       setSecret(row.key)
     },
     onSuccess: (_data, { projectId }) => {
-      setCreating(false)
+      closeCreateDialog()
       setName('')
       void cache.invalidateQueries({ queryKey: accountQueryKey })
       void cache.invalidateQueries({
@@ -740,9 +723,9 @@ function ProjectKeys(props: {
         </div>
       </aside>
       <Dialog
-        open={creating}
+        open={creating || props.createRequested}
         onOpenChange={(open) => {
-          if (!open && !create.isPending) setCreating(false)
+          if (!open && !create.isPending) closeCreateDialog()
         }}
       >
         <DialogContent className='domestic-key-create-dialog'>
@@ -865,7 +848,7 @@ function ProjectKeys(props: {
                 type='button'
                 variant='ghost'
                 disabled={create.isPending}
-                onClick={() => setCreating(false)}
+                onClick={closeCreateDialog}
               >
                 {t('Cancel')}
               </Button>

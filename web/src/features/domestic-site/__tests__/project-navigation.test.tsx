@@ -18,6 +18,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { useAuthStore } from '@/stores/auth-store'
 
+import { beijingDate, daySeconds } from '../lib/usage-days'
 import { DomesticPortalLayout, DomesticPortalPage } from '../portal-shell'
 
 const transport = vi.hoisted(() => ({ get: vi.fn() }))
@@ -25,11 +26,10 @@ vi.mock('@/lib/api', () => ({ api: transport }))
 
 vi.mock('../workspace-recharge', () => ({ DomesticRecharge: () => null }))
 
-vi.mock('../workspace-usage', () => ({ DomesticWorkspaceUsage: () => null }))
-
 async function openUsagePage(
   initialEntry = '/portal/account/usage?account_id=28&project_id=9&token_id=7',
-  enterpriseRole: 'owner' | 'admin' | 'member' = 'owner'
+  enterpriseRole: 'owner' | 'admin' | 'member' = 'owner',
+  projectUsage: 'empty' | 'unused-key' | 'recorded' = 'empty'
 ) {
   const personal = {
     id: 5,
@@ -60,8 +60,18 @@ async function openUsagePage(
         membership: { role: enterprise.role },
         ...(enterprise.role === 'admin' && { balance_quota: 500_000 }),
         projects: [
-          { id: 9, name: 'Studio', is_default: false },
-          { id: 11, name: 'Production', is_default: false },
+          {
+            id: 9,
+            name: 'Studio',
+            is_default: false,
+            project_role: enterpriseRole,
+          },
+          {
+            id: 11,
+            name: 'Production',
+            is_default: false,
+            project_role: enterpriseRole,
+          },
         ],
       }
     } else if (
@@ -69,7 +79,51 @@ async function openUsagePage(
         path
       )
     ) {
-      data = []
+      data =
+        projectUsage !== 'empty' && path === '/api/domestic/projects/9/keys'
+          ? [
+              {
+                id: 1,
+                project_id: 9,
+                kind: 'personal',
+                name: 'Studio test key',
+                enabled: true,
+                last_recorded_usage_at: projectUsage === 'recorded' ? 1 : 0,
+              },
+            ]
+          : []
+    } else if (
+      /^\/api\/domestic\/(?:projects\/\d+\/|workspaces\/28\/)?usage$/.test(path)
+    ) {
+      const used =
+        path === '/api/domestic/projects/9/usage' && projectUsage === 'recorded'
+      const today = beijingDate.format(Date.now())
+      const yesterday = beijingDate.format(Date.now() - daySeconds * 1000)
+      data = {
+        page: 1,
+        page_size: 1,
+        items: [],
+        total: used ? 2 : 0,
+        input_tokens: used ? 1200 : 0,
+        output_tokens: used ? 34 : 0,
+        charged_quota: used ? 400 : 0,
+        refunded_quota: used ? 100 : 0,
+        net_quota: used ? 300 : 0,
+        daily: [
+          {
+            date: yesterday,
+            net_quota: used ? 100 : 0,
+            charged_quota: used ? 100 : 0,
+            refunded_quota: 0,
+          },
+          {
+            date: today,
+            net_quota: used ? 200 : 0,
+            charged_quota: used ? 300 : 0,
+            refunded_quota: used ? 100 : 0,
+          },
+        ],
+      }
     } else {
       throw new Error(`Unexpected path: ${path}`)
     }
@@ -126,9 +180,7 @@ test('a workspace member follows the sidebar key link to their selected project'
     expect(router.state.location.pathname).toBe('/portal/account/keys')
   )
   expect(await screen.findByText('No API keys in this project')).toBeVisible()
-  expect(
-    screen.queryByRole('button', { name: 'Create API key' })
-  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create API key' })).toBeVisible()
   expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
     '/api/domestic/workspaces/28/keys'
   )
@@ -255,7 +307,7 @@ test('a project-scoped key page keeps project navigation distinct from the accou
 test('changing the header project updates account navigation links', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   await openUsagePage()
-  const header = within(await screen.findByRole('banner'))
+  const header = within(screen.getAllByRole('banner')[0])
   const project = await header.findByRole('button', { name: /Project: Studio/ })
   fireEvent.click(project)
   const menu = await screen.findByRole('dialog', { name: 'Project' })
@@ -320,7 +372,7 @@ test('recharge navigation preserves the selected enterprise in the header and si
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   const router = await openUsagePage(undefined, 'member')
   const sidebar = within(screen.getByRole('complementary'))
-  const header = within(screen.getByRole('banner'))
+  const header = within(screen.getAllByRole('banner')[0])
   await header.findByRole('button', { name: /Account: Research account/ })
   fireEvent.click(sidebar.getByRole('link', { name: '账户充值' }))
   await waitFor(() =>
@@ -371,3 +423,107 @@ test.each([
     )
   }
 )
+
+test('the project list links to an overview that opens scoped key creation for a member', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  const router = await openUsagePage(
+    '/portal/account/projects?account_id=28',
+    'member'
+  )
+  const studio = await screen.findByRole('link', { name: 'Studio' })
+  const overview = '/portal/account/project-overview?account_id=28&project_id=9'
+  expect(studio).toHaveAttribute('href', overview)
+  await router.navigate({ href: overview })
+
+  const main = within(screen.getByRole('main'))
+  expect(await main.findByRole('heading', { name: 'Studio' })).toBeVisible()
+  expect(main.getByText('Research account')).toBeVisible()
+  expect(main.getByText('Member')).toBeVisible()
+  expect(main.queryByRole('button', { name: 'Project members' })).toBeNull()
+  expect(main.queryByRole('button', { name: 'Project settings' })).toBeNull()
+  fireEvent.click(await main.findByRole('link', { name: 'Create API key' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Create API key' })
+  expect(within(dialog).getByText('Studio')).toBeVisible()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      account_id: 28,
+      project_id: 9,
+    })
+  )
+})
+
+test('an unused key links to the quick start with the same project', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  await openUsagePage(
+    '/portal/account/project-overview?account_id=28',
+    'owner',
+    'unused-key'
+  )
+  const main = within(screen.getByRole('main'))
+  expect(
+    await main.findByRole('link', { name: 'Quick start' })
+  ).toHaveAttribute(
+    'href',
+    '/portal/docs?account_id=28&project_id=9#quickstart'
+  )
+  expect(main.getByRole('button', { name: 'Project members' })).toBeVisible()
+  expect(main.getByRole('button', { name: 'Project settings' })).toBeVisible()
+  expect(main.getByRole('link', { name: 'API Keys' })).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=28&project_id=9'
+  )
+})
+
+test('the project cost trend opens the same project and day in usage analysis', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  const router = await openUsagePage(
+    '/portal/account/project-overview?account_id=28&project_id=9',
+    'owner',
+    'recorded'
+  )
+  const main = within(screen.getByRole('main'))
+  const yesterday = beijingDate.format(Date.now() - daySeconds * 1000)
+  expect(await main.findByText('1,234')).toBeVisible()
+  fireEvent.change(main.getByRole('combobox', { name: 'Date' }), {
+    target: { value: yesterday },
+  })
+  fireEvent.click(main.getByRole('button', { name: 'View details' }))
+  await waitFor(() =>
+    expect(router.state.location.href).toBe(
+      `/portal/account/usage?account_id=28&project_id=9&date=${yesterday}`
+    )
+  )
+  const start = Date.parse(`${yesterday}T00:00:00+08:00`) / 1000
+  await waitFor(() =>
+    expect(transport.get).toHaveBeenCalledWith(
+      '/api/domestic/projects/9/usage',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          start_timestamp: start,
+          end_timestamp: start + daySeconds,
+          page_size: 20,
+        }),
+      })
+    )
+  )
+})
+
+test('a mismatched project URL does not request data from a different account', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  await openUsagePage(
+    '/portal/account/project-overview?account_id=28&project_id=12',
+    'member'
+  )
+  expect(
+    await screen.findByText(
+      'This project is unavailable in the current account.'
+    )
+  ).toBeVisible()
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/projects/12/keys'
+  )
+  expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
+    '/api/domestic/projects/12/usage'
+  )
+})
