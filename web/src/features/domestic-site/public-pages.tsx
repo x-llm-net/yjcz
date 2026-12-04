@@ -12,10 +12,11 @@ import {
   SlidersHorizontal,
   SquareTerminal,
 } from 'lucide-react'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button, buttonVariants } from '@/components/ui/button'
+import { ComparableUnitPrice } from '@/features/pricing/components/comparable-unit-price'
 import { getEndpointTypeLabels } from '@/features/pricing/constants'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { toIntlLocale } from '@/i18n/languages'
@@ -33,7 +34,9 @@ import { PublicMediaPrices } from './public-media-prices'
 import {
   hasPublicMediaPricing,
   publicFamilies,
-  publicModelPromotion,
+  modelHref,
+  publicModelPriceMultiplier,
+  publicModelPromotions,
   publicPlaygroundModes,
   publicPrice,
   publicTokenCount,
@@ -41,6 +44,7 @@ import {
   usePublicModels,
   type PublicModel,
 } from './public-models'
+import { PublicPromotionShowcase } from './public-promotions'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
 
@@ -125,6 +129,7 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
               <ArrowRight aria-hidden='true' />
             </a>
           </div>
+          <PublicPromotionShowcase models={props.models} placement='home' />
         </div>
         <div className='dp-brand-band' aria-hidden='true'>
           {publicFamilies.map((f) => (
@@ -234,16 +239,27 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
 
 function AccountModelDiscount({
   userId,
-  modelId,
-  promotionRate,
+  model,
 }: {
   userId: number
-  modelId: string
-  promotionRate?: number
+  model: PublicModel
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const modelId = model.id
   const scope = useProjectScope(userId, true)
-  const accountId = scope.workspace.data?.account?.id
+  const account = scope.workspace.data?.account
+  const accountId = account?.id
+  const promotionRate = Math.min(
+    10000,
+    ...publicModelPromotions(model.record)
+      .filter(
+        (offer) =>
+          !offer.audience ||
+          offer.audience === 'all' ||
+          offer.audience === account?.kind
+      )
+      .map((offer) => offer.basis_points)
+  )
   const discount = useQuery({
     queryKey: [
       'domestic-account-model-discount',
@@ -255,6 +271,7 @@ function AccountModelDiscount({
     enabled: scope.workspace.isSuccess && !!accountId,
     retry: false,
     gcTime: 0,
+    refetchInterval: 60_000,
     queryFn: async ({ signal }) => {
       const { data } = await api.get<{
         success: boolean
@@ -290,23 +307,112 @@ function AccountModelDiscount({
       </p>
     )
   } else if (discount.isSuccess) {
-    const rate = new Intl.NumberFormat(toIntlLocale(i18n.language), {
-      style: 'percent',
-      maximumFractionDigits: 2,
-    }).format(discount.data / 10000)
+    let priceLabel = t('Account price')
+    if (discount.data === 10000) {
+      priceLabel = t('Regular price')
+    } else if (discount.data === promotionRate) {
+      priceLabel = t('Activity price')
+    }
     content = (
-      <p>
-        {t('Your account pays {{rate}} of the list price.', {
-          rate,
-          defaultValue: '本账户按目录价的 {{rate}} 计费。',
-        })}
-      </p>
+      <>
+        <p className='dp-price-caption'>{priceLabel}</p>
+        <ModelPriceTable model={model} multiplier={discount.data / 10000} />
+      </>
     )
   }
   return (
-    <div className='mt-4 grid gap-2 text-sm'>
+    <div className='dp-account-price'>
       <WorkspaceAccountPicker scope={scope} />
       {content}
+    </div>
+  )
+}
+
+function ModelPriceTable({
+  model,
+  multiplier,
+}: {
+  model: PublicModel
+  multiplier: number
+}) {
+  const { t } = useTranslation()
+  const { record } = model
+  if (hasPublicMediaPricing(record)) {
+    return <PublicMediaPrices record={record} priceMultiplier={multiplier} />
+  }
+
+  const variants = record.billing_plugin_variants ?? []
+  if (record.billing_expr || variants.length) {
+    return (
+      <Suspense fallback={<p role='status'>{t('Loading…')}</p>}>
+        {record.billing_expr && (
+          <PriceBreakdown
+            modelName={model.id}
+            billingExpr={record.billing_expr}
+            usageSchema={record.billing_usage_schema}
+            friendlyTierLabels
+            priceMultiplier={multiplier}
+          />
+        )}
+        {variants.map((variant) => (
+          <PriceBreakdown
+            key={variant.plugin_key}
+            modelName={model.id}
+            billingExpr={variant.billing_expr}
+            usageSchema={variant.billing_usage_schema}
+            priceMultiplier={multiplier}
+          />
+        ))}
+      </Suspense>
+    )
+  }
+
+  const prices =
+    record.quota_type === 1
+      ? ([
+          {
+            kind: 'request',
+            label: t('Price per request', { defaultValue: '每次调用' }),
+          },
+        ] as const)
+      : ([
+          {
+            kind: 'input',
+            label: t('Input / 1M tokens', {
+              defaultValue: '输入 / 百万 tokens',
+            }),
+          },
+          {
+            kind: 'output',
+            label: t('Output / 1M tokens', {
+              defaultValue: '输出 / 百万 tokens',
+            }),
+          },
+          {
+            kind: 'cache',
+            label: t('Cache read / 1M tokens', {
+              defaultValue: '缓存命中 / 百万 tokens',
+            }),
+          },
+        ] as const)
+
+  return (
+    <div className='dp-prices'>
+      {prices.map(({ kind, label }) => (
+        <div key={kind}>
+          <small>{label}</small>
+          <b>
+            <ComparableUnitPrice
+              current={publicPrice(record, kind, undefined, multiplier)}
+              regular={
+                multiplier < 1
+                  ? publicPrice(record, kind, undefined, 1)
+                  : undefined
+              }
+            />
+          </b>
+        </div>
+      ))}
     </div>
   )
 }
@@ -323,11 +429,18 @@ function ModelPage(props: {
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const { model } = props
   const userId = useAuthStore((state) => state.auth.user?.id)
+  const pricingRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (window.location.hash === '#pricing') {
+      pricingRef.current?.scrollIntoView()
+    }
+  }, [model.id])
   const { record } = model
-  const promotion = publicModelPromotion(record)
-  const promotionMultiplier = promotion ? promotion.basis_points / 10000 : 1
+  const promotionMultiplier = publicModelPriceMultiplier(record)
+  const hasTargetedOffer = publicModelPromotions(record).some(
+    (offer) => offer.audience === 'personal' || offer.audience === 'enterprise'
+  )
   const priceAvailable = record.pricing_available !== false
-  const mediaPricing = priceAvailable && hasPublicMediaPricing(record)
   const endpointLabels: Record<string, string> = {
     ...getEndpointTypeLabels(t),
     'openai-response-compact': 'Responses Compact',
@@ -367,31 +480,33 @@ function ModelPage(props: {
       {copiedText === model.id ? <Check /> : <Copy />}
     </Button>
   )
-  const variants = record.billing_plugin_variants || []
-  const prices =
-    record.quota_type === 1
-      ? [
-          [
-            t('Price per request', { defaultValue: '每次调用' }),
-            publicPrice(record, 'request'),
-          ],
-        ]
-      : [
-          [
-            t('Input / 1M tokens', { defaultValue: '输入 / 百万 tokens' }),
-            publicPrice(record, 'input'),
-          ],
-          [
-            t('Output / 1M tokens', { defaultValue: '输出 / 百万 tokens' }),
-            publicPrice(record, 'output'),
-          ],
-          [
-            t('Cache read / 1M tokens', {
-              defaultValue: '缓存命中 / 百万 tokens',
-            }),
-            publicPrice(record, 'cache'),
-          ],
-        ]
+  let priceContent = <p>{t('Pricing unavailable')}</p>
+  if (priceAvailable) {
+    priceContent =
+      userId && !props.preview ? (
+        <AccountModelDiscount key={userId} userId={userId} model={model} />
+      ) : (
+        <>
+          {(promotionMultiplier < 1 || hasTargetedOffer) && (
+            <p className='dp-price-caption'>
+              {promotionMultiplier < 1
+                ? t('Activity price · All accounts')
+                : t('Regular price')}
+            </p>
+          )}
+          <ModelPriceTable model={model} multiplier={promotionMultiplier} />
+          {hasTargetedOffer && (
+            <a
+              className='dp-link mt-3'
+              href={`/sign-in?redirect=${encodeURIComponent(`${modelHref(model.id)}#pricing`)}`}
+            >
+              {t('Sign in to see your account price')}
+              <ArrowRight size={16} aria-hidden='true' />
+            </a>
+          )}
+        </>
+      )
+  }
   return (
     <main className='dp-detail'>
       <a className='dp-back' href='/portal/models'>
@@ -441,6 +556,7 @@ function ModelPage(props: {
           </div>
         )}
       </header>
+      <PublicPromotionShowcase models={[model]} placement='detail' />
       {record.public_description && (
         <p className='dp-model-description'>{record.public_description}</p>
       )}
@@ -462,78 +578,17 @@ function ModelPage(props: {
           </a>
         )}
       </nav>
-      <section id='pricing' className='dp-panel dp-price-panel'>
-        <h2>{t('Model pricing', { defaultValue: '模型价格' })}</h2>
+      <section
+        ref={pricingRef}
+        id='pricing'
+        className='dp-panel dp-price-panel'
+        aria-labelledby='model-price-heading'
+      >
+        <h2 id='model-price-heading'>
+          {t('Model pricing', { defaultValue: '模型价格' })}
+        </h2>
         {props.notice}
-        {promotion && (
-          <aside className='border-primary/20 bg-primary/5 mb-4 grid gap-1 rounded-md border p-3 text-sm [overflow-wrap:anywhere]'>
-            <strong>{promotion.title}</strong>
-            {promotion.description && (
-              <p className='whitespace-pre-line'>{promotion.description}</p>
-            )}
-            <p>
-              {t('Public promotion price is {{rate}} of the regular price.', {
-                rate: new Intl.NumberFormat(locale, {
-                  style: 'percent',
-                  maximumFractionDigits: 2,
-                }).format(promotionMultiplier),
-              })}
-            </p>
-            <p className='text-muted-foreground'>
-              {t('Ends at (Beijing time)')}{' '}
-              <time dateTime={new Date(promotion.ends_at * 1000).toISOString()}>
-                {new Intl.DateTimeFormat(locale, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                  timeZone: 'Asia/Shanghai',
-                }).format(promotion.ends_at * 1000)}
-              </time>
-            </p>
-          </aside>
-        )}
-        {!priceAvailable && <p>{t('Pricing unavailable')}</p>}
-        {mediaPricing && <PublicMediaPrices record={record} />}
-        {priceAvailable &&
-          !mediaPricing &&
-          (record.billing_expr || variants.length > 0 ? (
-            <Suspense fallback={<p>…</p>}>
-              {record.billing_expr && (
-                <PriceBreakdown
-                  modelName={model.id}
-                  billingExpr={record.billing_expr}
-                  usageSchema={record.billing_usage_schema}
-                  friendlyTierLabels
-                  priceMultiplier={promotionMultiplier}
-                />
-              )}
-              {variants.map((v) => (
-                <PriceBreakdown
-                  key={v.plugin_key}
-                  modelName={model.id}
-                  billingExpr={v.billing_expr}
-                  usageSchema={v.billing_usage_schema}
-                  priceMultiplier={promotionMultiplier}
-                />
-              ))}
-            </Suspense>
-          ) : (
-            <div className='dp-prices'>
-              {prices.map(([label, value]) => (
-                <div key={label}>
-                  <small>{label}</small>
-                  <b>{value}</b>
-                </div>
-              ))}
-            </div>
-          ))}
-        {priceAvailable && userId && !props.preview && (
-          <AccountModelDiscount
-            key={userId}
-            userId={userId}
-            modelId={model.id}
-            promotionRate={promotion?.basis_points}
-          />
-        )}
+        {priceContent}
       </section>
       {priceAvailable && (
         <PublicGuide

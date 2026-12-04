@@ -134,10 +134,23 @@ func TestDomesticProjectKeyRequiresPublishableTextPricing(t *testing.T) {
 	require.Len(t, promotions, 1)
 	require.False(t, readCatalog().Get("promotion").Exists())
 	require.NoError(t, model.SetDomesticModelPromotionEnabled(model.DB, promotions[0].ID, true, now))
-	publicPromotion := readCatalog().Get("promotion")
+	require.NoError(t, model.SaveDomesticModelPromotion(model.DB, 0, model.DomesticModelPromotionInput{
+		DomesticPublicModelPromotion: model.DomesticPublicModelPromotion{
+			Title: "Enterprise offer", Audience: model.DomesticPromotionEnterprise, BasisPoints: 3000, EndsAt: now + 3600,
+		},
+		ModelNames: []string{name}, StartsAt: now - 1,
+	}, now))
+	enterprisePromotions, _, err := model.ListDomesticModelPromotions(model.DB, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, enterprisePromotions, 1)
+	require.NoError(t, model.SetDomesticModelPromotionEnabled(model.DB, enterprisePromotions[0].ID, true, now))
+	catalogModel = readCatalog()
+	publicPromotion := catalogModel.Get("promotion")
 	require.Equal(t, "DeepSeek week", publicPromotion.Get("title").String())
 	require.Equal(t, "Launch offer", publicPromotion.Get("description").String())
 	require.EqualValues(t, 5000, publicPromotion.Get("basis_points").Int())
+	require.Equal(t, "enterprise", catalogModel.Get("audience_promotions.0.audience").String())
+	require.EqualValues(t, 3000, catalogModel.Get("audience_promotions.0.basis_points").Int())
 	before = after
 	status, reply = makeRequest(http.MethodPost, "/v1/chat/completions", chatBody)
 	require.Equal(t, http.StatusOK, status, reply)
@@ -149,6 +162,7 @@ func TestDomesticProjectKeyRequiresPublishableTextPricing(t *testing.T) {
 	require.NoError(t, model.LOG_DB.Where("type = ? AND token_id = ?", model.LogTypeConsume, key.ID).Last(&log).Error)
 	require.Equal(t, promotionalCharge, log.Quota)
 	require.EqualValues(t, 5000, gjson.Get(log.Other, "domestic_discount_basis_points").Int())
+	require.NoError(t, model.SetDomesticModelPromotionEnabled(model.DB, enterprisePromotions[0].ID, false, now))
 	require.NoError(t, model.SetDomesticModelPromotionEnabled(model.DB, promotions[0].ID, false, now))
 	require.False(t, readCatalog().Get("promotion").Exists())
 

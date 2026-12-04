@@ -42,7 +42,8 @@ type domesticCatalogModel struct {
 	BillingMode            string                  `json:"billing_mode,omitempty"`
 	BillingExpr            string                  `json:"billing_expr,omitempty"`
 
-	Promotion *model.DomesticPublicModelPromotion `json:"promotion,omitempty"`
+	Promotion          *model.DomesticPublicModelPromotion   `json:"promotion,omitempty"`
+	AudiencePromotions []*model.DomesticPublicModelPromotion `json:"audience_promotions,omitempty"`
 }
 
 func GetDomesticCatalog(c *gin.Context) {
@@ -68,16 +69,28 @@ func GetDomesticCatalog(c *gin.Context) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false})
 			return
 		}
-		best := make(map[string]*model.DomesticPublicModelPromotion)
+		type promotionKey struct {
+			modelName string
+			audience  string
+		}
+		best := make(map[promotionKey]*model.DomesticPublicModelPromotion)
 		for i := range campaigns {
 			for _, name := range campaigns[i].ModelNames {
-				if best[name] == nil {
-					best[name] = &campaigns[i].DomesticPublicModelPromotion
+				key := promotionKey{name, campaigns[i].Audience}
+				if best[key] == nil {
+					best[key] = &campaigns[i].DomesticPublicModelPromotion
 				}
 			}
 		}
 		for i := range result {
-			result[i].Promotion = best[result[i].ModelName]
+			item := &result[i]
+			item.Promotion = best[promotionKey{item.ModelName, model.DomesticPromotionAllAccounts}]
+			for _, audience := range []string{model.DomesticPromotionPersonal, model.DomesticPromotionEnterprise} {
+				scoped := best[promotionKey{item.ModelName, audience}]
+				if scoped != nil && (item.Promotion == nil || scoped.BasisPoints < item.Promotion.BasisPoints) {
+					item.AudiencePromotions = append(item.AudiencePromotions, scoped)
+				}
+			}
 		}
 	}
 	slices.SortFunc(result, func(a, b domesticCatalogModel) int { return cmp.Compare(a.ModelName, b.ModelName) })

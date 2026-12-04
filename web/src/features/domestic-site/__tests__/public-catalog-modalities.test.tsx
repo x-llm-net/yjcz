@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { expect, test } from 'vitest'
 
 import { PublicModelCard } from '../public-catalog'
@@ -115,16 +122,58 @@ test('model details show the activity copy and discounted tiers while a promotio
   expect(
     screen.getByText('Launch week pricing for all accounts.')
   ).toBeVisible()
-  expect(
-    screen.getByText('Public promotion price is 50% of the regular price.')
-  ).toBeVisible()
+  expect(screen.getByText('Limited-time 50% off')).toBeVisible()
   expect(within(peak).getByText('$1.0000')).toBeVisible()
   expect(within(peak).getByText('$3.0000')).toBeVisible()
+  expect(within(peak).getByText('$6.0000')).toBeVisible()
 
   act(() => client.setQueryData(key, [model]))
-  expect(await within(peak).findByText('$2.0000')).toBeVisible()
-  expect(screen.queryByText('DeepSeek week')).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(screen.queryByText('DeepSeek week')).not.toBeInTheDocument()
+  )
+  expect(within(peak).getByText('$2.0000')).toBeVisible()
+  expect(within(peak).queryByText('$1.0000')).not.toBeInTheDocument()
 })
+
+test.each(['home', 'catalog'] as const)(
+  '%s highlights account-specific offers and shows who qualifies',
+  (view) => {
+    const client = new QueryClient()
+    client.setQueryData(
+      ['domestic-public-catalog'],
+      [
+        {
+          model_name: 'deepseek-v4-pro',
+          family: 'deepseek',
+          supported_endpoint_types: ['openai'],
+          pricing_available: true,
+          audience_promotions: [
+            {
+              title: 'Enterprise launch offer',
+              description: '',
+              audience: 'enterprise',
+              basis_points: 7000,
+              ends_at: Math.floor(Date.now() / 1000) + 3600,
+            },
+          ],
+        },
+      ]
+    )
+    render(
+      <QueryClientProvider client={client}>
+        <DomesticPublicPages view={view} />
+      </QueryClientProvider>
+    )
+    const offer = within(
+      screen.getByRole('region', { name: 'Limited-time offers' })
+    )
+    expect(offer.getByText('Limited-time 30% off')).toBeVisible()
+    expect(offer.getByText('Enterprise account')).toBeVisible()
+    expect(
+      offer.getByRole('link', { name: 'View activity price' })
+    ).toHaveAttribute('href', '/portal/models/deepseek-v4-pro#pricing')
+  }
+)
 
 test('output filtering distinguishes chat, image and video models that all accept text', () => {
   const client = new QueryClient()

@@ -8,9 +8,16 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	DomesticPromotionAllAccounts = "all"
+	DomesticPromotionPersonal    = "personal"
+	DomesticPromotionEnterprise  = "enterprise"
+)
+
 type DomesticPublicModelPromotion struct {
 	Title       string `json:"title" gorm:"size:100;not null"`
 	Description string `json:"description" gorm:"size:500;not null"`
+	Audience    string `json:"audience" gorm:"size:16;not null;default:all"`
 	BasisPoints int    `json:"basis_points" gorm:"not null"`
 	EndsAt      int64  `json:"ends_at" gorm:"not null;index:idx_domestic_model_promotion_active,priority:2"`
 }
@@ -32,6 +39,14 @@ type DomesticModelPromotion struct {
 func SaveDomesticModelPromotion(db *gorm.DB, id int, input DomesticModelPromotionInput, now int64) error {
 	input.Title = strings.TrimSpace(input.Title)
 	input.Description = strings.TrimSpace(input.Description)
+	if input.Audience == "" {
+		input.Audience = DomesticPromotionAllAccounts
+	}
+	switch input.Audience {
+	case DomesticPromotionAllAccounts, DomesticPromotionPersonal, DomesticPromotionEnterprise:
+	default:
+		return ErrDomesticCampaignInput
+	}
 	if id < 0 || input.Title == "" || utf8.RuneCountInString(input.Title) > 100 ||
 		utf8.RuneCountInString(input.Description) > 500 ||
 		input.BasisPoints < 1 || input.BasisPoints >= DomesticFullPriceBasisPoints ||
@@ -61,7 +76,7 @@ func SaveDomesticModelPromotion(db *gorm.DB, id int, input DomesticModelPromotio
 		if existing.EndsAt <= now {
 			return ErrDomesticCampaignExpired
 		}
-		return tx.Model(&promotion).Select("title", "description", "basis_points", "model_names", "starts_at", "ends_at").Updates(&promotion).Error
+		return tx.Model(&promotion).Select("title", "description", "audience", "basis_points", "model_names", "starts_at", "ends_at").Updates(&promotion).Error
 	})
 }
 
@@ -102,15 +117,28 @@ func LookupDomesticEffectiveModelDiscount(db *gorm.DB, payerUserID int, modelNam
 	if err != nil {
 		return 0, err
 	}
-	campaigns, err := ActiveDomesticModelPromotions(db.Select("model_names", "basis_points"), now)
+	campaigns, err := ActiveDomesticModelPromotions(db.Select("model_names", "basis_points", "audience"), now)
 	if err != nil {
 		return 0, err
 	}
+	var payer *DomesticAccount
 	for _, campaign := range campaigns {
 		if campaign.BasisPoints >= accountRate {
 			break
 		}
-		if slices.Contains(campaign.ModelNames, modelName) {
+		if !slices.Contains(campaign.ModelNames, modelName) {
+			continue
+		}
+		if campaign.Audience == DomesticPromotionAllAccounts {
+			return campaign.BasisPoints, nil
+		}
+		if payer == nil {
+			payer = &DomesticAccount{}
+			if err := db.Select("kind").Where("owner_user_id = ?", payerUserID).Limit(1).Find(payer).Error; err != nil {
+				return 0, err
+			}
+		}
+		if payer.Kind != "" && campaign.Audience == payer.Kind {
 			return campaign.BasisPoints, nil
 		}
 	}

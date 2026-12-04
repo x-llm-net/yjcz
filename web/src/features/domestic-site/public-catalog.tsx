@@ -26,19 +26,21 @@ import {
   modelHref,
   publicContext,
   publicFamilies,
-  publicModelPromotion,
   publicPrice,
   publicPriceRange,
   publicTokenCount,
   usePublicLabels,
   type PublicModel,
 } from './public-models'
+import {
+  PublicPromotionShowcase,
+  PublicPromotionTags,
+} from './public-promotions'
 
 export function PublicModelCard(props: { model: PublicModel }) {
   const { t, i18n } = useTranslation()
   const labels = usePublicLabels()
   const { model } = props
-  const promotion = publicModelPromotion(model.record)
   const outputs = model.outputModalities
   const context = publicTokenCount(
     model.record.context_length,
@@ -75,11 +77,7 @@ export function PublicModelCard(props: { model: PublicModel }) {
       {model.record.public_description && (
         <p className='dp-card-description'>{model.record.public_description}</p>
       )}
-      {promotion && (
-        <p className='text-primary truncate text-sm font-medium'>
-          {promotion.title}
-        </p>
-      )}
+      <PublicPromotionTags model={model} />
       {outputs.length > 0 && (
         <div className='dp-card-data'>
           <span>{t('Output modality')}</span>
@@ -226,6 +224,7 @@ export function PublicCatalog(props: {
         </div>
       </div>
       {props.notice}
+      <PublicPromotionShowcase models={props.models} placement='catalog' />
       <div className='dp-shelf' ref={shelf}>
         {props.models.slice(0, 8).map((m) => (
           <PublicModelCard key={m.id} model={m} />
@@ -428,7 +427,6 @@ export function PublicCatalog(props: {
                   </thead>
                   <tbody>
                     {models.map((m) => {
-                      const promotion = publicModelPromotion(m.record)
                       const tiers = priceTiers.get(m.id)
                       const input = publicPrice(m.record, 'input', tiers)
                       const output = publicPrice(m.record, 'output', tiers)
@@ -490,11 +488,7 @@ export function PublicCatalog(props: {
                                 {m.record.public_description}
                               </p>
                             )}
-                            {promotion && (
-                              <p className='dp-list-description text-primary'>
-                                {promotion.title}
-                              </p>
-                            )}
+                            <PublicPromotionTags model={m} />
                           </td>
                           <td>
                             {m.outputModalities

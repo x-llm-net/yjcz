@@ -16,7 +16,7 @@ func TestDomesticModelPromotionUsesBestRateForTheSelectedModelAndTime(t *testing
 
 	input := DomesticModelPromotionInput{
 		DomesticPublicModelPromotion: DomesticPublicModelPromotion{
-			Title: "DeepSeek offer", Description: "Launch week", BasisPoints: 5000, EndsAt: 300,
+			Title: "DeepSeek offer", Description: "Launch week", Audience: DomesticPromotionAllAccounts, BasisPoints: 5000, EndsAt: 300,
 		},
 		ModelNames: []string{"deepseek-chat", "deepseek-reasoner"}, StartsAt: 200,
 	}
@@ -72,4 +72,44 @@ func TestDomesticModelPromotionUsesBestRateForTheSelectedModelAndTime(t *testing
 	require.NoError(t, err)
 	assert.Equal(t, 7000, rate)
 	require.ErrorIs(t, SetDomesticModelPromotionEnabled(db, id, true, 300), ErrDomesticCampaignExpired)
+}
+
+func TestDomesticModelPromotionUsesThePayingAccountKind(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	require.NoError(t, MigrateDomesticDiscounts(db))
+	personal, err := GetDomesticWorkspace(db, 1)
+	require.NoError(t, err)
+	enterprise, err := GetDomesticWorkspace(db, 2)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&enterprise.Account).Update("kind", "enterprise").Error)
+	require.NoError(t, db.Create(&DomesticAccountMember{AccountID: enterprise.Account.ID, UserID: 1, Role: "member"}).Error)
+	const name = "deepseek-chat"
+	for _, offer := range []struct {
+		audience string
+		price    int
+	}{{"", 8000}, {DomesticPromotionPersonal, 5000}, {DomesticPromotionEnterprise, 7000}} {
+		input := DomesticModelPromotionInput{
+			DomesticPublicModelPromotion: DomesticPublicModelPromotion{Title: "Offer", Audience: offer.audience, BasisPoints: offer.price, EndsAt: 300},
+			ModelNames:                   []string{name},
+			StartsAt:                     100,
+		}
+		require.NoError(t, SaveDomesticModelPromotion(db, 0, input, 100))
+		rows, _, err := ListDomesticModelPromotions(db, 0, 1)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.NoError(t, SetDomesticModelPromotionEnabled(db, rows[0].ID, true, 100))
+	}
+	rate, err := LookupDomesticEffectiveModelDiscount(db, personal.Account.OwnerUserID, name, 200)
+	require.NoError(t, err)
+	assert.Equal(t, 5000, rate)
+	rate, err = LookupDomesticEffectiveModelDiscount(db, enterprise.Account.OwnerUserID, name, 200)
+	require.NoError(t, err)
+	assert.Equal(t, 7000, rate)
+	require.NoError(t, SetDomesticModelDiscount(db, enterprise.Account.ID, name, 4000))
+	rate, err = LookupDomesticEffectiveModelDiscount(db, enterprise.Account.OwnerUserID, name, 200)
+	require.NoError(t, err)
+	assert.Equal(t, 4000, rate)
+	rate, err = LookupDomesticEffectiveModelDiscount(db, 3, name, 200)
+	require.NoError(t, err)
+	assert.Equal(t, 8000, rate)
 }

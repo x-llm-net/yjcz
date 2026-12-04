@@ -16,6 +16,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   Table,
   TableBody,
@@ -39,6 +40,8 @@ import { money } from './console-data'
 import { ConsoleDialog, FormActions, PageTitle } from './console-ui'
 import {
   modelPromotionSchema,
+  promotionAudienceLabel,
+  type ModelPromotionAudience,
   type PromotionFields,
 } from './lib/model-promotion-schema'
 import { usePublicModels } from './public-models'
@@ -89,6 +92,7 @@ type ModelPromotion = Pick<
   description: string
   model_names: string[]
   basis_points: number
+  audience: ModelPromotionAudience
 }
 type ModelPromotionInput = Omit<ModelPromotion, 'id' | 'enabled'>
 
@@ -690,6 +694,7 @@ function ModelPromotionWorkspace({ userId }: { userId: number }) {
           columns={[
             t('Activity'),
             t('Models'),
+            t('Eligible accounts'),
             t('Percent of list price'),
             t('Period (Beijing time)'),
             t('Status'),
@@ -712,6 +717,7 @@ function ModelPromotionWorkspace({ userId }: { userId: number }) {
               >
                 {campaign.model_names.join(', ')}
               </span>,
+              promotionAudienceLabel(campaign.audience, t),
               percent.format(campaign.basis_points / 10000),
               <span key='period' className='dc-period'>
                 {beijingDateTime(campaign.starts_at).replace('T', ' ')}
@@ -784,6 +790,7 @@ function ModelPromotionEditor(props: {
     defaultValues: {
       title: campaign?.title ?? '',
       description: campaign?.description ?? '',
+      audience: campaign?.audience ?? 'all',
       model_names: campaign?.model_names ?? [],
       percent: campaign ? String(campaign.basis_points / 100) : '',
       start: beijingDateTime(campaign?.starts_at ?? now),
@@ -808,6 +815,7 @@ function ModelPromotionEditor(props: {
     props.submit({
       title: fields.title,
       description: fields.description,
+      audience: fields.audience,
       model_names: fields.model_names,
       basis_points: Math.round(Number(fields.percent) * 100),
       starts_at: start,
@@ -883,25 +891,47 @@ function ModelPromotionEditor(props: {
               </p>
             )}
           </Field>
-          <Field>
-            <FieldLabel htmlFor='promotion-percent'>
-              {t('Percent of list price')} (%)
-            </FieldLabel>
-            <Input
-              id='promotion-percent'
-              required
-              min='0.01'
-              max='99.99'
-              step='0.01'
-              type='number'
-              inputMode='decimal'
-              aria-invalid={!!errors.percent}
-              {...register('percent')}
-            />
-            {errors.percent && (
-              <FieldError>{errors.percent.message}</FieldError>
-            )}
-          </Field>
+          <div className='grid gap-3 sm:grid-cols-2'>
+            <Field>
+              <FieldLabel htmlFor='promotion-audience'>
+                {t('Eligible accounts')}
+              </FieldLabel>
+              <NativeSelect
+                id='promotion-audience'
+                className='w-full'
+                {...register('audience')}
+              >
+                <NativeSelectOption value='all'>
+                  {t('All accounts')}
+                </NativeSelectOption>
+                <NativeSelectOption value='personal'>
+                  {t('Personal account')}
+                </NativeSelectOption>
+                <NativeSelectOption value='enterprise'>
+                  {t('Enterprise account')}
+                </NativeSelectOption>
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor='promotion-percent'>
+                {t('Percent of list price')} (%)
+              </FieldLabel>
+              <Input
+                id='promotion-percent'
+                required
+                min='0.01'
+                max='99.99'
+                step='0.01'
+                type='number'
+                inputMode='decimal'
+                aria-invalid={!!errors.percent}
+                {...register('percent')}
+              />
+              {errors.percent && (
+                <FieldError>{errors.percent.message}</FieldError>
+              )}
+            </Field>
+          </div>
           <div className='grid gap-3 sm:grid-cols-2'>
             <Field>
               <FieldLabel htmlFor='promotion-start'>

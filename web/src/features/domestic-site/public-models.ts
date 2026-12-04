@@ -64,17 +64,21 @@ export type MediaPrice = {
   generation_mode?: 'standard' | 'layers'
   included_units?: number
 }
+export type PublicModelPromotion = {
+  title: string
+  description: string
+  basis_points: number
+  ends_at: number
+  audience?: 'all' | 'personal' | 'enterprise'
+}
+
 type PublicPricing = {
   gemini_stream_only?: boolean
   public_description?: string
   pricing_available?: boolean
   media_prices?: MediaPrice[]
-  promotion?: {
-    title: string
-    description: string
-    basis_points: number
-    ends_at: number
-  }
+  promotion?: PublicModelPromotion
+  audience_promotions?: PublicModelPromotion[]
 }
 type PublicOutputModality = Modality | 'embeddings' | 'rerank'
 export type PublicModel = {
@@ -191,8 +195,12 @@ export function usePublicModels() {
     refetchInterval: (query) => {
       const now = Date.now()
       const ends = (query.state.data ?? []).flatMap((row) => {
-        const end = row.promotion?.ends_at ?? 0
-        return end * 1000 > now ? [end * 1000 - now] : []
+        return [row.promotion, ...(row.audience_promotions ?? [])].flatMap(
+          (promotion) => {
+            const end = (promotion?.ends_at ?? 0) * 1000
+            return end > now ? [end - now] : []
+          }
+        )
       })
       return Math.max(1000, Math.min(60_000, ...ends))
     },
@@ -274,28 +282,31 @@ const priceFields = {
   request: 'fixedPrice',
 } as const
 
-export function publicModelPromotion(record: PublicModel['record']) {
-  const promotion = record.promotion
-  if (
-    record.pricing_available !== false &&
-    promotion &&
-    Number.isInteger(promotion.basis_points) &&
-    promotion.basis_points > 0 &&
-    promotion.basis_points < 10000 &&
-    promotion.ends_at * 1000 > Date.now()
-  ) {
-    return promotion
-  }
+export function publicModelPromotions(record: PublicModel['record']) {
+  if (record.pricing_available === false) return []
+  const now = Date.now() / 1000
+  return [record.promotion, ...(record.audience_promotions ?? [])].filter(
+    (promotion): promotion is PublicModelPromotion =>
+      !!promotion &&
+      Number.isInteger(promotion.basis_points) &&
+      promotion.basis_points > 0 &&
+      promotion.basis_points < 10000 &&
+      promotion.ends_at > now
+  )
 }
 
 export function publicModelPriceMultiplier(record: PublicModel['record']) {
-  return (publicModelPromotion(record)?.basis_points ?? 10000) / 10000
+  const shared = publicModelPromotions(record).find(
+    (promotion) => !promotion.audience || promotion.audience === 'all'
+  )
+  return (shared?.basis_points ?? 10000) / 10000
 }
 
 export function publicPriceRange(
   record: PublicModel['record'],
   type: keyof typeof priceFields,
-  tiers = getDynamicPricingTiers(record)
+  tiers = getDynamicPricingTiers(record),
+  multiplier = publicModelPriceMultiplier(record)
 ) {
   if (
     hasPublicMediaPricing(record) ||
@@ -304,7 +315,6 @@ export function publicPriceRange(
   ) {
     return
   }
-  const multiplier = publicModelPriceMultiplier(record)
   if (record.billing_expr) {
     const amounts = tiers.flatMap((tier) => {
       if ('unitPrices' in tier || (type === 'request' && tier.imageCount)) {
@@ -340,9 +350,10 @@ export function publicPriceRange(
 export function publicPrice(
   record: PublicModel['record'],
   type: keyof typeof priceFields,
-  tiers?: ReturnType<typeof getDynamicPricingTiers>
+  tiers?: ReturnType<typeof getDynamicPricingTiers>,
+  multiplier?: number
 ) {
-  const range = publicPriceRange(record, type, tiers)
+  const range = publicPriceRange(record, type, tiers, multiplier)
   if (!range) return '—'
   const options = {
     digitsLarge: 4,

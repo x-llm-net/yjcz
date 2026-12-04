@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { useAuthStore } from '@/stores/auth-store'
@@ -23,6 +23,15 @@ test('the public catalog stays public while the discount follows the signed-in w
       pricing_available: true,
       model_ratio: 1,
       completion_ratio: 2,
+      audience_promotions: [
+        {
+          title: 'Enterprise pricing',
+          description: '',
+          audience: 'enterprise',
+          basis_points: 7000,
+          ends_at: Math.floor(Date.now() / 1000) + 3600,
+        },
+      ],
     },
   ]
   const success = (data: unknown) => ({ data: { data, success: true } })
@@ -75,14 +84,19 @@ test('the public catalog stays public while the discount follows the signed-in w
   act(() =>
     useAuthStore.getState().auth.setUser({ id: 6, role: 1, username: 'user' })
   )
-  expect(await screen.findByText(/82\.5%/)).toBeVisible()
+  const pricing = within(screen.getByRole('region', { name: '模型价格' }))
+  expect(await pricing.findByText('Account price')).toBeVisible()
+  expect(pricing.getByText('$1.65')).toBeVisible()
   fireEvent.change(
     await screen.findByRole('combobox', { name: 'Workspaces' }),
     { target: { value: '27' } }
   )
-  expect(await screen.findByText(/70%/)).toBeVisible()
-  expect(screen.queryByText(/82\.5%/)).not.toBeInTheDocument()
+  expect(await pricing.findByText('Activity price')).toBeVisible()
+  expect(pricing.getByText('$1.4')).toBeVisible()
+  expect(pricing.queryByText('$1.65')).not.toBeInTheDocument()
   expect(cache.getQueryData(['domestic-public-catalog'])).toEqual(catalog)
   act(() => useAuthStore.getState().auth.setUser(null))
-  expect(screen.queryByText(/70%/)).not.toBeInTheDocument()
+  expect(pricing.getByText('Regular price')).toBeVisible()
+  expect(pricing.getByText('$2')).toBeVisible()
+  expect(pricing.queryByText('$1.4')).not.toBeInTheDocument()
 })

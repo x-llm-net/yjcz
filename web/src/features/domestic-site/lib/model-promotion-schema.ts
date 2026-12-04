@@ -1,6 +1,22 @@
 import type { TFunction } from 'i18next'
 import { z } from 'zod'
 
+export const modelPromotionAudiences = [
+  'all',
+  'personal',
+  'enterprise',
+] as const
+export type ModelPromotionAudience = (typeof modelPromotionAudiences)[number]
+
+export function promotionAudienceLabel(
+  audience: ModelPromotionAudience | undefined,
+  t: TFunction
+) {
+  if (audience === 'personal') return t('Personal account')
+  if (audience === 'enterprise') return t('Enterprise account')
+  return t('All accounts')
+}
+
 export function modelPromotionSchema(t: TFunction) {
   const invalid = t('Invalid campaign settings')
   const selectModels = t('Select up to 100 models.')
@@ -11,6 +27,7 @@ export function modelPromotionSchema(t: TFunction) {
       .min(1, t('Enter an activity name.'))
       .max(100, invalid),
     description: z.string().trim().max(500, invalid),
+    audience: z.enum(modelPromotionAudiences),
     model_names: z
       .array(z.string())
       .min(1, selectModels)

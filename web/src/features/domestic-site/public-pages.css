@@ -879,3 +879,200 @@
     font-size: 22px;
   }
 }
+
+.dp-hero:has(.dp-offer) {
+  height: auto;
+  min-height: clamp(560px, 48.3vw, 740px);
+  max-height: none;
+  padding-bottom: 84px;
+}
+.dp-hero:has(.dp-offer) .dp-hero-copy {
+  width: min(100%, 980px);
+  padding-block: 44px 34px;
+  transform: none;
+}
+.dp-offer {
+  min-width: 0;
+  margin-bottom: 22px;
+  overflow: hidden;
+  border: 1px solid #ddccff;
+  border-radius: 16px;
+  background: linear-gradient(116deg, #f0e8ff, #faf7ff 76%);
+  color: #251649;
+  text-align: start;
+}
+.dp-offer[data-placement='home'] {
+  margin: 30px auto 0;
+}
+.dp-offer[data-placement='detail'] {
+  margin-block: 22px;
+}
+.dp-offer-feature {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px 28px;
+  padding: clamp(16px, 3vw, 28px);
+}
+.dp-offer-copy {
+  flex: 1 1 290px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dp-offer-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.dp-offer-eyebrow svg,
+.dp-offer-deadline svg {
+  flex: none;
+}
+.dp-public .dp-offer-eligibility {
+  border-color: #d6c5f5;
+  background: #fff;
+  color: #4b259d;
+}
+.dp-public .dp-offer h2 {
+  margin: 8px 0 4px;
+  color: #4b259d;
+  font-size: clamp(26px, 3.5vw, 46px);
+  font-weight: 750;
+  line-height: 1.12;
+}
+.dp-public .dp-offer-title {
+  margin: 0;
+  color: #251649;
+  font-size: 15px;
+  font-weight: 650;
+}
+.dp-public .dp-offer-description {
+  margin: 5px 0 0;
+  color: #57476f;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.dp-offer:not([data-placement='detail']) .dp-offer-description,
+.dp-offer:not([data-placement='detail']) .dp-offer-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.dp-offer-action {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.dp-public .dp-offer-deadline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #57476f;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.dp-offer-deadline time {
+  font-variant-numeric: tabular-nums;
+}
+.dp-public .dp-offer-cta {
+  min-height: 42px;
+  padding-inline: 16px;
+  background: #582bc1;
+  color: white;
+  font-weight: 650;
+}
+.dp-public .dp-offer-cta:hover {
+  background: #48219f;
+}
+.dp-public .dp-offer-cta:focus-visible,
+.dp-offer-other a:focus-visible {
+  outline-offset: -3px;
+  outline-color: #251649;
+}
+.dp-offer-other {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid #ddccff;
+  background: #ddccff;
+  list-style: none;
+}
+.dp-offer-other :is(a, .dp-offer-terms) {
+  display: flex;
+  height: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 12px 16px;
+  background: #faf7ff;
+  color: #372261;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dp-offer-terms strong,
+.dp-offer-other a strong {
+  color: #4b259d;
+}
+.dp-offer-terms p {
+  width: 100%;
+  white-space: pre-line;
+}
+.dp-offer-other a:hover {
+  background: #f0e8ff;
+}
+.dp-offer-other a > svg {
+  margin-inline-start: auto;
+}
+.dp-offer-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 6px;
+}
+.dp-public .dp-offer-badge {
+  background: #efe6ff;
+  color: #4b259d;
+  border-color: #e0d2fa;
+  font-weight: 650;
+  white-space: normal;
+}
+.dp-account-price {
+  display: grid;
+  gap: 12px;
+}
+.dp-account-price > label {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 12px;
+}
+.dp-public .dp-price-caption {
+  margin-top: 8px;
+  color: #4b259d;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+@media (max-width: 680px) {
+  .dp-hero:has(.dp-offer) {
+    min-height: 0;
+    padding-bottom: 62px;
+  }
+  .dp-hero:has(.dp-offer) .dp-hero-copy {
+    padding-block: 28px 20px;
+  }
+  .dp-offer[data-placement='home'] {
+    margin-top: 22px;
+  }
+  .dp-offer-feature {
+    gap: 12px;
+  }
+}

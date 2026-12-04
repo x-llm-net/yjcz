@@ -66,6 +66,7 @@ import {
   pricingDisplayFallbackKey,
 } from '../lib/task-price-display'
 import type { BillingUsageSchema, BillingUsageUnit } from '../types'
+import { ComparableUnitPrice } from './comparable-unit-price'
 
 type DynamicPricingBreakdownProps = {
   modelName?: string
@@ -472,6 +473,36 @@ export function DynamicPricingBreakdown({
   const mobileTierKeyOccurrences = new Map<string, number>()
   const requestRuleKeyOccurrences = new Map<string, number>()
 
+  function renderUnitPrice(value: number, field: BreakdownPriceField) {
+    if (
+      !(value > 0) &&
+      !(
+        (field.showZero ||
+          field.unit === 'request' ||
+          field.unit === 'image') &&
+        Number.isFinite(value)
+      )
+    ) {
+      return '-'
+    }
+    const format = (amount: number) =>
+      formatBreakdownPrice(
+        amount,
+        field,
+        symbol,
+        rate,
+        t,
+        taskPriceOptions,
+        i18n.language
+      )
+    const current = format(value * priceMultiplier)
+    return priceMultiplier < 1 && value > 0 ? (
+      <ComparableUnitPrice current={current} regular={format(value)} />
+    ) : (
+      current
+    )
+  }
+
   return (
     <section className={cn('min-w-0', !compact && 'py-3 sm:py-4')}>
       {!compact && !usageSchema && (
@@ -576,21 +607,7 @@ export function DynamicPricingBreakdown({
                               compact ? 'text-xs' : 'text-sm font-semibold'
                             )}
                           >
-                            {value > 0 ||
-                            ((field.showZero ||
-                              field.unit === 'request' ||
-                              field.unit === 'image') &&
-                              Number.isFinite(value))
-                              ? formatBreakdownPrice(
-                                  value * priceMultiplier,
-                                  field,
-                                  symbol,
-                                  rate,
-                                  t,
-                                  taskPriceOptions,
-                                  i18n.language
-                                )
-                              : '-'}
+                            {renderUnitPrice(value, field)}
                           </div>
                         </div>
                       )
@@ -696,24 +713,10 @@ export function DynamicPricingBreakdown({
                 ),
                 cell: (tier: BreakdownTier) => {
                   const value = field.value(tier)
-                  return value > 0 ||
-                    ((field.showZero ||
-                      field.unit === 'request' ||
-                      field.unit === 'image') &&
-                      Number.isFinite(value)) ? (
+                  return (
                     <span className={cn(!compact && 'font-semibold')}>
-                      {formatBreakdownPrice(
-                        value * priceMultiplier,
-                        field,
-                        symbol,
-                        rate,
-                        t,
-                        taskPriceOptions,
-                        i18n.language
-                      )}
+                      {renderUnitPrice(value, field)}
                     </span>
-                  ) : (
-                    '-'
                   )
                 },
               })),

@@ -139,6 +139,10 @@ test('model discount activity saves selected models, public copy and dates as a 
   const user = userEvent.setup()
   await user.type(models, 'deepseek')
   await user.click(await screen.findByRole('option', { name: 'deepseek-chat' }))
+  await user.selectOptions(
+    dialog.getByLabelText('Eligible accounts'),
+    'enterprise'
+  )
   for (const [label, value] of [
     ['Activity name', 'DeepSeek week'],
     ['Public activity description', 'Launch week pricing for all accounts.'],
@@ -158,6 +162,7 @@ test('model discount activity saves selected models, public copy and dates as a 
         title: 'DeepSeek week',
         description: 'Launch week pricing for all accounts.',
         model_names: ['deepseek-chat'],
+        audience: 'enterprise',
         basis_points: 5000,
         starts_at: Date.UTC(2027, 0, 1, 16) / 1000,
         ends_at: Date.UTC(2027, 0, 2, 16) / 1000,

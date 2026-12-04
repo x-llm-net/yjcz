@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import { ComparableUnitPrice } from '@/features/pricing/components/comparable-unit-price'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 
 import { publicModelPriceMultiplier, type PublicModel } from './public-models'
@@ -33,9 +34,11 @@ function mediaUnitPrice(usd: number) {
 export function PublicMediaPrices(props: {
   record: PublicModel['record']
   compact?: boolean
+  priceMultiplier?: number
 }) {
   const { t } = useTranslation()
-  const multiplier = publicModelPriceMultiplier(props.record)
+  const multiplier =
+    props.priceMultiplier ?? publicModelPriceMultiplier(props.record)
   const labels = {
     output_image: t('Per successful image'),
     output_video: t('Per delivered video second'),
@@ -104,7 +107,12 @@ export function PublicMediaPrices(props: {
               )}
             </dt>
             <dd className='font-semibold'>
-              {mediaUnitPrice(row.usd_per_unit * multiplier)}
+              <ComparableUnitPrice
+                current={mediaUnitPrice(row.usd_per_unit * multiplier)}
+                regular={
+                  multiplier < 1 ? mediaUnitPrice(row.usd_per_unit) : undefined
+                }
+              />
             </dd>
           </div>
         )
