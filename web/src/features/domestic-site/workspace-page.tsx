@@ -41,6 +41,7 @@ import {
   Panel,
   SearchBox,
 } from './console-ui'
+import { rememberConsoleProject } from './lib/console-project'
 import { canEditProjectMetadata } from './lib/project-metadata'
 import { ProjectAccess } from './project-access'
 import { ProjectEditDialog } from './project-edit-dialog'
@@ -279,6 +280,7 @@ function WorkspacePage({
                   (choice) => choice.id === Number(event.target.value)
                 )
                 if (next) {
+                  rememberConsoleProject(userId, next.id)
                   scope.select(next.role === 'owner' ? undefined : next.id)
                 }
               }}

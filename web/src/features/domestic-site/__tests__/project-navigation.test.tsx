@@ -16,8 +16,10 @@ import {
 } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { openConsoleProjectHome } from '@/routes/portal/$'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { rememberConsoleProject } from '../lib/console-project'
 import { beijingDate, daySeconds } from '../lib/usage-days'
 import { DomesticPortalLayout, DomesticPortalPage } from '../portal-shell'
 
@@ -48,12 +50,17 @@ async function openUsagePage(
     let data: unknown
     if (path === '/api/domestic/workspaces') {
       data = [personal, enterprise]
-    } else if (path === '/api/domestic/workspace') {
+    } else if (
+      path === '/api/domestic/workspace' ||
+      path === '/api/domestic/workspaces/5'
+    ) {
       data = {
         account: personal,
         membership: { role: personal.role },
         projects: [{ id: 12, name: 'Default', is_default: true }],
       }
+    } else if (path === '/api/domestic/workspaces/77') {
+      return { data: { success: false, message: 'Account not found' } }
     } else if (path === '/api/domestic/workspaces/28') {
       data = {
         account: enterprise,
@@ -133,6 +140,7 @@ async function openUsagePage(
   const portal = createRoute({
     getParentRoute: () => root,
     path: '/portal/$',
+    beforeLoad: openConsoleProjectHome,
     component: function ProjectPortalRoute() {
       const { _splat } = useParams({ strict: false })
       return (
@@ -162,7 +170,101 @@ async function openUsagePage(
 
 afterEach(() => {
   useAuthStore.getState().auth.setUser(null)
+  window.localStorage.clear()
   vi.clearAllMocks()
+})
+
+test('a first visit to the console opens the personal default project and keeps the profile and project list available', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  const router = await openUsagePage('/portal/account')
+  const main = within(screen.getByRole('main'))
+  expect(
+    await main.findByRole('heading', { name: 'Default project' })
+  ).toBeVisible()
+  expect(router.state.location.pathname).toBe(
+    '/portal/account/project-overview'
+  )
+  expect(
+    screen.getByRole('link', { name: 'Project management' })
+  ).toHaveAttribute('href', '/portal/account/projects?project_id=12')
+  fireEvent.click(screen.getByRole('link', { name: 'Basic Information' }))
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe('/portal/account/profile')
+  )
+  expect(
+    screen.getByRole('link', { name: 'Project overview' })
+  ).toHaveAttribute('href', '/portal/account/project-overview?project_id=12')
+})
+
+test('the console restores the signed-in user’s last project in their enterprise', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  rememberConsoleProject(3, 28, 11)
+  await openUsagePage('/portal/account', 'member')
+  const main = within(screen.getByRole('main'))
+  expect(await main.findByRole('heading', { name: 'Production' })).toBeVisible()
+  expect(main.getByText('Research account')).toBeVisible()
+})
+
+test('the project overview link restores the current project from an unscoped page', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  rememberConsoleProject(3, 28, 11)
+  await openUsagePage('/portal/account/profile', 'member')
+  fireEvent.click(screen.getByRole('link', { name: 'Project overview' }))
+  expect(
+    await within(screen.getByRole('main')).findByRole('heading', {
+      name: 'Production',
+    })
+  ).toBeVisible()
+})
+
+test('the console uses the personal default for a different user on the same browser', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  rememberConsoleProject(4, 28, 11)
+  await openUsagePage('/portal/account', 'member')
+  expect(
+    await within(screen.getByRole('main')).findByRole('heading', {
+      name: 'Default project',
+    })
+  ).toBeVisible()
+})
+
+test('an explicit console account and project take priority over the remembered pair', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  rememberConsoleProject(3, 5, 12)
+  const router = await openUsagePage(
+    '/portal/account?account_id=28&project_id=9&source=docs#guide',
+    'member'
+  )
+  expect(
+    await within(screen.getByRole('main')).findByRole('heading', {
+      name: 'Studio',
+    })
+  ).toBeVisible()
+  expect(router.state.location.href).toBe(
+    '/portal/account/project-overview?account_id=28&project_id=9&source=docs#guide'
+  )
+})
+
+test('an unavailable saved account prompts for an account and remembers the selection', async () => {
+  useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
+  rememberConsoleProject(3, 77, 66)
+  const router = await openUsagePage('/portal/account', 'member')
+  const main = within(screen.getByRole('main'))
+  const accounts = await main.findByRole('combobox', { name: 'Workspaces' })
+  expect(main.getByRole('alert')).toHaveTextContent(
+    'Failed to access account workspace'
+  )
+  expect(router.state.location.search).toMatchObject({
+    account_id: 77,
+    project_id: 66,
+  })
+  fireEvent.change(accounts, { target: { value: '28' } })
+  expect(await main.findByRole('heading', { name: 'Studio' })).toBeVisible()
+  await router.navigate({ href: '/portal/account' })
+  expect(router.state.location.search).toEqual({
+    account_id: 28,
+    project_id: 9,
+  })
 })
 
 test('a workspace member follows the sidebar key link to their selected project', async () => {
@@ -264,6 +366,7 @@ test('selecting a project from the header leaves the account key overview and al
     account_id: 28,
     project_id: 11,
   })
+  expect(router.state.location.pathname).toBe('/portal/account/keys')
   expect(transport.get).toHaveBeenCalledWith(
     '/api/domestic/projects/11/keys',
     expect.anything()
@@ -306,7 +409,7 @@ test('a project-scoped key page keeps project navigation distinct from the accou
 
 test('changing the header project updates account navigation links', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
-  await openUsagePage()
+  const router = await openUsagePage()
   const header = within(screen.getAllByRole('banner')[0])
   const project = await header.findByRole('button', { name: /Project: Studio/ })
   fireEvent.click(project)
@@ -325,6 +428,13 @@ test('changing the header project updates account navigation links', async () =>
     'href',
     '/portal/account/profile?account_id=28&project_id=11'
   )
+  expect(router.state.location.pathname).toBe('/portal/account/usage')
+  await router.navigate({ href: '/portal/account' })
+  expect(
+    await within(screen.getByRole('main')).findByRole('heading', {
+      name: 'Production',
+    })
+  ).toBeVisible()
 })
 
 test('changing the header account replaces the previous project with the new default', async () => {
@@ -511,15 +621,16 @@ test('the project cost trend opens the same project and day in usage analysis', 
 
 test('a mismatched project URL does not request data from a different account', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
-  await openUsagePage(
-    '/portal/account/project-overview?account_id=28&project_id=12',
-    'member'
-  )
+  rememberConsoleProject(3, 28, 12)
+  await openUsagePage('/portal/account', 'member')
   expect(
     await screen.findByText(
       'This project is unavailable in the current account.'
     )
   ).toBeVisible()
+  expect(
+    screen.getByRole('link', { name: 'Choose a project' })
+  ).toHaveAttribute('href', '/portal/account/projects?account_id=28')
   expect(transport.get.mock.calls.map(([path]) => path)).not.toContain(
     '/api/domestic/projects/12/keys'
   )

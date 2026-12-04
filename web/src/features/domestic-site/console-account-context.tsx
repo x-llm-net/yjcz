@@ -36,7 +36,7 @@ import {
   TriangleAlert,
   UsersRound,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -53,6 +53,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import type { AuthUser } from '@/stores/auth-store'
 
 import { ConsoleDialog, FormActions } from './console-ui'
+import { rememberConsoleProject } from './lib/console-project'
 import { useProjectScope } from './use-project-scope'
 import { workspaceAccountName } from './workspace-account-name'
 
@@ -74,6 +75,26 @@ export function ConsoleAccountContext(props: AccountContextProps) {
   const ownAccountOnly = props.accountScoped === false
   const scope = useProjectScope(props.user.id, false, ownAccountOnly)
   const account = scope.workspace.data?.account
+  const scopedProjectId =
+    scope.projectId === scope.project?.id ? scope.projectId : undefined
+  useEffect(() => {
+    if (
+      !props.sidebar &&
+      props.accountScoped &&
+      scope.workspace.isSuccess &&
+      account?.id &&
+      scopedProjectId !== undefined
+    ) {
+      rememberConsoleProject(props.user.id, account.id, scopedProjectId)
+    }
+  }, [
+    props.sidebar,
+    props.accountScoped,
+    scope.workspace.isSuccess,
+    props.user.id,
+    account?.id,
+    scopedProjectId,
+  ])
   const currentId = scope.accountId ?? account?.id
   const choices = scope.choices.data ?? []
   const chosen = choices.find((choice) => choice.id === currentId)
@@ -414,7 +435,8 @@ export function ConsoleAccountContext(props: AccountContextProps) {
             const next = choices.find((choice) => choice.id === switchToId)
             if (!next) return
             setSwitchOpen(false)
-            if (next.id === currentId) return
+            if (next.id === currentId && scope.workspace.isSuccess) return
+            rememberConsoleProject(props.user.id, next.id)
             const nextId = next.role === 'owner' ? undefined : next.id
             if (ownAccountOnly) {
               void navigate({

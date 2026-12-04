@@ -16,8 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, test } from 'vitest'
 
+import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import type { AuthUser } from '@/stores/auth-store'
 
 import {
@@ -28,15 +30,36 @@ import {
 
 const origin = 'https://dashboard.example.com'
 
-test('default destinations separate operator and buyer sessions and preserve intentional returns', () => {
-  expect(loginDestination(1, undefined, origin)).toBe('/portal/account')
-  expect(loginDestination(10, undefined, origin)).toBe('/dashboard')
-  expect(loginDestination(100, undefined, origin)).toBe('/dashboard')
-  const project = '/portal/account/keys?account_id=12&project_id=3#new'
-  expect(loginDestination(10, project, origin)).toBe(project)
-  expect(loginDestination(1, 'https://external.example/', origin)).toBe(
+test('default destinations separate operator and buyer sessions on the generic site', async () => {
+  const client = new QueryClient()
+  client.setQueryData(STATUS_QUERY_KEY, {})
+  expect(await loginDestination(1, undefined, origin, client)).toBe(
     '/portal/account'
   )
+  expect(await loginDestination(10, undefined, origin, client)).toBe(
+    '/dashboard'
+  )
+  expect(await loginDestination(100, undefined, origin, client)).toBe(
+    '/dashboard'
+  )
+  client.clear()
+})
+
+test('domestic site operators enter the project console and can still follow a deep link', async () => {
+  const client = new QueryClient()
+  client.setQueryData(STATUS_QUERY_KEY, { domestic_revision: 'release' })
+  const project = '/portal/account/keys?account_id=12&project_id=3#new'
+  expect(await loginDestination(10, undefined, origin, client)).toBe(
+    '/portal/account'
+  )
+  expect(await loginDestination(100, undefined, origin, client)).toBe(
+    '/portal/account'
+  )
+  expect(await loginDestination(10, project, origin, client)).toBe(project)
+  expect(
+    await loginDestination(1, 'https://external.example/', origin, client)
+  ).toBe('/portal/account')
+  client.clear()
 })
 
 describe('authentication redirect validation', () => {
@@ -72,6 +95,15 @@ describe('authentication redirect validation', () => {
   test('rejects invalid or non-HTTP application origins', () => {
     expect(sanitizeAuthRedirect('/dashboard', 'not-an-origin')).toBe(null)
     expect(sanitizeAuthRedirect('/dashboard', 'file:///tmp/app')).toBe(null)
+  })
+
+  test('rejects paths whose normalized form starts with two slashes', () => {
+    expect(
+      sanitizeAuthRedirect(`${origin}//external.example/path`, origin)
+    ).toBe(null)
+    expect(
+      sanitizeAuthRedirect('/console/..//external.example/path', origin)
+    ).toBe(null)
   })
 })
 

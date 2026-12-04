@@ -29,15 +29,16 @@ export const Route = createFileRoute('/(auth)/sign-up')({
     redirect: z.string().optional(),
     campaign: z.string().optional().catch(undefined),
   }),
-  beforeLoad: ({ search }) => {
+  beforeLoad: async ({ context, search }) => {
     const { auth } = useAuthStore.getState()
 
     if (auth.user) {
       throw redirect({
-        href: loginDestination(
+        href: await loginDestination(
           auth.user.role,
           search.redirect,
-          window.location.origin
+          window.location.origin,
+          context.queryClient
         ),
         replace: true,
       })

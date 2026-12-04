@@ -31,7 +31,7 @@ const searchSchema = z.object({
 export const Route = createFileRoute('/(auth)/sign-in')({
   component: SignIn,
   validateSearch: searchSchema,
-  beforeLoad: async ({ search }) => {
+  beforeLoad: async ({ context, search }) => {
     // 根 guard 可能因为没有会话提示而跳过了 refresh。此处必须回源确认，
     // 否则持有有效 Refresh Cookie 的用户会被要求重新输入密码。
     await resolveAuthentication()
@@ -40,10 +40,11 @@ export const Route = createFileRoute('/(auth)/sign-in')({
 
     // 如果已经有用户信息，说明已登录
     if (auth.user) {
-      const target = loginDestination(
+      const target = await loginDestination(
         auth.user.role,
         search.redirect,
-        window.location.origin
+        window.location.origin,
+        context.queryClient
       )
       throw redirect({ href: target, replace: true })
     }

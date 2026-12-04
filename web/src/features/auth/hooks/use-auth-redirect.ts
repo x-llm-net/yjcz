@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import i18n from 'i18next'
 import { useCallback, useEffect, useRef } from 'react'
 
@@ -36,6 +36,7 @@ import { isLoginChallenge } from '../secure-verification/api'
  */
 export function useAuthRedirect() {
   const navigate = useNavigate()
+  const queryClient = useRouter().options.context?.queryClient
   const sessionID = useAuthStore((state) => state.auth.session?.sid)
   const mounted = useRef(true)
   useEffect(() => {
@@ -58,20 +59,32 @@ export function useAuthRedirect() {
       ) {
         return
       }
+      const targetPath = await loginDestination(
+        bundle.user.role,
+        redirectTo,
+        window.location.origin,
+        queryClient
+      )
+      if (
+        !mounted.current ||
+        useAuthStore.getState().auth.session?.sid !== sessionID
+      ) {
+        return
+      }
       applyAuthBundle(bundle)
       const savedLang = getSavedLanguage(bundle.user)
       if (savedLang && savedLang !== i18n.language) {
         await i18n.changeLanguage(savedLang)
       }
 
-      const targetPath = loginDestination(
-        bundle.user.role,
-        redirectTo,
-        window.location.origin
-      )
-      await navigate({ href: targetPath, replace: true })
+      if (
+        mounted.current &&
+        useAuthStore.getState().auth.session?.sid === bundle.session.sid
+      ) {
+        await navigate({ href: targetPath, replace: true })
+      }
     },
-    [navigate, sessionID]
+    [navigate, queryClient, sessionID]
   )
 
   /**

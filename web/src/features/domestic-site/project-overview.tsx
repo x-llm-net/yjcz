@@ -37,6 +37,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import type { AuthUser } from '@/stores/auth-store'
 
 import { Metrics, PageTitle, Panel } from './console-ui'
+import { rememberConsoleProject } from './lib/console-project'
 import { canEditProjectMetadata } from './lib/project-metadata'
 import { beijingDate, daySeconds } from './lib/usage-days'
 import { workspaceKeysQuery } from './lib/workspace-keys-query'
@@ -44,6 +45,7 @@ import { ProjectAccess } from './project-access'
 import { ProjectEditDialog } from './project-edit-dialog'
 import { useProjectScope } from './use-project-scope'
 import { workspaceAccountName } from './workspace-account-name'
+import { WorkspaceAccountPicker } from './workspace-account-picker'
 import type { Usage } from './workspace-usage'
 import { WorkspaceUsageTrend } from './workspace-usage-trend'
 
@@ -89,21 +91,41 @@ export default function DomesticProjectOverview({ user }: { user: AuthUser }) {
           <Panel>
             {workspace.isPending && <p role='status'>{t('Loading…')}</p>}
             {workspace.isError && (
-              <div className='flex flex-wrap items-center gap-3' role='alert'>
-                {t('Failed to access account workspace')}
+              <div className='grid max-w-sm gap-3'>
+                <p role='alert'>{t('Failed to access account workspace')}</p>
+                <WorkspaceAccountPicker
+                  scope={scope}
+                  onChange={(next) => rememberConsoleProject(user.id, next.id)}
+                />
                 <Button
+                  className='justify-self-start'
                   variant='outline'
                   size='sm'
-                  onClick={() => void workspace.refetch()}
+                  onClick={() => {
+                    void workspace.refetch()
+                    if (scope.choices.isError) void scope.choices.refetch()
+                  }}
                 >
                   {t('Retry')}
                 </Button>
               </div>
             )}
             {workspace.isSuccess && (
-              <p role='status'>
-                {t('This project is unavailable in the current account.')}
-              </p>
+              <div className='flex flex-wrap items-center gap-3'>
+                <p role='status'>
+                  {projectId === undefined
+                    ? t('No accessible projects')
+                    : t('This project is unavailable in the current account.')}
+                </p>
+                <Link
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                  to='/portal/$'
+                  params={{ _splat: 'account/projects' }}
+                  search={{ account_id: scope.accountId }}
+                >
+                  {t('Choose a project')}
+                </Link>
+              </div>
             )}
           </Panel>
         </>

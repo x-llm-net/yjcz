@@ -16,7 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  useNavigate,
+  useRouter,
+  useSearch,
+} from '@tanstack/react-router'
 import i18next from 'i18next'
 import { useEffect } from 'react'
 
@@ -26,9 +31,11 @@ import { applyAuthBundle, isAuthBundle } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 function OAuthComponent() {
   const navigate = useNavigate()
+  const queryClient = useRouter().options.context?.queryClient
   const search = useSearch({ from: '/(auth)/oauth' }) as {
     redirect?: string
     provider?: 'github' | 'discord' | 'oidc' | 'linuxdo' | 'telegram' | 'wechat'
@@ -40,14 +47,18 @@ function OAuthComponent() {
     ;(async () => {
       try {
         if (search?.provider === 'wechat' && search.code) {
+          const sessionID = useAuthStore.getState().auth.session?.sid
           const res = await wechatLoginByCode(search.code)
+          if (useAuthStore.getState().auth.session?.sid !== sessionID) return
           if (res?.success && isAuthBundle(res.data)) {
-            applyAuthBundle(res.data)
-            const target = loginDestination(
+            const target = await loginDestination(
               res.data.user.role,
               search.redirect,
-              window.location.origin
+              window.location.origin,
+              queryClient
             )
+            if (useAuthStore.getState().auth.session?.sid !== sessionID) return
+            applyAuthBundle(res.data)
             navigate({ href: target, replace: true })
             return
           }
@@ -61,7 +72,7 @@ function OAuthComponent() {
       }
       navigate({ to: '/sign-in', replace: true })
     })()
-  }, [navigate, search])
+  }, [navigate, queryClient, search])
 
   return null
 }

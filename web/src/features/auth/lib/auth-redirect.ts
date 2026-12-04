@@ -16,19 +16,30 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { QueryClient } from '@tanstack/react-query'
+
 import { ROLE } from '@/lib/roles'
+import { readCachedStatus, statusQueryOptions } from '@/lib/status-query'
 import type { AuthUser } from '@/stores/auth-store'
 
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
 
-export function loginDestination(
+export async function loginDestination(
   role: number,
   requested: unknown,
-  origin: string
-): string {
+  origin: string,
+  queryClient?: QueryClient
+): Promise<string> {
   const destination = sanitizeAuthRedirect(requested, origin)
   if (destination) return destination
-  return role >= ROLE.ADMIN ? '/dashboard' : '/portal/account'
+  if (role < ROLE.ADMIN) return '/portal/account'
+
+  const status = queryClient
+    ? await queryClient
+        .ensureQueryData(statusQueryOptions)
+        .catch(readCachedStatus)
+    : readCachedStatus()
+  return status?.domestic_revision ? '/portal/account' : '/dashboard'
 }
 
 export function getSavedLanguage(user: AuthUser): string | undefined {
@@ -82,7 +93,8 @@ export function sanitizeAuthRedirect(
 
   if (
     !allowedRedirectProtocols.has(redirectURL.protocol) ||
-    redirectURL.origin !== trustedOrigin.origin
+    redirectURL.origin !== trustedOrigin.origin ||
+    redirectURL.pathname.startsWith('//')
   ) {
     return null
   }

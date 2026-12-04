@@ -282,6 +282,8 @@ function ConsoleShell({ section }: { section: Section }) {
   const user = useAuthStore((state) => state.auth.user)
   const invitations = useIncomingInvitations(user?.id, true)
   const hasInvitations = (invitations.data?.length ?? 0) > 0
+  const hasProjectScope =
+    location.accountId !== undefined || location.projectId !== undefined
   const projectKeysView =
     section === 'project-overview' ||
     (section === 'keys' &&
@@ -289,10 +291,12 @@ function ConsoleShell({ section }: { section: Section }) {
       location.searchParams.get('key_scope') !== 'account')
   let content
   if (section === 'project-overview') {
-    content = user && (
+    content = user ? (
       <Suspense fallback={<p role='status'>{t('Loading…')}</p>}>
         <DomesticProjectOverview user={user} />
       </Suspense>
+    ) : (
+      <DomesticConsolePages section='overview' />
     )
   } else if (section === 'reviews') {
     content = <DomesticEnterpriseReview />
@@ -409,22 +413,24 @@ function ConsoleShell({ section }: { section: Section }) {
           text: t('Account members'),
           icon: UsersRound,
         },
-        {
-          id: 'projects',
-          text: t('Project management'),
-          icon: FolderOpen,
-        },
-        ...(user &&
-        (section === 'project-overview' ||
-          (location.projectId && (section === 'usage' || projectKeysView)))
+        ...(user
           ? [
               {
                 id: 'project-overview',
+                destination:
+                  section === 'project-overview' || hasProjectScope
+                    ? 'account/project-overview'
+                    : 'account',
                 text: t('Project overview'),
                 icon: LayoutDashboard,
               },
             ]
           : []),
+        {
+          id: 'projects',
+          text: t('Project management'),
+          icon: FolderOpen,
+        },
         {
           id: 'keys',
           text: projectKeysView ? t('API Keys') : t('Key management'),
@@ -540,13 +546,14 @@ function ConsoleShell({ section }: { section: Section }) {
               aria-label={label}
             >
               <span className='domestic-sidebar-group-label'>{label}</span>
-              {items.map(({ id, text, icon: Icon }) => (
+              {items.map(({ id, destination, text, icon: Icon }) => (
                 <Link
                   key={id}
                   to='/portal/$'
                   params={{
                     _splat:
-                      id === 'overview' ? 'account/profile' : `account/${id}`,
+                      destination ??
+                      (id === 'overview' ? 'account/profile' : `account/${id}`),
                   }}
                   search={(current: Record<string, unknown>) => {
                     if (id === 'members' && hasInvitations) {
@@ -607,9 +614,8 @@ export function DomesticPortalPage({ path }: { path: string }) {
   }
   if (first === 'auth' && !argument) return <DomesticAuthPage />
   if (first === 'account') {
-    if (!argument || argument === 'profile') {
-      return <ConsoleShell section='overview' />
-    }
+    if (!argument) return <ConsoleShell section='project-overview' />
+    if (argument === 'profile') return <ConsoleShell section='overview' />
     if (isConsoleSection(argument)) return <ConsoleShell section={argument} />
   }
   return (

@@ -16,11 +16,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
+import { consoleProjectHome } from '@/features/domestic-site/lib/console-project'
 import { DomesticPortalPage } from '@/features/domestic-site/portal-shell'
+import { useAuthStore } from '@/stores/auth-store'
+
+export function openConsoleProjectHome({
+  params,
+  location,
+}: {
+  params: { _splat?: string }
+  location: { href: string }
+}) {
+  if (params._splat?.replace(/\/+$/, '') !== 'account') return
+  const user = useAuthStore.getState().auth.user
+  if (user) {
+    throw redirect({
+      href: consoleProjectHome(location.href, user.id),
+      replace: true,
+    })
+  }
+}
 
 export const Route = createFileRoute('/portal/$')({
+  beforeLoad: openConsoleProjectHome,
   component: PortalRoute,
 })
 

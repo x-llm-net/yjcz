@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useAuthStore } from '@/stores/auth-store'
 
-import type { useProjectScope } from './use-project-scope'
+import type { useProjectScope, WorkspaceChoice } from './use-project-scope'
 import { workspaceAccountName } from './workspace-account-name'
 
 export function WorkspaceAccountPicker({
@@ -12,7 +12,7 @@ export function WorkspaceAccountPicker({
   managedOnly = false,
 }: {
   scope: ReturnType<typeof useProjectScope>
-  onChange?: () => void
+  onChange?: (account: WorkspaceChoice) => void
   managedOnly?: boolean
 }) {
   const { t } = useTranslation()
@@ -45,7 +45,7 @@ export function WorkspaceAccountPicker({
             (item) => item.id === Number(event.target.value)
           )
           if (!next) return
-          onChange?.()
+          onChange?.(next)
           scope.select(next.role === 'owner' ? undefined : next.id)
         }}
       >
