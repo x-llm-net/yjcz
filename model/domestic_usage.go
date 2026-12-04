@@ -46,6 +46,7 @@ type DomesticUsageItem struct {
 	Quota               int                 `json:"quota"`
 	InputTokens         int                 `json:"input_tokens"`
 	OutputTokens        int                 `json:"output_tokens"`
+	MatchedTier         string              `json:"matched_tier,omitempty"`
 	MediaUsage          *DomesticMediaUsage `json:"media_usage,omitempty"`
 	MediaUsageStage     string              `json:"media_usage_stage,omitempty"`
 }
@@ -396,6 +397,7 @@ func (scope domesticUsageScope) rows() *gorm.DB {
 type domesticUsageLogMetadata struct {
 	DiscountBasisPoints int
 	TaskID              string
+	MatchedTier         string
 }
 
 func readDomesticUsageLogMetadata(data string) domesticUsageLogMetadata {
@@ -409,6 +411,12 @@ func readDomesticUsageLogMetadata(data string) domesticUsageLogMetadata {
 	}
 	if value := fields["domestic_discount_basis_points"]; len(value) > 0 {
 		_ = common.Unmarshal(value, &metadata.DiscountBasisPoints)
+	}
+	if value := fields["matched_tier"]; len(value) > 0 {
+		var label string
+		if common.Unmarshal(value, &label) == nil && len(label) <= 128 {
+			metadata.MatchedTier = strings.TrimSpace(label)
+		}
 	}
 	if value := fields["task_id"]; len(value) > 0 {
 		var taskID string
@@ -543,11 +551,16 @@ func (scope domesticUsageScope) item(row Log, metadata domesticUsageLogMetadata,
 		id = displayIndex
 	}
 	link := scope.keyLinks[row.TokenId]
+	matchedTier := ""
+	if row.Type == LogTypeConsume && metadata.TaskID == "" {
+		matchedTier = metadata.MatchedTier
+	}
 	return DomesticUsageItem{
 		ProjectID: link.ProjectID, ProjectName: scope.names[link.ProjectID], ID: id, RequestID: row.RequestId, TaskID: metadata.TaskID,
 		CreatedAt: row.CreatedAt, KeyID: row.TokenId, KeyName: row.TokenName, KeyKind: link.Kind,
 		CreatorUserID: link.CreatorUserID, DiscountBasisPoints: metadata.DiscountBasisPoints, ModelName: row.ModelName,
 		EventType: event, Quota: row.Quota, InputTokens: row.PromptTokens, OutputTokens: row.CompletionTokens,
+		MatchedTier: matchedTier,
 	}
 }
 

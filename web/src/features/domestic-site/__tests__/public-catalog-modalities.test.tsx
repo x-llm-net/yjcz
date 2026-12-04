@@ -54,6 +54,35 @@ test('cards and the catalog list show the range across both time-based price tie
   expect(row.getByRole('cell', { name: '$0 – $0.2' })).toBeVisible()
 })
 
+test('model details show readable names for generated price tiers beside their time conditions', async () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    ['domestic-public-catalog'],
+    [
+      {
+        model_name: 'deepseek-v4-pro',
+        family: 'deepseek',
+        supported_endpoint_types: ['openai'],
+        pricing_available: true,
+        billing_mode: 'tiered_expr',
+        billing_expr:
+          'hour("Asia/Shanghai") >= 9 ? tier("tier_1", p * 2 + c * 6) : tier("tier_2", p * 1 + c * 3)',
+      },
+    ]
+  )
+
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticPublicPages view='model' modelId='deepseek-v4-pro' />
+    </QueryClientProvider>
+  )
+
+  const peak = await screen.findByRole('row', { name: /Pricing tier 1/ })
+  expect(within(peak).getByText(/09:00.*Asia\/Shanghai/)).toBeVisible()
+  expect(screen.getByRole('row', { name: /Pricing tier 2/ })).toBeVisible()
+  expect(screen.queryByText('tier_1')).not.toBeInTheDocument()
+})
+
 test('output filtering distinguishes chat, image and video models that all accept text', () => {
   const client = new QueryClient()
   client.setQueryData(

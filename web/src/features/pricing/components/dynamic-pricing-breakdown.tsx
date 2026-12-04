@@ -57,6 +57,7 @@ import {
   type DynamicPriceLabelKind,
   type DynamicPriceOptions,
 } from '../lib/dynamic-price'
+import { formatPricingTierLabel } from '../lib/pricing-tier-label'
 import { getTaskPricingDisplayTiers } from '../lib/task-matrix-display'
 import {
   taskPriceLabel,
@@ -91,6 +92,7 @@ type DynamicPricingBreakdownProps = {
    * icon header and uses the dialog's small text sizes. Defaults to false.
    */
   compact?: boolean
+  friendlyTierLabels?: boolean
   usageSchema?: BillingUsageSchema
   taskPriceOptions?: Pick<
     DynamicPriceOptions,
@@ -294,6 +296,7 @@ export function DynamicPricingBreakdown({
   requestRules,
   hideCacheColumns = false,
   compact = false,
+  friendlyTierLabels = false,
   usageSchema,
   taskPriceOptions,
   usageFacts,
@@ -533,7 +536,9 @@ export function DynamicPricingBreakdown({
                         variant='secondary'
                         className='bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
                       >
-                        {tier.label || t('Default')}
+                        {(friendlyTierLabels
+                          ? formatPricingTierLabel(tier.label, t)
+                          : tier.label) || t('Default')}
                       </Badge>
                     )}
                     {isMatched && (
@@ -653,7 +658,9 @@ export function DynamicPricingBreakdown({
                             variant='secondary'
                             className='bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
                           >
-                            {tier.label || t('Default')}
+                            {(friendlyTierLabels
+                              ? formatPricingTierLabel(tier.label, t)
+                              : tier.label) || t('Default')}
                           </Badge>
                         )}
                         {isMatched && (

@@ -46,6 +46,56 @@ import { DomesticWorkspaceUsage } from '../workspace-usage'
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { get } }))
 
+test('a bill row shows its recorded price tier and token counts with the posted charge', async () => {
+  get.mockImplementation(async (path: string) => ({
+    data: {
+      success: true,
+      data:
+        path === '/api/domestic/workspace'
+          ? { projects: [] }
+          : {
+              page: 1,
+              page_size: 20,
+              total: 1,
+              items: [
+                {
+                  id: 1,
+                  project_id: 7,
+                  request_id: 'recorded-charge',
+                  created_at: 1796308800,
+                  key_id: 9,
+                  key_name: 'app',
+                  model_name: 'deepseek-v4.1-flash',
+                  matched_tier: 'tier_2',
+                  discount_basis_points: 9000,
+                  event_type: 'charge',
+                  quota: 2500,
+                  input_tokens: 1200,
+                  output_tokens: 80,
+                },
+              ],
+            },
+    },
+  }))
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <DomesticWorkspaceUsage userId={4} mode='bills' />
+    </QueryClientProvider>
+  )
+
+  const bill = within(
+    await screen.findByRole('row', { name: /recorded-charge/ })
+  )
+  expect(bill.getByText('Pricing tier 2')).toBeVisible()
+  expect(bill.getByText(/Input tokens 1,200/)).toBeVisible()
+  expect(bill.getByText(/Output tokens 80/)).toBeVisible()
+  expect(bill.getByRole('cell', { name: '90%' })).toBeVisible()
+  expect(bill.getByText(formatLogQuota(2500))).toBeVisible()
+})
+
 test('the account ledger keeps its server totals across pages and filters by project for Beijing calendar dates', async () => {
   const user = userEvent.setup()
   const firstRequestId = '202612020722556258400008268d9d6JkqGRVIv'

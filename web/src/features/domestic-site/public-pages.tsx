@@ -465,6 +465,7 @@ function ModelPage(props: {
                   modelName={model.id}
                   billingExpr={record.billing_expr}
                   usageSchema={record.billing_usage_schema}
+                  friendlyTierLabels
                 />
               )}
               {variants.map((v) => (

@@ -33,8 +33,8 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	require.NoError(t, mainDB.Create(&[]DomesticProjectKey{{TokenID: 11, ProjectID: project}, {TokenID: 12, ProjectID: second.ID}, {TokenID: 13, ProjectID: foreign.Projects[0].ID}}).Error)
 	// Model token no longer exists; historical ownership and the billed key name survive.
 	entries := []Log{
-		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 100, Quota: 70, TokenName: "deleted-key", ModelName: "sample", PromptTokens: 14, CompletionTokens: 3, RequestId: "req-charge", Content: "private-prompt", Other: "hidden-route", UpstreamRequestId: "upstream-identity", ChannelId: 88},
-		{UserId: 1, TokenId: 11, Type: LogTypeRefund, CreatedAt: 110, Quota: 25, ModelName: "sample", RequestId: "req-refund"},
+		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 100, Quota: 70, TokenName: "deleted-key", ModelName: "sample", PromptTokens: 14, CompletionTokens: 3, RequestId: "req-charge", Content: "private-prompt", Other: `{"matched_tier":"tier_2","expr_b64":"private-expression","admin_info":{"route":"hidden-route"}}`, UpstreamRequestId: "upstream-identity", ChannelId: 88},
+		{UserId: 1, TokenId: 11, Type: LogTypeRefund, CreatedAt: 110, Quota: 25, ModelName: "sample", RequestId: "req-refund", Other: `{"matched_tier":"estimated"}`},
 		{UserId: 1, TokenId: 11, Type: LogTypeConsume, CreatedAt: 120, Quota: 5, ModelName: "sample_%", RequestId: "req-delta_%"},
 		{UserId: 1, TokenId: 12, Type: LogTypeConsume, CreatedAt: 105, Quota: 10, ModelName: "sample", RequestId: "req-delta_%"},
 		{UserId: 2, TokenId: 11, Type: LogTypeConsume, CreatedAt: 104, Quota: 1000, RequestId: "req-delta_%"},
@@ -59,6 +59,7 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	require.Len(t, page.Items, 1)
 	assert.Equal(t, "refund", page.Items[0].EventType)
 	assert.Equal(t, 25, page.Items[0].Quota)
+	assert.NotContains(t, common.GetJsonString(page.Items[0]), "matched_tier")
 	request.Page = 2
 	page, err = GetDomesticUsage(mainDB, logDB, 1, project, request)
 	require.NoError(t, err)
@@ -70,7 +71,8 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	assert.Equal(t, "sample", page.Items[0].ModelName)
 	data, err := common.Marshal(page)
 	require.NoError(t, err)
-	for _, private := range []string{"private-prompt", "hidden-route", "upstream-identity", "channel_id", "upstream_request_id"} {
+	assert.Contains(t, string(data), `"matched_tier":"tier_2"`)
+	for _, private := range []string{"private-prompt", "hidden-route", "upstream-identity", "private-expression", "channel_id", "upstream_request_id"} {
 		assert.NotContains(t, string(data), private)
 	}
 	request.Page = 3

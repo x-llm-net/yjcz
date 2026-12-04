@@ -47,6 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { formatPricingTierLabel } from '@/features/pricing/lib/pricing-tier-label'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import dayjs from '@/lib/dayjs'
@@ -94,6 +95,7 @@ type Item = {
   quota: number
   input_tokens: number
   output_tokens: number
+  matched_tier?: string
   media_usage?: MediaUsage
   media_usage_stage?: 'estimated' | 'settled'
 }
@@ -1487,7 +1489,29 @@ export function DomesticWorkspaceUsage(props: {
                           <TableCell>
                             {row.key_name || `#${row.key_id}`}
                           </TableCell>
-                          <TableCell>{row.model_name || '—'}</TableCell>
+                          <TableCell>
+                            <span>{row.model_name || '—'}</span>
+                            {row.matched_tier && (
+                              <span className='text-muted-foreground block text-xs'>
+                                {formatPricingTierLabel(row.matched_tier, t)}
+                              </span>
+                            )}
+                            {!usageMode &&
+                              row.event_type === 'charge' &&
+                              (row.input_tokens > 0 ||
+                                row.output_tokens > 0) && (
+                                <div className='text-muted-foreground flex flex-wrap gap-x-3 text-xs'>
+                                  <span>
+                                    {t('Input tokens')}{' '}
+                                    {formatNumber(row.input_tokens, locale)}
+                                  </span>
+                                  <span>
+                                    {t('Output tokens')}{' '}
+                                    {formatNumber(row.output_tokens, locale)}
+                                  </span>
+                                </div>
+                              )}
+                          </TableCell>
                           {showMediaUsage && (
                             <MediaUsageCell
                               media_usage={row.media_usage}
