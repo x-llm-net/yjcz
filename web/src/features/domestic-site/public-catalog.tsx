@@ -37,10 +37,13 @@ import {
   PublicPromotionTags,
 } from './public-promotions'
 
-export function PublicModelCard(props: { model: PublicModel }) {
+export function PublicModelCard(props: {
+  model: PublicModel
+  compact?: boolean
+}) {
   const { t, i18n } = useTranslation()
   const labels = usePublicLabels()
-  const { model } = props
+  const { model, compact } = props
   const outputs = model.outputModalities
   const context = publicTokenCount(
     model.record.context_length,
@@ -54,8 +57,13 @@ export function PublicModelCard(props: { model: PublicModel }) {
   const prices = [
     [t('Input / 1M tokens'), publicPrice(model.record, 'input', tiers)],
     [t('Output / 1M tokens'), publicPrice(model.record, 'output', tiers)],
-    [t('Cache read / 1M tokens'), publicPrice(model.record, 'cache', tiers)],
   ]
+  if (!compact) {
+    prices.push([
+      t('Cache read / 1M tokens'),
+      publicPrice(model.record, 'cache', tiers),
+    ])
+  }
   const availablePrices = prices.filter(([, price]) => price !== '—')
   if (availablePrices.length === 0 && request !== '—') {
     availablePrices.push([t('Price per request'), request])
@@ -78,7 +86,7 @@ export function PublicModelCard(props: { model: PublicModel }) {
         <p className='dp-card-description'>{model.record.public_description}</p>
       )}
       <PublicPromotionTags model={model} />
-      {outputs.length > 0 && (
+      {!compact && outputs.length > 0 && (
         <div className='dp-card-data'>
           <span>{t('Output modality')}</span>
           <strong>
@@ -86,7 +94,7 @@ export function PublicModelCard(props: { model: PublicModel }) {
           </strong>
         </div>
       )}
-      {context && (
+      {!compact && context && (
         <div className='dp-card-data'>
           <span>{t('Context window', { defaultValue: '上下文长度' })}</span>
           <strong>{context}</strong>

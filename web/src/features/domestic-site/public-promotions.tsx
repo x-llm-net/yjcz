@@ -82,6 +82,31 @@ export function PublicPromotionShowcase(props: {
     const ends = new Date(offer.ends_at * 1000)
     return <time dateTime={ends.toISOString()}>{deadline.format(ends)}</time>
   }
+  if (props.placement === 'home') {
+    return (
+      <section className='dp-home-offer' aria-label={t('Limited-time offers')}>
+        <a
+          href={`${modelHref(model.id)}#pricing`}
+          className='dp-home-offer-link'
+        >
+          <span className='dp-home-offer-model'>
+            <Badge>{label(promotion.basis_points)}</Badge>
+            <strong>{model.name}</strong>
+          </span>
+          <span className='dp-home-offer-terms'>
+            <span>{promotionAudienceLabel(promotion.audience, t)}</span>
+            <span>
+              {t('Ends at (Beijing time)')} {endTime(promotion)}
+            </span>
+          </span>
+          <span className='dp-home-offer-action'>
+            {t('View activity price')}
+            <ArrowRight size={16} aria-hidden='true' />
+          </span>
+        </a>
+      </section>
+    )
+  }
   return (
     <section
       className='dp-offer'

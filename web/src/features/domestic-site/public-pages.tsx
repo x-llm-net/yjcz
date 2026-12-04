@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
+  ArrowDown,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -28,12 +29,12 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { domesticBrandName } from './brand'
 import { PublicCatalog, PublicModelCard } from './public-catalog'
 import { PublicGuide } from './public-guide'
 import { PublicMediaPrices } from './public-media-prices'
 import {
   hasPublicMediaPricing,
-  publicFamilies,
   modelHref,
   publicModelPriceMultiplier,
   publicModelPromotions,
@@ -47,6 +48,7 @@ import {
 import { PublicPromotionShowcase } from './public-promotions'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
+import cloudRidge from './yunjichuangzhi-cloud-ridge.jpg'
 
 import './public-pages.css'
 
@@ -62,60 +64,51 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
   const features = [
     {
       icon: Code2,
-      title: t('One API for domestic models', {
-        defaultValue: '一个 API 接入国产模型',
-      }),
-      text: t('Switch models with a model ID in the same API request.', {
-        defaultValue: '使用同一套接口，在请求中切换模型 ID。',
-      }),
+      title: t('Use models in your own applications'),
+      text: t(
+        'Connect domestic models to your tools for tasks like drafting and summarizing.'
+      ),
       href: '/portal/docs',
     },
     {
       icon: SlidersHorizontal,
-      title: t('Public model prices', { defaultValue: '模型价格公开透明' }),
-      text: t('Compare model prices, input sizes, and output limits.', {
-        defaultValue: '查看模型输入、输出及缓存价格，比较上下文与输出限制。',
-      }),
+      title: t('Pay for what you use'),
+      text: t('Check pricing before you choose a model.'),
       href: '/portal/models',
     },
     {
       icon: FolderKey,
-      title: t('Manage projects and keys', {
-        defaultValue: '项目与密钥统一管理',
-      }),
-      text: t('Organize model calls and API keys by application.', {
-        defaultValue: '按应用管理 API 密钥，归集每个项目的调用。',
-      }),
-      href: '/portal/account',
+      title: t('Manage costs by project'),
+      text: t(
+        'Track project costs, set monthly member limits, and view team bills in one place.'
+      ),
+      href: '#ways-to-start',
     },
   ]
   return (
     <main className='dp-home'>
       <section className='dp-hero'>
-        <div className='dp-hero-art' aria-hidden='true'>
-          <i />
-          <i />
-          <i />
-          <i />
-        </div>
+        <img
+          className='dp-hero-image'
+          src={cloudRidge}
+          alt=''
+          width={1920}
+          height={675}
+          fetchPriority='high'
+        />
         <div className='dp-hero-copy'>
-          <h1>
-            {t('Domestic models', { defaultValue: '国产模型' })}
-            <span> API </span>
-            {t('platform', { defaultValue: '服务平台' })}
-          </h1>
+          <h1>{t('Domestic AI model platform')}</h1>
           <p>
             {t(
-              'Access domestic models with one API and manage your team’s usage by project.',
-              { defaultValue: '一套 API 接入国产模型，按项目管理团队用量。' }
+              'Pay as you go in RMB. Track your team’s usage and bills by project.'
             )}
           </p>
           <div className='dp-actions'>
             <a
               className={buttonVariants({ className: 'dp-primary' })}
-              href='/portal/playground'
+              href='/portal/models'
             >
-              {t('Try model')}
+              {t('View models and pricing')}
               <ArrowRight aria-hidden='true' />
             </a>
             <a
@@ -123,40 +116,40 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
                 variant: 'outline',
                 className: 'dp-secondary',
               })}
-              href='/portal/models'
+              href='#team-use'
             >
-              {t('Explore models', { defaultValue: '发现模型' })}
-              <ArrowRight aria-hidden='true' />
+              {t('See how teams use it')}
+              <ArrowDown aria-hidden='true' />
             </a>
           </div>
-          <PublicPromotionShowcase models={props.models} placement='home' />
-        </div>
-        <div className='dp-brand-band' aria-hidden='true'>
-          {publicFamilies.map((f) => (
-            <span key={f.key}>
-              {getLobeIcon(f.icon, 28)}
-              <b>{f.name}</b>
-            </span>
-          ))}
         </div>
       </section>
-      <section className='dp-home-block'>
+      <PublicPromotionShowcase models={props.models} placement='home' />
+      <section
+        className='dp-home-block'
+        id='team-use'
+        aria-labelledby='team-use-title'
+      >
         <div className='dp-home-title'>
-          <h2>
-            {t('From model selection to your first request', {
-              defaultValue: '从选择模型到发起调用',
-            })}
+          <h2 id='team-use-title'>
+            {t('From choosing models to using them as a team')}
           </h2>
         </div>
         <div className='dp-feature-grid'>
           {features.map((f) => (
             <a href={f.href} key={f.href}>
-              <div>
-                <f.icon size={28} />
-                <ArrowUpRight size={16} />
-              </div>
+              <f.icon
+                className='dp-feature-icon'
+                size={26}
+                aria-hidden='true'
+              />
               <h3>{f.title}</h3>
               <p>{f.text}</p>
+              <ArrowUpRight
+                className='dp-feature-arrow'
+                size={16}
+                aria-hidden='true'
+              />
             </a>
           ))}
         </div>
@@ -166,9 +159,7 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
           <div>
             <h2>{t('Featured models', { defaultValue: '精选模型' })}</h2>
             <p>
-              {t('Explore model specifications and API pricing.', {
-                defaultValue: '查看不同模型的规格与 API 价格。',
-              })}
+              {t('Browse available models and view their pricing details.')}
             </p>
           </div>
           <a className='dp-link' href='/portal/models'>
@@ -179,58 +170,58 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
         {props.notice}
         <div className='dp-card-grid'>
           {props.models.slice(0, 6).map((m) => (
-            <PublicModelCard model={m} key={m.id} />
+            <PublicModelCard model={m} key={m.id} compact />
           ))}
         </div>
       </section>
-      <section className='dp-home-block'>
+      <section className='dp-home-block' id='ways-to-start'>
         <div className='dp-home-title'>
-          <h2>{t('Quick start', { defaultValue: '快速开始' })}</h2>
+          <h2>{t('Quick start')}</h2>
         </div>
         <div className='dp-audiences'>
           <article>
-            <Code2 size={27} />
-            <h3>{t('For developers', { defaultValue: '开发者' })}</h3>
+            <FolderKey size={27} aria-hidden='true' />
+            <h3>{t('For enterprise teams')}</h3>
             <p>
               {t(
-                'Choose a model, create a project key, and run a code sample in your application.',
-                {
-                  defaultValue:
-                    '选择模型，在项目中创建密钥，用代码示例完成首次调用。',
-                }
-              )}
-            </p>
-            <a className='dp-link' href='/portal/docs'>
-              {t('API integration guide', { defaultValue: 'API 接入指南' })}
-              <ArrowRight size={15} />
-            </a>
-          </article>
-          <article>
-            <FolderKey size={27} />
-            <h3>{t('For enterprise teams', { defaultValue: '企业团队' })}</h3>
-            <p>
-              {t(
-                'Verify your enterprise account and invite teammates to work on shared projects.',
-                { defaultValue: '完成企业认证，邀请成员，共同管理项目和用量。' }
+                'After enterprise verification, invite colleagues, track project usage, and request invoices.'
               )}
             </p>
             <a className='dp-link' href='/portal/account/identity'>
-              {t('Enterprise verification', { defaultValue: '企业认证' })}
-              <ArrowRight size={15} />
+              {t('Enterprise verification')}
+              <ArrowRight size={15} aria-hidden='true' />
+            </a>
+          </article>
+          <article>
+            <Code2 size={27} aria-hidden='true' />
+            <h3>{t('Connect your application')}</h3>
+            <p>
+              {t(
+                'Choose a model and share the integration guide with your developers.'
+              )}
+            </p>
+            <a className='dp-link' href='/portal/docs'>
+              {t('API integration guide')}
+              <ArrowRight size={15} aria-hidden='true' />
             </a>
           </article>
         </div>
       </section>
       <section className='dp-home-block'>
         <div className='dp-home-next'>
-          <h2>{t('Get started')}</h2>
-          <a
-            className={buttonVariants({ className: 'dp-primary' })}
-            href={signedIn ? '/portal/account' : '/sign-up'}
-          >
-            {signedIn ? t('Console') : t('Sign up')}
-            <ArrowRight aria-hidden='true' />
-          </a>
+          <div className='dp-home-next-copy'>
+            <h2>
+              {t('Get started with {{name}}', { name: domesticBrandName })}
+            </h2>
+            <p>{t('Create a project to track usage and billing.')}</p>
+            <a
+              className={buttonVariants({ className: 'dp-primary' })}
+              href={signedIn ? '/portal/account' : '/sign-up'}
+            >
+              {signedIn ? t('Console') : t('Sign up')}
+              <ArrowRight aria-hidden='true' />
+            </a>
+          </div>
         </div>
       </section>
     </main>

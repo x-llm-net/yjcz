@@ -170,7 +170,7 @@ test.each(['home', 'catalog'] as const)(
     expect(offer.getByText('Limited-time 30% off')).toBeVisible()
     expect(offer.getByText('Enterprise account')).toBeVisible()
     expect(
-      offer.getByRole('link', { name: 'View activity price' })
+      offer.getByRole('link', { name: /View activity price/ })
     ).toHaveAttribute('href', '/portal/models/deepseek-v4-pro#pricing')
   }
 )
