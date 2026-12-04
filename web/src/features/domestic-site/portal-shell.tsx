@@ -38,7 +38,14 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -278,6 +285,10 @@ function ConsoleShell({ section }: { section: Section }) {
   const { t } = useTranslation()
   const location = useProjectScopeLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0
+  }, [section])
   const hasPreview = Boolean(getDomesticPreview())
   const user = useAuthStore((state) => state.auth.user)
   const invitations = useIncomingInvitations(user?.id, true)
@@ -585,7 +596,9 @@ function ConsoleShell({ section }: { section: Section }) {
           ))}
         </nav>
       </aside>
-      <main className='domestic-console-main'>{content}</main>
+      <main ref={main} className='domestic-console-main'>
+        {content}
+      </main>
     </div>
   )
 }

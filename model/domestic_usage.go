@@ -25,6 +25,7 @@ type DomesticUsageQuery struct {
 	PageSize             int
 	Daily                bool
 	ProjectSummary       bool
+	ModelSummary         bool
 	SkipFilterOptions    bool
 	IncludeRecordedError bool
 }
@@ -77,6 +78,8 @@ type DomesticUsagePage struct {
 	Daily          []DomesticUsageDay          `json:"daily,omitempty"`
 	ProjectSummary []DomesticUsageProjectTotal `json:"project_summary,omitempty"`
 
+	ModelSummary []DomesticUsageModelTotal `json:"model_summary,omitempty"`
+
 	HasRecordedError bool `json:"has_recorded_error,omitempty"`
 }
 
@@ -95,6 +98,11 @@ var ErrDomesticUsageQuery = errors.New("Invalid usage time range or pagination")
 var domesticUsageSimpleTaskID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 var domesticUsageGeneratedTaskID = regexp.MustCompile(`^task_[A-Za-z0-9]{32}$`)
 var domesticUsageMediaResolution = regexp.MustCompile(`^(?:480[Pp]|512[Pp]|720[Pp]|768[Pp]|1080[Pp]|[124]K)$`)
+
+type DomesticUsageModelTotal struct {
+	ModelName string `json:"model_name"`
+	NetQuota  int64  `json:"net_quota"`
+}
 
 // Charge and refund quotas are both stored as positive magnitudes on the original logs.
 const domesticUsageTotalsSQL = `COUNT(*) AS total,
@@ -208,6 +216,17 @@ func GetDomesticUsage(mainDB, logDB *gorm.DB, userID, projectID int, q DomesticU
 		return page, err
 	}
 	page.NetQuota = page.ChargedQuota - page.RefundedQuota
+	if q.ModelSummary && projectID > 0 && page.Total > 0 {
+		column := domesticUsageModelColumn()
+		err := query.Session(&gorm.Session{}).
+			Where("model_name <> ''").
+			Select(column+" AS model_name, SUM(CASE WHEN type = ? THEN quota ELSE -quota END) AS net_quota", LogTypeConsume).
+			Group(column).Order("net_quota DESC").Order("model_name ASC").
+			Limit(5).Scan(&page.ModelSummary).Error
+		if err != nil {
+			return page, err
+		}
+	}
 	if int64(offset) >= page.Total {
 		return page, nil
 	}

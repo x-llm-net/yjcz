@@ -108,8 +108,23 @@ async function openUsagePage(
       const yesterday = beijingDate.format(Date.now() - daySeconds * 1000)
       data = {
         page: 1,
-        page_size: 1,
-        items: [],
+        page_size: 5,
+        items: used
+          ? [
+              {
+                id: 15,
+                request_id: 'studio-charge',
+                created_at: Math.floor(Date.now() / 1000),
+                key_name: 'Studio test key',
+                model_name: 'deepseek-test',
+                event_type: 'charge',
+                quota: 300,
+              },
+            ]
+          : [],
+        model_summary: used
+          ? [{ model_name: 'deepseek-test', net_quota: 300 }]
+          : [],
         total: used ? 2 : 0,
         input_tokens: used ? 1200 : 0,
         output_tokens: used ? 34 : 0,
@@ -621,7 +636,10 @@ test('an unused key links to the quick start with the same project', async () =>
   const header = within(titleHeader)
   expect(header.getByRole('button', { name: 'Project members' })).toBeVisible()
   expect(header.getByRole('button', { name: 'Project settings' })).toBeVisible()
-  expect(main.queryByRole('link', { name: 'API Keys' })).toBeNull()
+  expect(main.getByRole('link', { name: 'API Keys' })).toHaveAttribute(
+    'href',
+    '/portal/account/keys?account_id=28&project_id=9'
+  )
   expect(
     main.queryByRole('heading', { name: 'Cost trend · Last 7 days' })
   ).toBeNull()
@@ -638,6 +656,26 @@ test('the project cost trend opens the same project and day in usage analysis', 
   const main = within(screen.getByRole('main'))
   const yesterday = beijingDate.format(Date.now() - daySeconds * 1000)
   expect(await main.findByText('1,234')).toBeVisible()
+  expect(main.getByRole('heading', { name: 'Model spending' })).toBeVisible()
+  expect(main.getByRole('heading', { name: 'Recent spending' })).toBeVisible()
+  const modelSpending = main
+    .getByRole('heading', { name: 'Model spending' })
+    .closest('section')
+  if (!modelSpending) throw new Error('Model spending panel is missing')
+  const modelLink = within(modelSpending).getByRole('link', {
+    name: /deepseek-test/,
+  })
+  expect(modelLink).toHaveAttribute(
+    'href',
+    '/portal/account/usage?account_id=28&project_id=9&days=7&model_name=deepseek-test'
+  )
+  expect(
+    within(main.getByRole('table')).getByRole('link', { name: 'deepseek-test' })
+  ).toHaveAttribute(
+    'href',
+    '/portal/account/usage?account_id=28&project_id=9&request_id=studio-charge'
+  )
+
   expect(
     main.queryByRole('heading', { name: 'Track usage and costs' })
   ).toBeNull()

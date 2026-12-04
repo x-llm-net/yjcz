@@ -100,6 +100,15 @@ func TestDomesticUsageSeparateLogDatabaseAndScopedRefunds(t *testing.T) {
 	assert.Equal(t, "Analytics", account.Items[2].ProjectName)
 	assert.Empty(t, account.ProjectSummary)
 
+	ranked, err := GetDomesticUsage(mainDB, logDB, 1, project, DomesticUsageQuery{Page: 1, PageSize: 1, ModelSummary: true})
+	require.NoError(t, err)
+	require.Len(t, ranked.Items, 1)
+	assert.Equal(t, []DomesticUsageModelTotal{
+		{ModelName: "sample", NetQuota: 45},
+		{ModelName: "sample_%", NetQuota: 5},
+	}, ranked.ModelSummary)
+	assert.Empty(t, page.ModelSummary)
+
 	summaryQuery := DomesticUsageQuery{
 		Page: 1, PageSize: 1, StartTimestamp: 100, EndTimestamp: 120,
 		ModelName: "sample", Daily: true, ProjectSummary: true,

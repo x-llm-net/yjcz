@@ -122,3 +122,95 @@
     text-align: end;
   }
 }
+
+.domestic-project-insights {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr);
+  gap: 16px;
+}
+
+.domestic-project-insights > * {
+  min-width: 0;
+}
+
+.domestic-project-insights .dc-usage-trend-compact .dc-usage-trend-chart {
+  height: 116px;
+}
+
+.domestic-project-insights .dc-usage-trend-compact .dc-usage-trend-footer dl {
+  display: none;
+}
+
+.domestic-project-models h2,
+.domestic-project-records h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.domestic-project-models ul {
+  margin-top: 8px;
+}
+
+.domestic-project-models li + li {
+  border-top: 1px solid var(--dc-line);
+}
+
+.domestic-project-models li a {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding-block: 8px;
+  font-size: 13px;
+}
+
+.domestic-project-models li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.domestic-project-models li strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.domestic-project-records-header,
+.domestic-project-metric-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.domestic-project-records-header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.domestic-project-metric-link {
+  width: fit-content;
+}
+
+.domestic-project-metric-link svg {
+  width: 16px;
+  height: 16px;
+  color: var(--dc-accent);
+}
+
+.domestic-project-receipt-link {
+  color: var(--dc-accent);
+}
+
+.domestic-project-models a:hover,
+.domestic-project-receipt-link:hover,
+.domestic-project-metric-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 980px) {
+  .domestic-project-insights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

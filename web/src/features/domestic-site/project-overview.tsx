@@ -30,6 +30,14 @@ import {
   EmptyHeader,
   EmptyMedia,
 } from '@/components/ui/empty'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import { formatLogQuota, formatNumber } from '@/lib/format'
@@ -123,7 +131,15 @@ export default function DomesticProjectOverview({ user }: { user: AuthUser }) {
 }
 
 type ProjectScope = ReturnType<typeof useProjectScope>
-type OverviewUsage = Pick<Usage, 'total' | 'input_tokens' | 'output_tokens'> &
+type OverviewUsage = Pick<
+  Usage,
+  | 'total'
+  | 'input_tokens'
+  | 'output_tokens'
+  | 'net_quota'
+  | 'items'
+  | 'model_summary'
+> &
   Required<Pick<Usage, 'daily'>>
 
 function ProjectSummary({
@@ -189,7 +205,8 @@ function ProjectSummary({
           start_timestamp: Date.parse(`${firstDay}T00:00:00+08:00`) / 1000,
           end_timestamp:
             Date.parse(`${today}T00:00:00+08:00`) / 1000 + daySeconds,
-          page_size: 1,
+          page_size: 5,
+          model_summary: true,
           daily: true,
           skip_filter_options: true,
         },
@@ -205,7 +222,6 @@ function ProjectSummary({
     ? keys.data.filter((key) => key.enabled && !key.expired)
     : undefined
   const recent = usage.isSuccess ? usage.data : undefined
-  const todayCost = recent?.daily?.find(({ date }) => date === today)?.net_quota
   const hasRecordedUse = keys.data?.some(
     (key) => (key.last_recorded_usage_at ?? 0) > 0 || (key.used_quota ?? 0) > 0
   )
@@ -216,6 +232,14 @@ function ProjectSummary({
     !hasRecordedUse &&
     activeKeys.every((key) => key.last_recorded_usage_at === 0)
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const dateTime = new Intl.DateTimeFormat(locale, {
+    timeZone: 'Asia/Shanghai',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  const usageSearch = { ...search, days: 7 }
   const hasTrend = !!recent?.daily.length && recent.total > 0
   let firstAction: { title: string; label: string; path: string } | undefined
   if (emptyKeys) {
@@ -271,8 +295,8 @@ function ProjectSummary({
       <Metrics
         items={[
           {
-            label: t("Today's net charges"),
-            value: todayCost === undefined ? '—' : formatLogQuota(todayCost),
+            label: t('Net charges · Last 7 days'),
+            value: recent ? formatLogQuota(recent.net_quota) : '—',
             icon: <Coins aria-hidden='true' />,
           },
           {
@@ -284,7 +308,20 @@ function ProjectSummary({
           },
           {
             label: t('Active API keys'),
-            value: activeKeys ? formatNumber(activeKeys.length, locale) : '—',
+            value: activeKeys ? (
+              <Link
+                className='domestic-project-metric-link'
+                to='/portal/$'
+                params={{ _splat: 'account/keys' }}
+                search={search}
+                aria-label={t('API Keys')}
+              >
+                {formatNumber(activeKeys.length, locale)}
+                <ArrowRight aria-hidden='true' />
+              </Link>
+            ) : (
+              '—'
+            ),
             icon: <KeyRound aria-hidden='true' />,
           },
         ]}
@@ -305,17 +342,101 @@ function ProjectSummary({
         </div>
       )}
       {hasTrend && (
-        <WorkspaceUsageTrend
-          title={t('Cost trend · Last 7 days')}
-          rows={recent.daily}
-          onViewDate={(date) =>
-            void navigate({
-              to: '/portal/$',
-              params: { _splat: 'account/usage' },
-              search: { ...search, date },
-            })
-          }
-        />
+        <div className='domestic-project-insights'>
+          <WorkspaceUsageTrend
+            compact
+            title={t('Cost trend · Last 7 days')}
+            rows={recent.daily}
+            onViewDate={(date) =>
+              void navigate({
+                to: '/portal/$',
+                params: { _splat: 'account/usage' },
+                search: { ...search, date },
+              })
+            }
+          />
+          <Panel className='domestic-project-models'>
+            <h2>{t('Model spending')}</h2>
+            {recent.model_summary?.length ? (
+              <ul>
+                {recent.model_summary.map((model) => (
+                  <li key={model.model_name}>
+                    <Link
+                      to='/portal/$'
+                      params={{ _splat: 'account/usage' }}
+                      search={{ ...usageSearch, model_name: model.model_name }}
+                    >
+                      <span title={model.model_name}>{model.model_name}</span>
+                      <strong>{formatLogQuota(model.net_quota)}</strong>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className='text-muted-foreground text-sm'>{t('No data')}</p>
+            )}
+          </Panel>
+        </div>
+      )}
+      {!!recent?.items?.length && (
+        <Panel className='domestic-project-records'>
+          <div className='domestic-project-records-header'>
+            <h2>{t('Recent spending')}</h2>
+            <Link
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              to='/portal/$'
+              params={{ _splat: 'account/usage' }}
+              search={usageSearch}
+            >
+              {t('View usage')} <ArrowRight aria-hidden='true' />
+            </Link>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('Time')}</TableHead>
+                <TableHead>{t('Model')}</TableHead>
+                <TableHead>{t('Key')}</TableHead>
+                <TableHead>{t('Type')}</TableHead>
+                <TableHead className='text-right'>{t('Amount')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {recent.items.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>
+                    {dateTime.format(row.created_at * 1000)}
+                  </TableCell>
+                  <TableCell>
+                    {row.request_id || row.task_id ? (
+                      <Link
+                        className='domestic-project-receipt-link'
+                        to='/portal/$'
+                        params={{ _splat: 'account/usage' }}
+                        search={{
+                          ...search,
+                          request_id: row.task_id ? undefined : row.request_id,
+                          task_id: row.task_id || undefined,
+                        }}
+                      >
+                        {row.model_name || t('View details')}
+                      </Link>
+                    ) : (
+                      row.model_name || '—'
+                    )}
+                  </TableCell>
+                  <TableCell>{row.key_name || `#${row.key_id}`}</TableCell>
+                  <TableCell>
+                    {row.event_type === 'refund' ? t('Refund') : t('Charges')}
+                  </TableCell>
+                  <TableCell className='text-right tabular-nums'>
+                    {formatLogQuota(row.quota)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Panel>
       )}
       {(firstAction || recent?.total === 0) && (
         <Panel className='domestic-project-empty-panel'>

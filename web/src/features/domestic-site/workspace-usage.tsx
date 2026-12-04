@@ -166,6 +166,7 @@ export type Usage = {
     models: string[]
     members?: { id: number; name: string }[]
   }
+  model_summary?: { model_name: string; net_quota: number }[]
   has_recorded_error?: boolean
 }
 
@@ -173,6 +174,7 @@ type UsageReport = {
   start: string
   end: string
   linkedDate?: string
+  linkedDays?: number
   pagination?: { scope: string; page: number }
 }
 
@@ -432,7 +434,16 @@ export function DomesticWorkspaceUsage(props: {
     replaceSearchParams,
   ])
   const canRead = scope.canRead && !locateReceipt
-  const linkedFilters = JSON.stringify([linkedRequestId, linkedTaskId])
+  const linkedModelName = usageMode
+    ? (scope.searchParams.get('model_name') ?? '')
+    : ''
+  const linkedDays =
+    usageMode && scope.searchParams.get('days') === '7' ? 7 : 30
+  const linkedFilters = JSON.stringify([
+    linkedRequestId,
+    linkedTaskId,
+    linkedModelName,
+  ])
   const focusedReceipt = Boolean(linkedRequestId || linkedTaskId)
   const [controlsOpen, setControlsOpen] = useState(false)
   const showControls = !usageMode || focusedReceipt || controlsOpen
@@ -455,17 +466,22 @@ export function DomesticWorkspaceUsage(props: {
       : undefined
   const [savedReport, setSavedReport] = usageMode ? usageReport : billingReport
   const report =
-    savedReport?.linkedDate === linkedDate ? savedReport : undefined
+    savedReport?.linkedDate === linkedDate &&
+    savedReport?.linkedDays === linkedDays
+      ? savedReport
+      : undefined
   const setReport = (next: UsageReport) =>
-    setSavedReport({ ...next, linkedDate })
+    setSavedReport({ ...next, linkedDate, linkedDays })
   const now = Date.now()
   const today = beijingDate.format(now)
-  const last30Start = beijingDate.format(now - 29 * daySeconds * 1000)
+  const periodStart = beijingDate.format(
+    now - (linkedDays - 1) * daySeconds * 1000
+  )
   let defaultStart = ''
   let defaultEnd = ''
   if (!focusedReceipt) {
     if (usageMode) {
-      defaultStart = linkedDate ?? last30Start
+      defaultStart = linkedDate ?? periodStart
       defaultEnd = linkedDate ?? today
     } else {
       defaultStart = `${monthLabel(now)}-01`
@@ -520,6 +536,7 @@ export function DomesticWorkspaceUsage(props: {
     ...allUsageFilters,
     requestId: linkedRequestId,
     taskId: linkedTaskId,
+    modelName: linkedModelName,
   }
   const [selection, setSelection] = useState({
     scope: filterScope,
@@ -563,9 +580,11 @@ export function DomesticWorkspaceUsage(props: {
     }
     const nextLinkedRequestId = linkedRequestId ? filters.requestId : ''
     const nextLinkedTaskId = linkedTaskId ? filters.taskId : ''
+    const nextLinkedModelName = linkedModelName ? filters.modelName : ''
     const nextLinkedFilters = JSON.stringify([
       nextLinkedRequestId,
       nextLinkedTaskId,
+      nextLinkedModelName,
     ])
     setSelection({
       scope: filterScope,
@@ -578,6 +597,7 @@ export function DomesticWorkspaceUsage(props: {
       scope.replaceSearchParams({
         ...(linkedRequestId ? { request_id: nextLinkedRequestId } : {}),
         ...(linkedTaskId ? { task_id: nextLinkedTaskId } : {}),
+        ...(linkedModelName ? { model_name: nextLinkedModelName } : {}),
       })
     }
   }
@@ -711,8 +731,12 @@ export function DomesticWorkspaceUsage(props: {
   const modelOptions = usage.data?.filters?.models ?? []
   const loadingFilterOptions =
     focusedReceipt && !skipFilterOptions && !usage.data
+  const defaultPeriodLabel =
+    linkedDays === 7 ? t('Last 7 days') : t('Last 30 days')
   const periodLabel =
-    start === last30Start && end === today ? t('Last 30 days') : t('Time range')
+    start === periodStart && end === today
+      ? defaultPeriodLabel
+      : t('Time range')
   const appliedLabels = [
     memberId && {
       key: 'member',
@@ -1439,12 +1463,13 @@ export function DomesticWorkspaceUsage(props: {
                         {showMediaUsage && (
                           <TableHead>{t('Billable media usage')}</TableHead>
                         )}
-                        {usageMode && (
-                          <>
-                            <TableHead>{t('Input tokens')}</TableHead>
-                            <TableHead>{t('Output tokens')}</TableHead>
-                          </>
-                        )}
+                        <TableHead>{t('Pricing tier')}</TableHead>
+                        <TableHead className='text-right'>
+                          {t('Input tokens')}
+                        </TableHead>
+                        <TableHead className='text-right'>
+                          {t('Output tokens')}
+                        </TableHead>
                         <TableHead>{t('Type')}</TableHead>
                         <TableHead>{t('Percent of list price')}</TableHead>
                         <TableHead>{t('Amount')}</TableHead>
@@ -1500,28 +1525,8 @@ export function DomesticWorkspaceUsage(props: {
                           <TableCell>
                             {row.key_name || `#${row.key_id}`}
                           </TableCell>
-                          <TableCell>
-                            <span>{row.model_name || '—'}</span>
-                            {row.matched_tier && (
-                              <span className='text-muted-foreground block text-xs'>
-                                {formatPricingTierLabel(row.matched_tier, t)}
-                              </span>
-                            )}
-                            {!usageMode &&
-                              row.event_type === 'charge' &&
-                              (row.input_tokens > 0 ||
-                                row.output_tokens > 0) && (
-                                <div className='text-muted-foreground flex flex-wrap gap-x-3 text-xs'>
-                                  <span>
-                                    {t('Input tokens')}{' '}
-                                    {formatNumber(row.input_tokens, locale)}
-                                  </span>
-                                  <span>
-                                    {t('Output tokens')}{' '}
-                                    {formatNumber(row.output_tokens, locale)}
-                                  </span>
-                                </div>
-                              )}
+                          <TableCell className='whitespace-nowrap'>
+                            {row.model_name || '—'}
                           </TableCell>
                           {showMediaUsage && (
                             <MediaUsageCell
@@ -1529,16 +1534,21 @@ export function DomesticWorkspaceUsage(props: {
                               media_usage_stage={row.media_usage_stage}
                             />
                           )}
-                          {usageMode && (
-                            <>
-                              <TableCell>
-                                {formatNumber(row.input_tokens, locale)}
-                              </TableCell>
-                              <TableCell>
-                                {formatNumber(row.output_tokens, locale)}
-                              </TableCell>
-                            </>
-                          )}
+                          <TableCell className='whitespace-nowrap'>
+                            {row.matched_tier
+                              ? formatPricingTierLabel(row.matched_tier, t)
+                              : '—'}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {row.event_type === 'charge' || usageMode
+                              ? formatNumber(row.input_tokens, locale)
+                              : '—'}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {row.event_type === 'charge' || usageMode
+                              ? formatNumber(row.output_tokens, locale)
+                              : '—'}
+                          </TableCell>
                           <TableCell>
                             <span
                               className='dc-usage-event'
@@ -1563,9 +1573,7 @@ export function DomesticWorkspaceUsage(props: {
                       {!result.items.length && (
                         <TableRow>
                           <TableCell
-                            colSpan={
-                              9 + (usageMode ? 2 : 0) + (showMediaUsage ? 1 : 0)
-                            }
+                            colSpan={12 + (showMediaUsage ? 1 : 0)}
                             className='dc-empty'
                           >
                             {usageMode ? (

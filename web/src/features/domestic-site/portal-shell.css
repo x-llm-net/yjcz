@@ -560,6 +560,28 @@
   min-width: 0;
   padding: 20px clamp(16px, 2.5vw, 36px) 32px;
 }
+@media (min-width: 621px) {
+  .domestic-portal[data-layout='console'] {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .domestic-console {
+    flex: 1;
+    min-height: 0;
+  }
+  .domestic-sidebar,
+  .domestic-console-main {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  .domestic-sidebar {
+    overflow-anchor: none;
+  }
+}
 .domestic-console-main .dc-title h1 {
   font-size: 20px;
   font-weight: 600;

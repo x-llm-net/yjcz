@@ -67,7 +67,7 @@ export function Panel({
 export function Metrics({
   items,
 }: {
-  items: { label: string; value: string; icon: ReactNode }[]
+  items: { label: string; value: ReactNode; icon: ReactNode }[]
 }) {
   return (
     <div className='dc-metrics'>

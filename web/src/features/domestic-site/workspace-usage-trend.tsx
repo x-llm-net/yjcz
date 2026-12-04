@@ -50,6 +50,7 @@ export function WorkspaceUsageTrend(props: {
   rows: DailyUsage[]
   onViewDate: (date: string) => void
   title?: string
+  compact?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const [selectedDate, setSelectedDate] = useState('')
@@ -73,7 +74,13 @@ export function WorkspaceUsageTrend(props: {
   const netLabel = t('Net charges')
 
   return (
-    <Panel className='dc-usage-trend'>
+    <Panel
+      className={
+        props.compact
+          ? 'dc-usage-trend dc-usage-trend-compact'
+          : 'dc-usage-trend'
+      }
+    >
       <div className='dc-usage-trend-header mb-3 flex flex-wrap items-center justify-between gap-2'>
         <h2 className='text-sm font-semibold'>
           {props.title ?? t('Daily cost trend')}
@@ -127,7 +134,9 @@ export function WorkspaceUsageTrend(props: {
             className='cursor-pointer'
             onClick={(_, index) => {
               const date = props.rows[index]?.date
-              if (date) setSelectedDate(date)
+              if (!date) return
+              if (props.compact) props.onViewDate(date)
+              else setSelectedDate(date)
             }}
           />
         </BarChart>

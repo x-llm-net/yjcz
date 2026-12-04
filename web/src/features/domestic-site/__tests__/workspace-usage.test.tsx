@@ -66,7 +66,7 @@ test('a bill row shows its recorded price tier and token counts with the posted 
                   key_id: 9,
                   key_name: 'app',
                   model_name: 'deepseek-v4.1-flash',
-                  matched_tier: 'tier_2',
+                  matched_tier: 'off_peak',
                   discount_basis_points: 9000,
                   event_type: 'charge',
                   quota: 2500,
@@ -89,9 +89,16 @@ test('a bill row shows its recorded price tier and token counts with the posted 
   const bill = within(
     await screen.findByRole('row', { name: /recorded-charge/ })
   )
-  expect(bill.getByText('Pricing tier 2')).toBeVisible()
-  expect(bill.getByText(/Input tokens 1,200/)).toBeVisible()
-  expect(bill.getByText(/Output tokens 80/)).toBeVisible()
+  expect(bill.getByRole('cell', { name: 'deepseek-v4.1-flash' })).toBeVisible()
+  expect(bill.getByRole('cell', { name: 'Off-peak pricing' })).toBeVisible()
+  expect(
+    screen.getByRole('columnheader', { name: 'Input tokens' })
+  ).toBeVisible()
+  expect(
+    screen.getByRole('columnheader', { name: 'Output tokens' })
+  ).toBeVisible()
+  expect(bill.getByRole('cell', { name: '1,200' })).toBeVisible()
+  expect(bill.getByRole('cell', { name: '80' })).toBeVisible()
   expect(bill.getByRole('cell', { name: '90%' })).toBeVisible()
   expect(bill.getByText(formatLogQuota(2500))).toBeVisible()
 })
