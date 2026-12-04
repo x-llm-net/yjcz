@@ -17,9 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Landmark } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { EmptyState } from '@/components/empty-state'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -38,7 +41,7 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { Panel, PageTitle, ConsoleDialog } from './console-ui'
+import { PageTitle, ConsoleDialog, FormActions, Tabs } from './console-ui'
 import { parseRechargeFen } from './recharge-amount'
 
 type Recipient = {
@@ -143,6 +146,13 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
     setReference('')
     setOrder(row)
   }
+  function closeOrder() {
+    if (update.isPending) return
+    setOrder(undefined)
+    setAmount('')
+    setReference('')
+    update.reset()
+  }
   const valid =
     parseRechargeFen(amount) > 0 &&
     (!operator ||
@@ -166,7 +176,7 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
     }
   }
   return (
-    <Panel>
+    <div className={operator ? 'dc-tablebox' : 'dc-panel'}>
       {!operator && (
         <>
           <h2>{t('Corporate bank transfer')}</h2>
@@ -210,31 +220,41 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
         </>
       )}
       {operator && (
-        <label>
-          {t('Status')}
-          <select
-            className='ml-2 rounded border p-1'
-            value={status}
-            onChange={(e) => {
+        <div className='px-4 pt-1 sm:px-5'>
+          <Tabs
+            items={[
+              { id: 'pending', label: t('Pending') },
+              { id: 'completed', label: t('Completed') },
+            ]}
+            active={status}
+            onChange={(nextStatus) => {
               setPage(1)
-              setStatus(e.target.value)
+              setStatus(nextStatus)
             }}
-          >
-            <option value='pending'>{t('Pending')}</option>
-            <option value='completed'>{t('Completed')}</option>
-          </select>
-        </label>
+          />
+        </div>
       )}
-      {orders.isPending && <p role='status'>{t('Loading…')}</p>}
+      {orders.isPending && (
+        <p role='status' className={operator ? 'p-5' : undefined}>
+          {t('Loading…')}
+        </p>
+      )}
       {orders.isError && (
-        <p role='alert'>
+        <p role='alert' className={operator ? 'p-5' : undefined}>
           {getServerErrorMessage(orders.error)}{' '}
           <Button variant='outline' onClick={() => void orders.refetch()}>
             {t('Retry')}
           </Button>
         </p>
       )}
-      {orders.isSuccess && (
+      {orders.isSuccess && operator && orders.data.items.length === 0 && (
+        <EmptyState
+          className='min-h-40'
+          icon={Landmark}
+          title={t('No records')}
+        />
+      )}
+      {orders.isSuccess && (!operator || orders.data.items.length > 0) && (
         <>
           <Table aria-label={t('Corporate bank transfer')}>
             <TableHeader>
@@ -251,27 +271,51 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {orders.data.items.map((o) => (
-                <TableRow key={o.id}>
-                  <TableCell>{o.order_no}</TableCell>
-                  <TableCell>{o.company_name}</TableCell>
-                  <TableCell>{cny(o.amount_fen)}</TableCell>
-                  <TableCell>
-                    {o.status === 'pending' ? t('Pending') : t('Completed')}
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant='outline'
-                      size='sm'
-                      onClick={() => launch(o)}
+              {orders.data.items.map((o) => {
+                const statusLabel =
+                  o.status === 'pending' ? t('Pending') : t('Completed')
+                return (
+                  <TableRow key={o.id}>
+                    <TableCell className={operator ? 'font-mono' : undefined}>
+                      {o.order_no}
+                    </TableCell>
+                    <TableCell
+                      className={
+                        operator
+                          ? 'max-w-64 break-words whitespace-normal'
+                          : undefined
+                      }
                     >
-                      {operator && o.status === 'pending'
-                        ? t('Reconcile payment')
-                        : t('Details')}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
+                      {o.company_name}
+                    </TableCell>
+                    <TableCell>{cny(o.amount_fen)}</TableCell>
+                    <TableCell>
+                      {operator ? (
+                        <Badge
+                          variant={
+                            o.status === 'pending' ? 'warning' : 'secondary'
+                          }
+                        >
+                          {statusLabel}
+                        </Badge>
+                      ) : (
+                        statusLabel
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant='outline'
+                        size='sm'
+                        onClick={() => launch(o)}
+                      >
+                        {operator && o.status === 'pending'
+                          ? t('Reconcile payment')
+                          : t('Details')}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
               {!orders.data.items.length && (
                 <TableRow>
                   <TableCell colSpan={5}>{t('No results found')}</TableCell>
@@ -312,14 +356,7 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
           open
           title={t('Corporate bank transfer')}
           description={order.company_name}
-          close={() => {
-            if (!update.isPending) {
-              setOrder(undefined)
-              setAmount('')
-              setReference('')
-              update.reset()
-            }
-          }}
+          close={closeOrder}
         >
           <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-2'>
             {[
@@ -340,7 +377,7 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
           </dl>
           {operator && order.status === 'pending' ? (
             <form onSubmit={submit} className='grid gap-3'>
-              <label>
+              <label className='grid gap-1'>
                 {t('Amount received (CNY)')}
                 <Input
                   type='number'
@@ -351,7 +388,7 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
                   onChange={(e) => setAmount(e.target.value)}
                 />
               </label>
-              <label>
+              <label className='grid gap-1'>
                 {t('Bank statement reference')}
                 <Input
                   required
@@ -363,17 +400,20 @@ export function BankOrders(props: { userId: number; accountId?: number }) {
               {update.isError && (
                 <p role='alert'>{getServerErrorMessage(update.error)}</p>
               )}
-              <Button type='submit' disabled={!valid || update.isPending}>
-                {t('Confirm receipt')}
-              </Button>
+              <FormActions
+                close={closeOrder}
+                save={t('Confirm receipt')}
+                saveDisabled={!valid}
+                pending={update.isPending}
+              />
             </form>
           ) : (
-            <Button variant='outline' onClick={() => setOrder(undefined)}>
+            <Button variant='outline' onClick={closeOrder}>
               {t('Close')}
             </Button>
           )}
         </ConsoleDialog>
       )}
-    </Panel>
+    </div>
   )
 }

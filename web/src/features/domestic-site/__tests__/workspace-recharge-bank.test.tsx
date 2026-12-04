@@ -24,6 +24,7 @@ import {
   fireEvent,
   waitFor,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 
 import { ROLE } from '@/lib/roles'
@@ -136,4 +137,35 @@ test('ordinary admin cannot request the bank ledger', () => {
   provider(<DomesticBankReconciliation />)
   expect(screen.getByRole('alert')).toBeVisible()
   expect(http.get).not.toHaveBeenCalled()
+})
+
+test('the reconciliation page shows a compact empty state and switches to completed records', async () => {
+  const user = userEvent.setup()
+  http.get.mockImplementation(async (_url, config) =>
+    ok(
+      config.params.status === 'completed'
+        ? { items: [{ ...pending, status: 'completed' }], total: 1 }
+        : { items: [], total: 0 }
+    )
+  )
+  useAuthStore.getState().auth.setUser({
+    id: 11,
+    role: ROLE.SUPER_ADMIN,
+    username: 'root',
+  })
+  provider(<DomesticBankReconciliation />)
+
+  expect(await screen.findByText('No records')).toBeVisible()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Pending', pressed: true })
+  ).toBeVisible()
+  const completed = screen.getByRole('button', { name: 'Completed' })
+  completed.focus()
+  await user.keyboard('{Enter}')
+
+  expect(completed).toHaveAttribute('aria-pressed', 'true')
+  expect(
+    await screen.findByRole('row', { name: /BT-LOCAL.*Payer A/ })
+  ).toBeVisible()
 })
