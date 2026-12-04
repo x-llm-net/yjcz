@@ -33,7 +33,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
 
-import { AuthLayout } from '../auth-layout'
+import { DomesticAuthLayout } from '../domestic-auth-layout'
 
 export type ResetPasswordSearchParams = {
   email?: string
@@ -75,16 +75,7 @@ export function ResetPasswordConfirm({
       if (res?.data?.success) {
         const password = res.data.data
         setNewPassword(password)
-        const copySuccess = await copyToClipboard(password)
-        if (copySuccess) {
-          toast.success(
-            t('Password reset and copied to clipboard: {{password}}', {
-              password,
-            })
-          )
-        } else {
-          toast.success(t('Password reset: {{password}}', { password }))
-        }
+        toast.success(t('auth.resetPasswordConfirm.success'))
       } else {
         handleServerError(createServerError(res.data, t('Request failed')))
       }
@@ -101,22 +92,15 @@ export function ResetPasswordConfirm({
     const copySuccess = await copyToClipboard(newPassword)
     if (copySuccess) {
       setCopied(true)
-      toast.success(
-        t('Password copied to clipboard: {{password}}', {
-          password: newPassword,
-        })
-      )
+      toast.success(t('Password has been copied to clipboard'))
       setTimeout(() => setCopied(false), 2000)
     }
   }
 
   return (
-    <AuthLayout>
+    <DomesticAuthLayout title={t('Reset password')}>
       <div className='w-full space-y-8'>
         <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Reset password')}
-          </h2>
           <p className='text-muted-foreground text-left text-sm sm:text-base'>
             {newPassword
               ? t('auth.resetPasswordConfirm.success')
@@ -158,6 +142,7 @@ export function ResetPasswordConfirm({
                   type='button'
                   size='icon'
                   variant='outline'
+                  aria-label={t('Copy to clipboard')}
                   onClick={handleCopy}
                 >
                   {copied ? (
@@ -167,9 +152,11 @@ export function ResetPasswordConfirm({
                   )}
                 </Button>
               </div>
-              <p className='text-muted-foreground text-xs'>
-                {t('Password has been copied to clipboard')}
-              </p>
+              {copied && (
+                <p className='text-muted-foreground text-xs'>
+                  {t('Password has been copied to clipboard')}
+                </p>
+              )}
             </div>
           )}
 
@@ -206,6 +193,6 @@ export function ResetPasswordConfirm({
           )}
         </div>
       </div>
-    </AuthLayout>
+    </DomesticAuthLayout>
   )
 }

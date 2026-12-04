@@ -19,18 +19,15 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
-import { AuthLayout } from '../auth-layout'
+import { DomesticAuthLayout } from '../domestic-auth-layout'
 import { OtpForm } from './components/otp-form'
 
 export function Otp() {
   const { t } = useTranslation()
   return (
-    <AuthLayout>
+    <DomesticAuthLayout title={t('Security verification')}>
       <div className='w-full space-y-8'>
         <div className='space-y-3'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Security verification')}
-          </h2>
           <p className='text-muted-foreground text-left text-sm sm:text-base'>
             {t('Verify your identity to finish signing in.')}
           </p>
@@ -48,6 +45,6 @@ export function Otp() {
 
         <OtpForm />
       </div>
-    </AuthLayout>
+    </DomesticAuthLayout>
   )
 }

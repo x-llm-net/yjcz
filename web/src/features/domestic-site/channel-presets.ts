@@ -117,7 +117,7 @@ export const domesticChannelOptions = Object.keys(
 export const domesticChannelFilterOptions = domesticChannelOptions
   .filter((preset) => {
     const config: ChannelPreset = domesticChannelPresets[preset]
-    return !config.matchBaseURL
+    return preset !== 'gateway' && !config.matchBaseURL
   })
   .map((preset) => ({
     value: domesticChannelPresets[preset].type,

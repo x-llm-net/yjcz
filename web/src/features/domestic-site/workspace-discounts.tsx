@@ -226,7 +226,7 @@ function Discounts({ userId }: { userId: number }) {
                 {rows.data.items.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={4} className='dc-empty'>
-                      {t('No results found')}
+                      {t('No rules yet')}
                     </TableCell>
                   </TableRow>
                 )}

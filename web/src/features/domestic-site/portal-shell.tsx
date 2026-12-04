@@ -179,7 +179,12 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
                 <a
                   href={path}
                   key={path}
-                  aria-current={pathname === path ? 'page' : undefined}
+                  aria-current={
+                    pathname === path ||
+                    (path !== '/portal' && pathname.startsWith(`${path}/`))
+                      ? 'page'
+                      : undefined
+                  }
                 >
                   {label}
                 </a>

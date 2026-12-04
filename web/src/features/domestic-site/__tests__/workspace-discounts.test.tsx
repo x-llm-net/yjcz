@@ -135,7 +135,7 @@ test('a searched personal account can receive a one-basis-point rule and restore
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
   await waitFor(() =>
     expect(
-      within(screen.getByRole('table')).getByText('No results found')
+      within(screen.getByRole('table')).getByText('No rules yet')
     ).toBeVisible()
   )
   expect(http.put).toHaveBeenCalledWith(
