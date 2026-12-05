@@ -854,7 +854,6 @@ body:has(.domestic-portal)
 }
 .domestic-portal[data-home] .domestic-top-nav a:hover {
   color: #174b9d;
-  text-decoration: underline;
 }
 .domestic-portal[data-home] .domestic-enter {
   color: #154684;
