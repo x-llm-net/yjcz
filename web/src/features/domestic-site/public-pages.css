@@ -82,27 +82,30 @@
   padding: 46px var(--dp-home-gutter) 52px;
 }
 .dp-public .dp-hero h1 {
-  max-width: 7em;
-  color: #f5f9ff;
-  font-size: clamp(53px, 6.9vw, 84px);
-  font-weight: 740;
-  line-height: 1.05;
-  letter-spacing: -0.052em;
+  max-width: 10em;
+  color: #aecce8;
+  font-size: clamp(47px, 4.8vw, 72px);
+  font-weight: 690;
+  line-height: 1.17;
+  letter-spacing: 0.02em;
   white-space: pre-line;
   text-wrap: balance;
 }
+.dp-public .dp-hero h1::first-line {
+  color: #f5f9ff;
+}
 .dp-public .dp-hero-copy p {
   max-width: 30em;
-  margin-top: 23px;
-  color: #d8e5f7;
-  font-size: clamp(16px, 1.4vw, 19px);
-  line-height: 1.65;
+  margin-top: 24px;
+  color: #c6d4e7;
+  font-size: 17px;
+  line-height: 1.8;
   text-wrap: pretty;
 }
 .dp-hero .dp-actions {
   justify-content: flex-start;
-  gap: 9px;
-  margin-top: 23px;
+  gap: 20px;
+  margin-top: 29px;
 }
 .dp-public .dp-hero .dp-actions a {
   height: auto;
@@ -118,13 +121,16 @@
 .dp-public .dp-hero .dp-primary:hover {
   background: #bcdaff;
 }
-.dp-public .dp-hero .dp-secondary {
-  color: #f1f6ff;
-  background: #0f2846d9;
-  border-color: #91b3d8a8;
+.dp-public .dp-hero .dp-actions .dp-secondary {
+  padding-inline: 4px;
+  color: #d6e5f7;
+  background: transparent;
+  border-color: transparent;
 }
-.dp-public .dp-hero .dp-secondary:hover {
-  background: #24486c;
+.dp-public .dp-hero .dp-actions .dp-secondary:hover {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .dp-public .dp-hero a:focus-visible {
   outline-color: #a8d3ff;
@@ -960,15 +966,15 @@
     );
   }
   .dp-public .dp-hero h1 {
-    font-size: clamp(39px, 11.3vw, 51px);
+    font-size: clamp(37px, 10.5vw, 50px);
   }
   .dp-public .dp-hero-copy p {
     margin-top: 15px;
     font-size: 15px;
   }
   .dp-hero .dp-actions {
-    margin-top: 17px;
-    gap: 8px;
+    margin-top: 21px;
+    gap: 12px;
   }
   .dp-public .dp-hero .dp-actions a {
     min-height: 44px;

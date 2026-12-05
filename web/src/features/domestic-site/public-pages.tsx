@@ -80,9 +80,11 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
         <div className='dp-hero-copy'>
           <h1>{t('Domestic AI model platform')}</h1>
           <p>
-            {t('Pay as you go for domestic models in RMB.')}
+            {t('Choose from multiple models and pay as you go.')}
             <br />
-            {t('Share one team account and track costs by project.')}
+            {t(
+              'Top up one enterprise account and track usage and costs by project.'
+            )}
           </p>
           <div className='dp-actions'>
             <a
@@ -94,7 +96,7 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
             </a>
             <a
               className={buttonVariants({
-                variant: 'outline',
+                variant: 'ghost',
                 className: 'dp-secondary',
               })}
               href='#team-use'
