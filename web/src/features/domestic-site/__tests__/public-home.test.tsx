@@ -62,12 +62,12 @@ test('the homepage provides a direct path to pricing and an on-page link to the 
     screen.getByRole('link', { name: 'See how enterprises use it' })
   ).toHaveAttribute('href', '#team-use')
   const team = screen.getByRole('region', {
-    name: 'Fund one enterprise account, track costs by project',
+    name: 'Top up one account and track costs by project',
   })
   expect(team).toHaveAttribute('id', 'team-use')
   expect(
     within(team).getByRole('figure', { name: 'Enterprise account' })
-  ).toHaveTextContent('Example')
+  ).toHaveTextContent('Sample data')
   expect(
     within(team).getByRole('link', {
       name: 'Learn about enterprise verification',

@@ -114,11 +114,11 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
       >
         <div className='dp-team-copy'>
           <h2 id='team-use-title'>
-            {t('Fund one enterprise account, track costs by project')}
+            {t('Top up one account and track costs by project')}
           </h2>
           <p>
             {t(
-              'Give customer support and content operations their own projects. Track their usage and costs separately, share the account balance, and set monthly limits for members.'
+              'Projects share the enterprise balance. Admins can track usage and set monthly limits for each member.'
             )}
           </p>
           <a className='dp-link' href='/portal/account/identity'>
@@ -138,7 +138,7 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
               <strong id='team-example-title'>{t('Enterprise account')}</strong>
               <small>{t('Centralized top-ups · Shared balance')}</small>
             </div>
-            <small className='dp-team-example'>{t('Example')}</small>
+            <small className='dp-team-example'>{t('Sample data')}</small>
           </figcaption>
           <ul
             className='dp-team-projects'
