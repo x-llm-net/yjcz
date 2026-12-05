@@ -304,10 +304,10 @@ export function PublicHome(props: {
                   </p>
                 </div>
                 <div>
-                  <h4>{t('Shopping and support')}</h4>
+                  <h4>{t('Digital avatar reception')}</h4>
                   <p>
                     {t(
-                      'Draft shopping and support responses from product data and service policies.'
+                      'Use a digital avatar to respond to inbound inquiries from channels such as Douyin and Xiaohongshu, answer common questions, and note what customers are interested in. Follow up on WeChat when customers want to continue the conversation.'
                     )}
                   </p>
                 </div>
@@ -432,18 +432,18 @@ export function PublicHome(props: {
               </div>
               <div className='scene-examples'>
                 <div>
-                  <h4>{t('Conversational devices')}</h4>
+                  <h4>{t('Interactive toys and IP partnerships')}</h4>
                   <p>
                     {t(
-                      'Add conversational input and responses to desktop devices and kiosks.'
+                      'We work with our hardware partner to bring characters to life through voice dialogue and interactive content for collectible figures, ornaments, and toys. We support brands and IP owners from design and prototype validation through hardware and software delivery.'
                     )}
                   </p>
                 </div>
                 <div>
-                  <h4>{t('Exhibit and tour devices')}</h4>
+                  <h4>{t('Conversational devices')}</h4>
                   <p>
                     {t(
-                      'Answer visitor questions and build experiences around venue and exhibit content.'
+                      'Add conversational input and responses to desktop devices and kiosks.'
                     )}
                   </p>
                 </div>
