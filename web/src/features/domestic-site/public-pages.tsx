@@ -4,13 +4,13 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
+  Building2,
   Check,
   ChevronLeft,
   Code2,
   Copy,
-  FolderKey,
+  Folder,
   Layers3,
-  SlidersHorizontal,
   SquareTerminal,
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef } from 'react'
@@ -59,32 +59,13 @@ const PriceBreakdown = lazy(async () => ({
 }))
 
 function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const signedIn = useAuthStore((state) => Boolean(state.auth.user))
-  const features = [
-    {
-      icon: Code2,
-      title: t('Use models in your own applications'),
-      text: t(
-        'Connect domestic models to your tools for tasks like drafting and summarizing.'
-      ),
-      href: '/portal/docs',
-    },
-    {
-      icon: SlidersHorizontal,
-      title: t('Pay for what you use'),
-      text: t('Check pricing before you choose a model.'),
-      href: '/portal/models',
-    },
-    {
-      icon: FolderKey,
-      title: t('Manage costs by project'),
-      text: t(
-        'Track project costs, set monthly member limits, and view team bills in one place.'
-      ),
-      href: '#ways-to-start',
-    },
-  ]
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const exampleAmount = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'CNY',
+  })
   return (
     <main className='dp-home'>
       <section className='dp-hero'>
@@ -99,9 +80,9 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
         <div className='dp-hero-copy'>
           <h1>{t('Domestic AI model platform')}</h1>
           <p>
-            {t(
-              'Pay as you go in RMB. Track your team’s usage and bills by project.'
-            )}
+            {t('Pay as you go for domestic models in RMB.')}
+            <br />
+            {t('Share one team account and track costs by project.')}
           </p>
           <div className='dp-actions'>
             <a
@@ -118,7 +99,7 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
               })}
               href='#team-use'
             >
-              {t('See how teams use it')}
+              {t('See how enterprises use it')}
               <ArrowDown aria-hidden='true' />
             </a>
           </div>
@@ -126,101 +107,101 @@ function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
       </section>
       <PublicPromotionShowcase models={props.models} placement='home' />
       <section
-        className='dp-home-block'
+        className='dp-home-block dp-team'
         id='team-use'
         aria-labelledby='team-use-title'
+        tabIndex={-1}
       >
-        <div className='dp-home-title'>
+        <div className='dp-team-copy'>
           <h2 id='team-use-title'>
-            {t('From choosing models to using them as a team')}
+            {t('Fund one enterprise account, track costs by project')}
           </h2>
-        </div>
-        <div className='dp-feature-grid'>
-          {features.map((f) => (
-            <a href={f.href} key={f.href}>
-              <f.icon
-                className='dp-feature-icon'
-                size={26}
-                aria-hidden='true'
-              />
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
-              <ArrowUpRight
-                className='dp-feature-arrow'
-                size={16}
-                aria-hidden='true'
-              />
-            </a>
-          ))}
-        </div>
-      </section>
-      <section className='dp-home-block'>
-        <div className='dp-section-heading'>
-          <div>
-            <h2>{t('Featured models', { defaultValue: '精选模型' })}</h2>
-            <p>
-              {t('Browse available models and view their pricing details.')}
-            </p>
-          </div>
-          <a className='dp-link' href='/portal/models'>
-            {t('View all models', { defaultValue: '查看全部模型' })}
-            <ArrowRight size={16} />
+          <p>
+            {t(
+              'Give customer support and content operations their own projects. Track their usage and costs separately, share the account balance, and set monthly limits for members.'
+            )}
+          </p>
+          <a className='dp-link' href='/portal/account/identity'>
+            {t('Learn about enterprise verification')}
+            <ArrowRight size={16} aria-hidden='true' />
           </a>
         </div>
-        {props.notice}
-        <div className='dp-card-grid'>
-          {props.models.slice(0, 6).map((m) => (
-            <PublicModelCard model={m} key={m.id} compact />
-          ))}
+        <figure
+          className='dp-team-account'
+          aria-labelledby='team-example-title'
+        >
+          <figcaption className='dp-team-account-heading'>
+            <span className='dp-team-account-icon'>
+              <Building2 size={20} aria-hidden='true' />
+            </span>
+            <div>
+              <strong id='team-example-title'>{t('Enterprise account')}</strong>
+              <small>{t('Centralized top-ups · Shared balance')}</small>
+            </div>
+            <small className='dp-team-example'>{t('Example')}</small>
+          </figcaption>
+          <ul
+            className='dp-team-projects'
+            aria-label={t('Monthly project spending')}
+          >
+            {[
+              { name: t('Intelligent customer support'), amount: 326.8 },
+              { name: t('Content operations'), amount: 148.2 },
+            ].map((project) => (
+              <li key={project.name}>
+                <Folder size={17} aria-hidden='true' />
+                <span>{project.name}</span>
+                <small>{t('This month’s spending')}</small>
+                <strong>{exampleAmount.format(project.amount)}</strong>
+              </li>
+            ))}
+          </ul>
+          <div className='dp-team-limits'>
+            <strong>{t('Monthly member limits')}</strong>
+            <small>{t('Set per member')}</small>
+          </div>
+        </figure>
+      </section>
+      <section
+        className='dp-home-models'
+        aria-labelledby='featured-models-title'
+      >
+        <div className='dp-home-block'>
+          <div className='dp-section-heading'>
+            <h2 id='featured-models-title'>{t('Featured models')}</h2>
+            <a className='dp-link' href='/portal/models'>
+              {t('View all models')}
+              <ArrowRight size={16} aria-hidden='true' />
+            </a>
+          </div>
+          {props.notice}
+          <div className='dp-card-grid'>
+            {props.models.slice(0, 3).map((model) => (
+              <PublicModelCard model={model} key={model.id} compact />
+            ))}
+          </div>
         </div>
       </section>
-      <section className='dp-home-block' id='ways-to-start'>
-        <div className='dp-home-title'>
-          <h2>{t('Quick start')}</h2>
-        </div>
-        <div className='dp-audiences'>
-          <article>
-            <FolderKey size={27} aria-hidden='true' />
-            <h3>{t('For enterprise teams')}</h3>
-            <p>
-              {t(
-                'After enterprise verification, invite colleagues, track project usage, and request invoices.'
-              )}
-            </p>
-            <a className='dp-link' href='/portal/account/identity'>
-              {t('Enterprise verification')}
-              <ArrowRight size={15} aria-hidden='true' />
-            </a>
-          </article>
-          <article>
-            <Code2 size={27} aria-hidden='true' />
-            <h3>{t('Connect your application')}</h3>
-            <p>
-              {t(
-                'Choose a model and share the integration guide with your developers.'
-              )}
-            </p>
-            <a className='dp-link' href='/portal/docs'>
-              {t('API integration guide')}
-              <ArrowRight size={15} aria-hidden='true' />
-            </a>
-          </article>
-        </div>
-      </section>
-      <section className='dp-home-block'>
+      <section className='dp-home-block dp-home-start' id='ways-to-start'>
         <div className='dp-home-next'>
           <div className='dp-home-next-copy'>
             <h2>
               {t('Get started with {{name}}', { name: domesticBrandName })}
             </h2>
             <p>{t('Create a project to track usage and billing.')}</p>
-            <a
-              className={buttonVariants({ className: 'dp-primary' })}
-              href={signedIn ? '/portal/account' : '/sign-up'}
-            >
-              {signedIn ? t('Console') : t('Sign up')}
-              <ArrowRight aria-hidden='true' />
-            </a>
+            <div className='dp-home-next-links'>
+              <a
+                className={buttonVariants({ className: 'dp-primary' })}
+                href={signedIn ? '/portal/account' : '/sign-up'}
+              >
+                {signedIn ? t('Console') : t('Sign up')}
+                <ArrowRight aria-hidden='true' />
+              </a>
+              <a className='dp-link' href='/portal/docs'>
+                {t('API integration guide')}
+                <ArrowUpRight size={16} aria-hidden='true' />
+              </a>
+            </div>
           </div>
         </div>
       </section>

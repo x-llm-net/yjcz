@@ -52,20 +52,30 @@ function renderHome(endsAt: number) {
   )
 }
 
-test('the homepage provides a direct path to pricing and an on-page link to team capabilities', () => {
+test('the homepage provides a direct path to pricing and an on-page link to the enterprise example', () => {
   renderHome(0)
 
   expect(
     screen.getByRole('link', { name: 'View models and pricing' })
   ).toHaveAttribute('href', '/portal/models')
   expect(
-    screen.getByRole('link', { name: 'See how teams use it' })
+    screen.getByRole('link', { name: 'See how enterprises use it' })
   ).toHaveAttribute('href', '#team-use')
+  const team = screen.getByRole('region', {
+    name: 'Fund one enterprise account, track costs by project',
+  })
+  expect(team).toHaveAttribute('id', 'team-use')
   expect(
-    screen.getByRole('region', {
-      name: 'From choosing models to using them as a team',
+    within(team).getByRole('figure', { name: 'Enterprise account' })
+  ).toHaveTextContent('Example')
+  expect(
+    within(team).getByRole('link', {
+      name: 'Learn about enterprise verification',
     })
-  ).toHaveAttribute('id', 'team-use')
+  ).toHaveAttribute('href', '/portal/account/identity')
+  expect(
+    screen.getByRole('link', { name: 'API integration guide' })
+  ).toHaveAttribute('href', '/portal/docs')
 })
 
 test('an active offer links to its published model price beyond the hero', () => {

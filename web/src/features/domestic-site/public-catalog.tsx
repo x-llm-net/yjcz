@@ -75,10 +75,12 @@ export function PublicModelCard(props: {
       href={modelHref(model.id)}
     >
       <div className='dp-card-name'>
-        <span className='dp-logo'>{getLobeIcon(model.family.icon, 30)}</span>
+        {!compact && (
+          <span className='dp-logo'>{getLobeIcon(model.family.icon, 30)}</span>
+        )}
         <div>
           <h3>{model.name}</h3>
-          <small>{labels.authors[model.family.key]}</small>
+          {!compact && <small>{labels.authors[model.family.key]}</small>}
         </div>
         <ArrowUpRight size={16} />
       </div>
