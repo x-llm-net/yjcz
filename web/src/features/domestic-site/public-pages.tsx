@@ -1,15 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowDown,
   ArrowRight,
-  ArrowUpRight,
   BookOpen,
-  Building2,
   Check,
   ChevronLeft,
   Code2,
   Copy,
-  Folder,
   Layers3,
   SquareTerminal,
 } from 'lucide-react'
@@ -29,9 +25,9 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { domesticBrandName } from './brand'
-import { PublicCatalog, PublicModelCard } from './public-catalog'
+import { PublicCatalog } from './public-catalog'
 import { PublicGuide } from './public-guide'
+import { PublicHome } from './public-home'
 import { PublicMediaPrices } from './public-media-prices'
 import {
   hasPublicMediaPricing,
@@ -48,7 +44,6 @@ import {
 import { PublicPromotionShowcase } from './public-promotions'
 import { useProjectScope } from './use-project-scope'
 import { WorkspaceAccountPicker } from './workspace-account-picker'
-import cloudRidge from './yunjichuangzhi-cloud-ridge.jpg'
 
 import './public-pages.css'
 
@@ -57,159 +52,6 @@ const PriceBreakdown = lazy(async () => ({
     await import('@/features/pricing/components/dynamic-pricing-breakdown')
   ).DynamicPricingBreakdown,
 }))
-
-function PublicHome(props: { models: PublicModel[]; notice: React.ReactNode }) {
-  const { t, i18n } = useTranslation()
-  const signedIn = useAuthStore((state) => Boolean(state.auth.user))
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const exampleAmount = new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: 'CNY',
-  })
-  return (
-    <main className='dp-home'>
-      <section className='dp-hero'>
-        <img
-          className='dp-hero-image'
-          src={cloudRidge}
-          alt=''
-          width={1920}
-          height={675}
-          fetchPriority='high'
-        />
-        <div className='dp-hero-copy'>
-          <h1>{t('Domestic AI model platform')}</h1>
-          <p>
-            {t('Choose from multiple models and pay as you go.')}
-            <br />
-            {t(
-              'Top up one enterprise account and track usage and costs by project.'
-            )}
-          </p>
-          <div className='dp-actions'>
-            <a
-              className={buttonVariants({ className: 'dp-primary' })}
-              href='/portal/models'
-            >
-              {t('View models and pricing')}
-              <ArrowRight aria-hidden='true' />
-            </a>
-            <a
-              className={buttonVariants({
-                variant: 'ghost',
-                className: 'dp-secondary',
-              })}
-              href='#team-use'
-            >
-              {t('See how enterprises use it')}
-              <ArrowDown aria-hidden='true' />
-            </a>
-          </div>
-        </div>
-      </section>
-      <PublicPromotionShowcase models={props.models} placement='home' />
-      <section
-        className='dp-home-block dp-team'
-        id='team-use'
-        aria-labelledby='team-use-title'
-        tabIndex={-1}
-      >
-        <div className='dp-team-copy'>
-          <h2 id='team-use-title'>
-            {t('Top up one account and track costs by project')}
-          </h2>
-          <p>
-            {t(
-              'Projects share the enterprise balance. Admins can track usage and set monthly limits for each member.'
-            )}
-          </p>
-          <a className='dp-link' href='/portal/account/identity'>
-            {t('Learn about enterprise verification')}
-            <ArrowRight size={16} aria-hidden='true' />
-          </a>
-        </div>
-        <figure
-          className='dp-team-account'
-          aria-labelledby='team-example-title'
-        >
-          <figcaption className='dp-team-account-heading'>
-            <span className='dp-team-account-icon'>
-              <Building2 size={20} aria-hidden='true' />
-            </span>
-            <div>
-              <strong id='team-example-title'>{t('Enterprise account')}</strong>
-              <small>{t('Centralized top-ups · Shared balance')}</small>
-            </div>
-            <small className='dp-team-example'>{t('Sample data')}</small>
-          </figcaption>
-          <ul
-            className='dp-team-projects'
-            aria-label={t('Monthly project spending')}
-          >
-            {[
-              { name: t('Intelligent customer support'), amount: 326.8 },
-              { name: t('Content operations'), amount: 148.2 },
-            ].map((project) => (
-              <li key={project.name}>
-                <Folder size={17} aria-hidden='true' />
-                <span>{project.name}</span>
-                <small>{t('This month’s spending')}</small>
-                <strong>{exampleAmount.format(project.amount)}</strong>
-              </li>
-            ))}
-          </ul>
-          <div className='dp-team-limits'>
-            <strong>{t('Monthly member limits')}</strong>
-            <small>{t('Set per member')}</small>
-          </div>
-        </figure>
-      </section>
-      <section
-        className='dp-home-models'
-        aria-labelledby='featured-models-title'
-      >
-        <div className='dp-home-block'>
-          <div className='dp-section-heading'>
-            <h2 id='featured-models-title'>{t('Featured models')}</h2>
-            <a className='dp-link' href='/portal/models'>
-              {t('View all models')}
-              <ArrowRight size={16} aria-hidden='true' />
-            </a>
-          </div>
-          {props.notice}
-          <div className='dp-card-grid'>
-            {props.models.slice(0, 3).map((model) => (
-              <PublicModelCard model={model} key={model.id} compact />
-            ))}
-          </div>
-        </div>
-      </section>
-      <section className='dp-home-block dp-home-start' id='ways-to-start'>
-        <div className='dp-home-next'>
-          <div className='dp-home-next-copy'>
-            <h2>
-              {t('Get started with {{name}}', { name: domesticBrandName })}
-            </h2>
-            <p>{t('Create a project to track usage and billing.')}</p>
-            <div className='dp-home-next-links'>
-              <a
-                className={buttonVariants({ className: 'dp-primary' })}
-                href={signedIn ? '/portal/account' : '/sign-up'}
-              >
-                {signedIn ? t('Console') : t('Sign up')}
-                <ArrowRight aria-hidden='true' />
-              </a>
-              <a className='dp-link' href='/portal/docs'>
-                {t('API integration guide')}
-                <ArrowUpRight size={16} aria-hidden='true' />
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
-    </main>
-  )
-}
 
 function AccountModelDiscount({
   userId,
@@ -611,7 +453,7 @@ export function DomesticPublicPages(props: {
   }
   let content
   if (props.view === 'home') {
-    content = <PublicHome models={catalog.models} notice={notice} />
+    return <PublicHome models={catalog.models} notice={notice} />
   }
   if (props.view === 'catalog') {
     content = <PublicCatalog models={catalog.models} notice={notice} />

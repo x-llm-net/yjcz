@@ -843,3 +843,31 @@ body:has(.domestic-portal)
     background-color: #f4f6fb;
   }
 }
+
+.domestic-portal[data-home] .domestic-topbar-content {
+  width: min(1320px, calc(100% - clamp(16px, 5vw, 96px) * 2));
+  min-height: 70px;
+  padding-inline: 0;
+}
+.domestic-portal[data-home] .domestic-top-nav a {
+  color: #354863;
+}
+.domestic-portal[data-home] .domestic-top-nav a:hover {
+  color: #174b9d;
+  text-decoration: underline;
+}
+.domestic-portal[data-home] .domestic-enter {
+  color: #154684;
+  background: #eaf1fd;
+}
+.domestic-portal[data-home] .domestic-enter:hover {
+  background: #dbe8fb;
+}
+@media (max-width: 620px) {
+  .domestic-portal[data-home] .domestic-top-nav {
+    gap: 16px;
+  }
+  .domestic-portal[data-home] .domestic-top-nav a {
+    font-size: 13px;
+  }
+}

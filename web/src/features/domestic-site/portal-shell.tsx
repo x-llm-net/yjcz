@@ -28,6 +28,7 @@ import {
   FolderOpen,
   LayoutDashboard,
   Gift,
+  Images,
   KeyRound,
   Menu,
   Radio,
@@ -89,6 +90,8 @@ const DomesticPaymentSettings = lazy(
   () => import('./workspace-payment-settings')
 )
 
+const DomesticHomepageSettings = lazy(() => import('./workspace-homepage'))
+
 const consoleSections = [
   'overview',
   'identity',
@@ -105,6 +108,7 @@ const consoleSections = [
   'bank-reconciliation',
   'invoice-review',
   'payment-settings',
+  'homepage',
   'discounts',
   'channels',
   'model-pricing',
@@ -147,21 +151,32 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
   const hasPreview =
     typeof window !== 'undefined' && Boolean(getDomesticPreview())
   const [signOutOpen, setSignOutOpen] = useState(false)
-  const nav = [
-    { path: '/portal', label: console ? t('Home page') : t('Home') },
-    {
-      path: '/portal/models',
-      label: console ? t('Models') : t('Model catalog'),
-    },
-    {
-      path: '/portal/playground',
-      label: console ? t('Try models') : t('Model playground'),
-    },
-    { path: '/portal/docs', label: t('Docs') },
-  ]
+  const home = pathname.replace(/\/+$/, '') === '/portal'
+  const nav = home
+    ? [
+        { path: '#services', label: t('Platform services') },
+        { path: '/portal/models', label: t('View models and pricing') },
+        { path: '#solutions', label: t('Industry solutions') },
+      ]
+    : [
+        { path: '/portal', label: console ? t('Home page') : t('Home') },
+        {
+          path: '/portal/models',
+          label: console ? t('Models') : t('Model catalog'),
+        },
+        {
+          path: '/portal/playground',
+          label: console ? t('Try models') : t('Model playground'),
+        },
+        { path: '/portal/docs', label: t('Docs') },
+      ]
 
   return (
-    <div className='domestic-portal' data-layout={layout}>
+    <div
+      className='domestic-portal'
+      data-layout={layout}
+      data-home={home || undefined}
+    >
       <header className='domestic-topbar'>
         <div className='domestic-topbar-content'>
           <a className='domestic-brand' href='/portal'>
@@ -201,7 +216,7 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
                 />
               </form>
             )}
-            {!auth && !console && (
+            {!auth && !console && !home && (
               <Dialog
                 title={t('Search models')}
                 contentClassName='domestic-model-search-dialog sm:max-w-lg'
@@ -245,7 +260,7 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
                   />
                 }
               >
-                {user || hasPreview
+                {home || user || hasPreview
                   ? t('Console')
                   : t('Get started', { defaultValue: '立即开始' })}
                 <ChevronRight aria-hidden='true' />
@@ -335,12 +350,15 @@ function ConsoleShell({ section }: { section: Section }) {
   } else if (
     section === 'channels' ||
     section === 'model-pricing' ||
-    section === 'payment-settings'
+    section === 'payment-settings' ||
+    section === 'homepage'
   ) {
     if (user?.role === ROLE.SUPER_ADMIN) {
       let adminPage
       if (section === 'channels') {
         adminPage = <DomesticChannels key={user.id} userId={user.id} />
+      } else if (section === 'homepage') {
+        adminPage = <DomesticHomepageSettings key={user.id} userId={user.id} />
       } else if (section === 'payment-settings') {
         adminPage = <DomesticPaymentSettings key={user.id} userId={user.id} />
       } else {
@@ -492,6 +510,7 @@ function ConsoleShell({ section }: { section: Section }) {
         ...(user?.role === ROLE.SUPER_ADMIN
           ? [
               { id: 'channels', text: t('Channel Management'), icon: Radio },
+              { id: 'homepage', text: t('Homepage carousel'), icon: Images },
               {
                 id: 'model-pricing',
                 text: t('Model Pricing'),

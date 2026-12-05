@@ -23,13 +23,16 @@ import { expect, test } from 'vitest'
 import { DomesticPublicPages } from '../public-pages'
 
 function renderHome(endsAt: number) {
-  const client = new QueryClient()
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  })
+  client.setQueryData(['domestic-homepage-slides'], null)
   client.setQueryData(
     ['domestic-public-catalog'],
     [
       {
-        model_name: 'deepseek-test',
-        public_display_name: 'DeepSeek Test',
+        model_name: 'deepseek-v4.1-flash',
+        public_display_name: 'DeepSeek V4.1 Flash',
         family: 'deepseek',
         context_length: 32_768,
         supported_endpoint_types: ['openai'],
@@ -52,46 +55,33 @@ function renderHome(endsAt: number) {
   )
 }
 
-test('the homepage provides a direct path to pricing and an on-page link to the enterprise example', () => {
+test('the homepage links to live model information and online testing', () => {
   renderHome(0)
 
+  const hero = screen.getByRole('region', { name: 'Homepage carousel' })
   expect(
-    screen.getByRole('link', { name: 'View models and pricing' })
+    within(hero).getByRole('link', { name: 'View models and pricing' })
   ).toHaveAttribute('href', '/portal/models')
   expect(
-    screen.getByRole('link', { name: 'See how enterprises use it' })
-  ).toHaveAttribute('href', '#team-use')
-  const team = screen.getByRole('region', {
-    name: 'Top up one account and track costs by project',
-  })
-  expect(team).toHaveAttribute('id', 'team-use')
+    within(hero).getByRole('link', { name: 'Try models online' })
+  ).toHaveAttribute('href', '/portal/playground')
+  expect(screen.getByText('Illustrative example')).toBeVisible()
   expect(
-    within(team).getByRole('figure', { name: 'Enterprise account' })
-  ).toHaveTextContent('Sample data')
-  expect(
-    within(team).getByRole('link', {
-      name: 'Learn about enterprise verification',
-    })
-  ).toHaveAttribute('href', '/portal/account/identity')
-  expect(
-    screen.getByRole('link', { name: 'API integration guide' })
-  ).toHaveAttribute('href', '/portal/docs')
+    screen.getByRole('heading', { name: 'Intelligent conversational apps' })
+  ).toBeVisible()
 })
 
-test('an active offer links to its published model price beyond the hero', () => {
+test('an active offer above the carousel links to its published model price', () => {
   renderHome(Date.now() / 1000 + 3600)
 
-  const hero = screen.getByRole('heading', { level: 1 }).closest('section')
-  const offer = screen.getByRole('region', {
-    name: 'Limited-time offers',
-  })
-
-  expect(hero?.nextElementSibling).toBe(offer)
+  const offer = screen.getByRole('region', { name: 'Limited-time offers' })
+  const hero = screen.getByRole('region', { name: 'Homepage carousel' })
+  expect(offer.parentElement?.nextElementSibling).toBe(hero)
   expect(within(offer).getByRole('link')).toHaveAttribute(
     'href',
-    '/portal/models/deepseek-test#pricing'
+    '/portal/models/deepseek-v4.1-flash#pricing'
   )
-  expect(offer).toHaveTextContent('DeepSeek Test')
+  expect(offer).toHaveTextContent('DeepSeek V4.1 Flash')
 })
 
 test('an expired offer vanishes and the model card keeps its link to full pricing', () => {
@@ -100,9 +90,9 @@ test('an expired offer vanishes and the model card keeps its link to full pricin
   expect(
     screen.queryByRole('region', { name: 'Limited-time offers' })
   ).not.toBeInTheDocument()
-  const model = screen.getByRole('link', { name: /DeepSeek Test/ })
-  expect(model).toHaveAttribute('href', '/portal/models/deepseek-test')
-  expect(model).toHaveTextContent('Input / 1M tokens')
-  expect(model).toHaveTextContent('Output / 1M tokens')
-  expect(model).not.toHaveTextContent('Cache read / 1M tokens')
+  const model = screen.getByRole('link', { name: /DeepSeek V4.1 Flash/ })
+  expect(model).toHaveAttribute('href', '/portal/models/deepseek-v4.1-flash')
+  expect(model).toHaveTextContent(
+    'Frequent conversations and content generation'
+  )
 })
