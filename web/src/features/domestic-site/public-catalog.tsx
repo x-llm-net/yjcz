@@ -9,7 +9,7 @@ import {
   Search,
   SlidersHorizontal,
 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -146,6 +146,43 @@ export function PublicCatalog(props: {
   const [grid, setGrid] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const shelf = useRef<HTMLDivElement>(null)
+  const [shelfEdges, setShelfEdges] = useState({ previous: false, next: false })
+  const featuredModels = props.models.slice(0, 8)
+  const featuredCount = featuredModels.length
+
+  useEffect(() => {
+    const element = shelf.current
+    if (!element) return
+
+    const updateEdges = () => {
+      const previous = element.scrollLeft > 1
+      const next =
+        element.scrollLeft + element.clientWidth < element.scrollWidth - 1
+      setShelfEdges((current) =>
+        current.previous === previous && current.next === next
+          ? current
+          : { previous, next }
+      )
+    }
+    const observer = new ResizeObserver(updateEdges)
+    observer.observe(element)
+    element.addEventListener('scroll', updateEdges, { passive: true })
+    updateEdges()
+    return () => {
+      observer.disconnect()
+      element.removeEventListener('scroll', updateEdges)
+    }
+  }, [featuredCount])
+
+  const scrollShelf = (direction: -1 | 1) => {
+    const element = shelf.current
+    if (!element || element.children.length < 2) return
+    const [first, second] = element.children
+    const distance =
+      second.getBoundingClientRect().left - first.getBoundingClientRect().left
+    element.scrollBy({ left: direction * distance })
+  }
+
   const { copiedText, copyToClipboard } = useCopyToClipboard()
   const priceTiers = useMemo(
     () =>
@@ -200,46 +237,59 @@ export function PublicCatalog(props: {
   }
   return (
     <main className='dp-catalog'>
-      <div className='dp-section-heading'>
-        <div>
-          <h1>{t('Model catalog', { defaultValue: '模型广场' })}</h1>
-          <p>
-            {t(
-              'Browse domestic models, compare specifications, and check API prices.',
-              { defaultValue: '发现国产模型，比较模型能力与 API 价格。' }
-            )}
-          </p>
-        </div>
-        <div className='dp-controls'>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label={t('Previous models', { defaultValue: '上一组模型' })}
-            onClick={() =>
-              shelf.current?.scrollBy({ left: -350, behavior: 'smooth' })
-            }
-          >
-            <ChevronLeft />
-          </Button>
-          <Button
-            variant='outline'
-            size='icon'
-            aria-label={t('Next models', { defaultValue: '下一组模型' })}
-            onClick={() =>
-              shelf.current?.scrollBy({ left: 350, behavior: 'smooth' })
-            }
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-      </div>
+      <header className='dp-catalog-intro'>
+        <h1>{t('Model catalog', { defaultValue: '模型广场' })}</h1>
+        <p>
+          {t(
+            'Browse domestic models, compare specifications, and check API prices.',
+            { defaultValue: '发现国产模型，比较模型能力与 API 价格。' }
+          )}
+        </p>
+      </header>
       {props.notice}
       <PublicPromotionShowcase models={props.models} placement='catalog' />
-      <div className='dp-shelf' ref={shelf}>
-        {props.models.slice(0, 8).map((m) => (
-          <PublicModelCard key={m.id} model={m} />
-        ))}
-      </div>
+      {featuredCount > 0 && (
+        <section
+          className='dp-shelf-section'
+          aria-labelledby='catalog-featured-title'
+        >
+          <div className='dp-shelf-heading'>
+            <h2 id='catalog-featured-title'>{t('Featured models')}</h2>
+            <div
+              className='dp-controls'
+              hidden={!shelfEdges.previous && !shelfEdges.next}
+            >
+              <Button
+                variant='outline'
+                size='icon'
+                aria-label={t('Previous models', {
+                  defaultValue: '上一组模型',
+                })}
+                aria-controls='catalog-featured-models'
+                disabled={!shelfEdges.previous}
+                onClick={() => scrollShelf(-1)}
+              >
+                <ChevronLeft />
+              </Button>
+              <Button
+                variant='outline'
+                size='icon'
+                aria-label={t('Next models', { defaultValue: '下一组模型' })}
+                aria-controls='catalog-featured-models'
+                disabled={!shelfEdges.next}
+                onClick={() => scrollShelf(1)}
+              >
+                <ChevronRight />
+              </Button>
+            </div>
+          </div>
+          <div className='dp-shelf' id='catalog-featured-models' ref={shelf}>
+            {featuredModels.map((model) => (
+              <PublicModelCard key={model.id} model={model} />
+            ))}
+          </div>
+        </section>
+      )}
       <div className='dp-catalog-body'>
         <Button
           type='button'
