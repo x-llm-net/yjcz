@@ -158,11 +158,7 @@ export function HomepageCarousel(props: {
             />
             <div className='home-wrap home-slide-copy'>
               <h1>{t('Domestic AI model platform')}</h1>
-              <p>
-                {t(
-                  'Try domestic models online and integrate them when you need them.'
-                )}
-              </p>
+              <p>{t('What you imagine light-years away is possible today.')}</p>
               <div className='hero-actions'>
                 <a
                   className={buttonVariants({ className: 'home-primary' })}

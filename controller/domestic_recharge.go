@@ -150,7 +150,7 @@ func PayDomesticRecharge(c *gin.Context) {
 	// Epay's signed fields cannot include an unescaped parameter separator.
 	returnURL.Path = "/api/domestic/recharge/return/" + strconv.Itoa(accountID) + "/" + order.TradeNo
 	action, params, err := client.Purchase(&epay.PurchaseArgs{
-		Type: order.PaymentMethod, ServiceTradeNo: order.TradeNo, Name: "云极创智账户充值",
+		Type: order.PaymentMethod, ServiceTradeNo: order.TradeNo, Name: "光年之内账户充值",
 		Money: decimal.New(order.AmountFen, -2).StringFixed(2), Device: epay.PC,
 		NotifyUrl: notifyURL, ReturnUrl: returnURL,
 	})

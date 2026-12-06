@@ -50,7 +50,7 @@ test('the portal entry returns users to the customer console after sign-in', asy
   await router.load()
   render(<RouterProvider router={router} />)
 
-  const brand = await screen.findByRole('link', { name: '云极创智' })
+  const brand = await screen.findByRole('link', { name: '光年之内' })
   expect(brand).toHaveAttribute('href', '/portal')
   expect(brand.querySelector('img')).toHaveAttribute(
     'src',

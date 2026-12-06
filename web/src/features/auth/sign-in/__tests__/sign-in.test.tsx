@@ -60,7 +60,7 @@ test.each([true, false])(
     expect(
       main.getByRole('heading', { level: 1, name: 'Sign in' })
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '云极创智' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '光年之内' })).toHaveAttribute(
       'href',
       '/portal'
     )

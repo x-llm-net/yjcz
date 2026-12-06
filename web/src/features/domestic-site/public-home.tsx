@@ -5,6 +5,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { domesticBrandName } from './brand'
 import educationArt from './home-images/education.jpg'
 import hardwareArt from './home-images/hardware.jpg'
 import internetArt from './home-images/internet.jpg'
@@ -102,7 +103,9 @@ export function PublicHome(props: {
       >
         <div className='home-wrap'>
           <div className='section-head'>
-            <h2 id='advantages-title'>{t('Why Yunji Chuangzhi')}</h2>
+            <h2 id='advantages-title'>
+              {t('Why choose {{brand}}', { brand: domesticBrandName })}
+            </h2>
           </div>
           <div className='advantage-grid'>
             <article className='advantage-primary'>

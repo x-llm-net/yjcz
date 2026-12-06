@@ -62,7 +62,7 @@ test('registration uses the platform account page and keeps the sign-in return d
   expect(
     form.getByRole('heading', { level: 1, name: 'Create an account' })
   ).toBeVisible()
-  expect(screen.getByRole('link', { name: '云极创智' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '光年之内' })).toHaveAttribute(
     'href',
     '/portal'
   )
