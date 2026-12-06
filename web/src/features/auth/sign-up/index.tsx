@@ -28,11 +28,15 @@ import { SignUpForm } from './components/sign-up-form'
 export function SignUp() {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const { redirect, campaign } = useSearch({ from: '/(auth)/sign-up' })
+  const { redirect, campaign, ref } = useSearch({ from: '/(auth)/sign-up' })
 
   return (
     <DomesticAuthLayout title={t('Create an account')}>
-      <SignUpForm redirectTo={redirect} initialCampaignCode={campaign} />
+      <SignUpForm
+        redirectTo={redirect}
+        initialCampaignCode={campaign}
+        initialPromotionCode={ref}
+      />
       <p className='domestic-auth-account'>
         {t('Already have an account?')}
         <Link to='/sign-in' search={{ redirect }}>

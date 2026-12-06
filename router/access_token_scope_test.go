@@ -41,6 +41,7 @@ var accessTokenExemptRoutes = []string{
 	"POST /api/user/reset",
 	"POST /api/user/register",
 	"POST /api/domestic/campaigns/preview",
+	"GET /api/domestic/promotion/visit/:code",
 	"GET /api/user/login/encryption-key",
 	"POST /api/user/login",
 	"POST /api/user/login/2fa",

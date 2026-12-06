@@ -28,6 +28,7 @@ export const Route = createFileRoute('/(auth)/sign-up')({
   validateSearch: z.object({
     redirect: z.string().optional(),
     campaign: z.string().optional().catch(undefined),
+    ref: z.string().optional().catch(undefined),
   }),
   beforeLoad: async ({ context, search }) => {
     const { auth } = useAuthStore.getState()

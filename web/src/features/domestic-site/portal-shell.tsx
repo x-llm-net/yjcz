@@ -91,6 +91,7 @@ const DomesticPaymentSettings = lazy(
 )
 
 const DomesticHomepageSettings = lazy(() => import('./workspace-homepage'))
+const DomesticPromotions = lazy(() => import('./workspace-promotions'))
 
 const consoleSections = [
   'overview',
@@ -104,6 +105,8 @@ const consoleSections = [
   'recharge',
   'invoices',
   'activity',
+  'my-promotions',
+  'promotions',
   'reviews',
   'bank-reconciliation',
   'invoice-review',
@@ -345,6 +348,20 @@ function ConsoleShell({ section }: { section: Section }) {
         review={section === 'invoice-review'}
       />
     )
+  } else if (section === 'my-promotions' || section === 'promotions') {
+    content =
+      user &&
+      (section === 'promotions' && user.role !== ROLE.SUPER_ADMIN ? (
+        <p role='alert'>{t('Unauthorized, insufficient privileges')}</p>
+      ) : (
+        <Suspense fallback={<p role='status'>{t('Loading…')}</p>}>
+          <DomesticPromotions
+            key={`${user.id}:${section}`}
+            userId={user.id}
+            admin={section === 'promotions'}
+          />
+        </Suspense>
+      ))
   } else if (section === 'discounts') {
     content = <DomesticDiscounts />
   } else if (
@@ -479,6 +496,7 @@ function ConsoleShell({ section }: { section: Section }) {
           icon: FileText,
         },
         { id: 'invoices', text: t('Invoices'), icon: FileText },
+        { id: 'my-promotions', text: t('My promotions'), icon: Gift },
       ],
     },
     {
@@ -509,6 +527,7 @@ function ConsoleShell({ section }: { section: Section }) {
         },
         ...(user?.role === ROLE.SUPER_ADMIN
           ? [
+              { id: 'promotions', text: t('Promotion management'), icon: Gift },
               { id: 'channels', text: t('Channel Management'), icon: Radio },
               { id: 'homepage', text: t('Homepage carousel'), icon: Images },
               {

@@ -18,6 +18,7 @@ type TopUp struct {
 	AccountID       int     `json:"-" gorm:"index;not null;default:0"`
 	AmountFen       int64   `json:"-" gorm:"type:bigint;not null;default:0"`
 	CreditQuota     int     `json:"-" gorm:"type:bigint;not null;default:0"`
+	CashConfirmedAt int64   `json:"-" gorm:"type:bigint;not null;default:0"`
 	Id              int     `json:"id"`
 	UserId          int     `json:"user_id" gorm:"index"`
 	Amount          int64   `json:"amount"`
@@ -221,6 +222,10 @@ func RechargeEpay(tradeNo, actualPaymentMethod, paidMoney, callerIp string) (alr
 		}
 		if topUp.Status == common.TopUpStatusSuccess {
 			alreadyDone = true
+			if topUp.AccountID > 0 && topUp.CashConfirmedAt == 0 {
+				// A verified callback can arrive after an operator completed the order.
+				return tx.Model(topUp).UpdateColumn("cash_confirmed_at", common.GetTimestamp()).Error
+			}
 			return nil
 		}
 		if topUp.Status != common.TopUpStatusPending {
@@ -241,6 +246,9 @@ func RechargeEpay(tradeNo, actualPaymentMethod, paidMoney, callerIp string) (alr
 			return ErrInvalidTopUpQuota
 		}
 		topUp.CompleteTime = common.GetTimestamp()
+		if topUp.AccountID > 0 {
+			topUp.CashConfirmedAt = topUp.CompleteTime
+		}
 		topUp.Status = common.TopUpStatusSuccess
 		if err := tx.Save(topUp).Error; err != nil {
 			return err

@@ -159,17 +159,29 @@ func GetDomesticAccountCampaignGrant(c *gin.Context) {
 	common.ApiSuccess(c, grant)
 }
 
-func registerWithDomesticCampaign(c *gin.Context, user *model.User, inviterID int, code string) error {
+func registerWithDomesticCampaign(c *gin.Context, user *model.User, inviterID int, code, promotionCode string) error {
 	err := model.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := user.InsertWithTx(tx, inviterID); err != nil {
 			return err
 		}
+		var accountID int
 		if strings.TrimSpace(code) == "" {
-			_, err := model.GetDomesticWorkspace(tx, user.Id)
-			return err
+			workspace, err := model.GetDomesticWorkspace(tx, user.Id)
+			if err != nil {
+				return err
+			}
+			accountID = workspace.Account.ID
+		} else {
+			grant, err := model.ClaimDomesticSignupCampaign(tx, user.Id, code)
+			if err != nil {
+				return err
+			}
+			accountID = grant.AccountID
 		}
-		_, err := model.ClaimDomesticSignupCampaign(tx, user.Id, code)
-		return err
+		if strings.TrimSpace(promotionCode) != "" {
+			return model.BindDomesticPromotion(tx, accountID, promotionCode, common.GetTimestamp())
+		}
+		return nil
 	})
 	if err == nil {
 		user.FinishInsert(inviterID)

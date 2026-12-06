@@ -222,7 +222,8 @@ func Register(c *gin.Context) {
 	}
 	var payload struct {
 		model.User
-		CampaignCode string `json:"campaign_code"`
+		CampaignCode  string `json:"campaign_code"`
+		PromotionCode string `json:"promotion_code"`
 	}
 	err := common.DecodeJson(c.Request.Body, &payload)
 	if err != nil {
@@ -284,7 +285,11 @@ func Register(c *gin.Context) {
 	if common.EmailVerificationEnabled {
 		cleanUser.Email = user.Email
 	}
-	if err := registerWithDomesticCampaign(c, &cleanUser, inviterId, payload.CampaignCode); err != nil {
+	if err := registerWithDomesticCampaign(c, &cleanUser, inviterId, payload.CampaignCode, payload.PromotionCode); err != nil {
+		if errors.Is(err, model.ErrDomesticPromotionCode) {
+			common.ApiError(c, common.NewMessage(err.Error()))
+			return
+		}
 		if message := domesticCampaignCodeError(err); message != nil {
 			common.ApiError(c, message)
 			return

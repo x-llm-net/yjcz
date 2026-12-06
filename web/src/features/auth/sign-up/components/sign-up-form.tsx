@@ -84,14 +84,21 @@ export function SignUpForm({
   className,
   redirectTo,
   initialCampaignCode = '',
+  initialPromotionCode = '',
   ...props
 }: React.HTMLAttributes<HTMLFormElement> & {
   redirectTo?: string
   initialCampaignCode?: string
+  initialPromotionCode?: string
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [isLoading, setIsLoading] = useState(false)
+  const [promotionCode, setPromotionCode] = useState(() =>
+    /^[A-Za-z0-9]{4,20}$/.test(initialPromotionCode)
+      ? initialPromotionCode.toUpperCase()
+      : ''
+  )
   const [verificationCode, setVerificationCode] = useState('')
   const [campaignCode, setCampaignCode] = useState(() =>
     /^[A-Za-z0-9]{4}$/.test(initialCampaignCode)
@@ -279,6 +286,7 @@ export function SignUpForm({
         verification_code: verificationCode || undefined,
         aff_code: getAffiliateCode(),
         campaign_code: campaignCode || undefined,
+        ...(promotionCode ? { promotion_code: promotionCode } : {}),
         turnstile: turnstileToken,
       })
 
@@ -492,6 +500,22 @@ export function SignUpForm({
           </>
         )}
 
+        <div className='grid gap-2'>
+          <Label htmlFor='sign-up-promotion'>
+            {t('Promotion code')} ({t('Optional')})
+          </Label>
+          <Input
+            id='sign-up-promotion'
+            value={promotionCode}
+            maxLength={20}
+            autoComplete='off'
+            onChange={(event) =>
+              setPromotionCode(
+                event.target.value.replaceAll(/[^a-z0-9]/gi, '').toUpperCase()
+              )
+            }
+          />
+        </div>
         <div className='grid gap-2'>
           <Label htmlFor='sign-up-campaign'>
             {t('Campaign invitation code')} ({t('Optional')})

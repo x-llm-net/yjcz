@@ -43,6 +43,7 @@ export interface RegisterPayload {
   verification_code?: string
   aff_code?: string
   campaign_code?: string
+  promotion_code?: string
   turnstile?: string
 }
 
