@@ -33,6 +33,43 @@ function show(admin: boolean) {
 
 afterEach(() => vi.resetAllMocks())
 
+test('the withdrawal table offers the next action only while a withdrawal is active', async () => {
+  const user = userEvent.setup()
+  api.get.mockResolvedValue(
+    response({
+      links: [],
+      orders: [],
+      available_fen: 0,
+      withdrawals: [
+        { id: 1, partner_username: 'pending-partner', status: 'pending' },
+        { id: 2, partner_username: 'processing-partner', status: 'processing' },
+        { id: 3, partner_username: 'paid-partner', status: 'paid' },
+      ].map((item) => ({
+        ...item,
+        amount_fen: 150,
+        created_at: 1796544000,
+      })),
+    })
+  )
+  show(true)
+  await user.click(await screen.findByRole('button', { name: 'Withdrawals' }))
+  const pending = within(screen.getByRole('row', { name: /pending-partner/ }))
+  const processing = within(
+    screen.getByRole('row', { name: /processing-partner/ })
+  )
+  const paid = within(screen.getByRole('row', { name: /paid-partner/ }))
+  const start = pending.getByRole('button', { name: 'Start processing' })
+  expect(pending.getByRole('button', { name: 'Reject' })).toBeVisible()
+  expect(
+    processing.getByRole('button', { name: 'Record payout' })
+  ).toBeVisible()
+  expect(paid.queryByRole('button')).not.toBeInTheDocument()
+
+  start.focus()
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('dialog', { name: 'Start processing' })).toBeVisible()
+})
+
 test('a partner can request an available commission and see the pending withdrawal', async () => {
   const user = userEvent.setup()
   let submitted = false

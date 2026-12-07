@@ -369,12 +369,13 @@ export default function DomesticPromotions({
                     ? [
                         <div
                           key='review'
-                          className='flex gap-2 whitespace-nowrap'
+                          className='flex items-center gap-1 whitespace-nowrap'
                         >
                           {item.status === 'pending' && (
                             <Button
                               size='sm'
-                              variant='outline'
+                              variant='secondary'
+                              className='bg-violet-50 text-violet-800 hover:bg-violet-100 hover:text-violet-900'
                               onClick={() =>
                                 setEditor({
                                   kind: 'review',
@@ -388,7 +389,8 @@ export default function DomesticPromotions({
                           {item.status === 'processing' && (
                             <Button
                               size='sm'
-                              variant='outline'
+                              variant='secondary'
+                              className='bg-violet-50 text-violet-800 hover:bg-violet-100 hover:text-violet-900'
                               onClick={() =>
                                 setEditor({
                                   kind: 'review',
@@ -402,7 +404,8 @@ export default function DomesticPromotions({
                           {['pending', 'processing'].includes(item.status) && (
                             <Button
                               size='sm'
-                              variant='outline'
+                              variant='ghost'
+                              className='text-muted-foreground hover:bg-destructive/10 hover:text-destructive'
                               onClick={() =>
                                 setEditor({
                                   kind: 'review',
@@ -413,6 +416,9 @@ export default function DomesticPromotions({
                               {t('Reject')}
                             </Button>
                           )}
+                          {(item.status === 'paid' ||
+                            item.status === 'rejected') &&
+                            '—'}
                         </div>,
                       ]
                     : []),
