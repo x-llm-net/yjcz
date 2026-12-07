@@ -79,10 +79,12 @@ test('a partner can request an available commission and see the pending withdraw
   expect(screen.getByText('Pending review')).toBeVisible()
 })
 
-test('an administrator can create a link with a second commission tier', async () => {
+test('an administrator selects an eligible partner before saving a commission link', async () => {
   const user = userEvent.setup()
-  api.get.mockResolvedValue(
-    response({ links: [], orders: [], withdrawals: [], available_fen: 0 })
+  api.get.mockImplementation(async (path, config) =>
+    path === '/api/domestic/admin/promotion/partners'
+      ? response(config.params.keyword === 'cre' ? ['creator'] : [])
+      : response({ links: [], orders: [], withdrawals: [], available_fen: 0 })
   )
   api.put.mockResolvedValue(response(null))
   show(true)
@@ -95,9 +97,19 @@ test('an administrator can create a link with a second commission tier', async (
     within(dialog).getByLabelText('Channel', { exact: true }),
     'GEO'
   )
-  await user.type(within(dialog).getByLabelText('Partner username'), 'creator')
+  const partner = within(dialog).getByRole('combobox', {
+    name: 'Partner username',
+  })
+  const save = within(dialog).getByRole('button', { name: 'Save' })
+  await user.type(partner, 'unknown')
+  expect(await screen.findByText('No results found')).toBeVisible()
+  expect(save).toBeDisabled()
+  await user.clear(partner)
+  await user.type(partner, 'cre')
+  await user.click(await screen.findByRole('option', { name: 'creator' }))
+  expect(partner).toHaveValue('creator')
   await user.click(within(dialog).getByRole('button', { name: 'Add tier' }))
-  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await user.click(save)
   expect(api.put).toHaveBeenCalledWith('/api/domestic/admin/promotion/links', {
     id: 0,
     code: 'GEO1',

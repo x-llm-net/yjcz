@@ -10,6 +10,39 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestDomesticPromotionSearchMatchesEligibleAccountOwners(t *testing.T) {
+	db := domesticWorkspaceFixture(t)
+	for _, id := range []int{1, 2} {
+		_, err := GetDomesticWorkspace(db, id)
+		require.NoError(t, err)
+	}
+	require.NoError(t, db.Model(&User{}).Where("id = ?", 2).
+		Updates(map[string]any{"status": common.UserStatusDisabled, "username": "workspace_onhold"}).Error)
+	require.NoError(t, db.Create(&User{
+		Username: "workspace_no_account", AffCode: "ws0003", Password: "unused",
+	}).Error)
+	require.NoError(t, db.Model(&User{}).Where("id = ?", 1).
+		Update("username", "workspace_one").Error)
+
+	for _, tc := range []struct {
+		keyword string
+		want    []string
+	}{
+		{" SPACE ", []string{"workspace_one"}},
+		{"space_", []string{"workspace_one"}},
+		{"space%", []string{}},
+		{"onhold", []string{}},
+		{"no_account", []string{}},
+		{" ", []string{}},
+	} {
+		t.Run(tc.keyword, func(t *testing.T) {
+			result, err := SearchDomesticPromotionPartners(db, tc.keyword)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, result)
+		})
+	}
+}
+
 func TestDomesticPromotionCashOrdersAndManualWithdrawal(t *testing.T) {
 	db := domesticWorkspaceFixture(t)
 	require.NoError(t, db.AutoMigrate(&TopUp{}))

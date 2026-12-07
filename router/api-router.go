@@ -38,6 +38,7 @@ func SetApiRouter(router *gin.Engine) {
 		promotion.POST("/withdrawals", middleware.UserCriticalRateLimit("domestic-promotion"), anonymousRequestBodyLimit, controller.RequestDomesticPromotionWithdrawal)
 		promotionAdmin := apiRouter.Group("/domestic/admin/promotion", middleware.DisableCache(), middleware.RootAuth())
 		promotionAdmin.GET("", controller.GetDomesticPromotionAdmin)
+		promotionAdmin.GET("/partners", middleware.SearchRateLimit(), controller.SearchDomesticPromotionPartners)
 		promotionAdmin.PUT("/links", middleware.UserCriticalRateLimit("domestic-promotion"), anonymousRequestBodyLimit, controller.SaveDomesticPromotion)
 		promotionAdmin.PATCH("/withdrawals/:withdrawalId", middleware.UserCriticalRateLimit("domestic-promotion"), anonymousRequestBodyLimit, controller.ReviewDomesticPromotionWithdrawal)
 		promotionAdmin.PUT("/refunds", middleware.UserCriticalRateLimit("domestic-promotion"), anonymousRequestBodyLimit, controller.RecordDomesticPromotionRefund)

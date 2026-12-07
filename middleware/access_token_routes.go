@@ -45,6 +45,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/domestic/promotion":                                   accessTokenSessionRule,
 	"POST /api/domestic/promotion/withdrawals":                      accessTokenSessionRule,
 	"GET /api/domestic/admin/promotion":                             accessTokenSessionRule,
+	"GET /api/domestic/admin/promotion/partners":                    accessTokenSessionRule,
 	"PUT /api/domestic/admin/promotion/links":                       accessTokenSessionRule,
 	"PATCH /api/domestic/admin/promotion/withdrawals/:withdrawalId": accessTokenSessionRule,
 	"PUT /api/domestic/admin/promotion/refunds":                     accessTokenSessionRule,

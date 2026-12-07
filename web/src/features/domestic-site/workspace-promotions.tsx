@@ -6,12 +6,25 @@ import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  useComboboxAnchor,
+} from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { useDebounce } from '@/hooks/use-debounce'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
-import { requireServerSuccess } from '@/lib/server-error-message'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
 import { money } from './console-data'
 import {
@@ -430,6 +443,7 @@ export default function DomesticPromotions({
       />
       {editor?.kind === 'link' && (
         <PromotionLinkEditor
+          userId={userId}
           link={editor.link}
           close={() => setEditor(undefined)}
           pending={mutate.isPending}
@@ -546,18 +560,53 @@ export default function DomesticPromotions({
 }
 
 function PromotionLinkEditor({
+  userId,
   link,
   close,
   pending,
   save,
 }: {
+  userId: number
   link?: PromotionLink
   close: () => void
   pending: boolean
   save: (data: object) => void
 }) {
   const { t } = useTranslation()
-  const [username, setUsername] = useState(link?.partner_username ?? '')
+  const [partner, setPartner] = useState<string | null>(
+    link?.partner_username || null
+  )
+  const [partnerInput, setPartnerInput] = useState(link?.partner_username ?? '')
+  const partnerAnchor = useComboboxAnchor()
+  const keyword = partnerInput.trim()
+  const debouncedKeyword = useDebounce(keyword, 350)
+  const searching = !link && partner === null && keyword !== ''
+  const searchReady = searching && keyword === debouncedKeyword
+  const partners = useQuery({
+    queryKey: ['domestic-promotion-partners', userId, keyword],
+    enabled: searchReady,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
+    meta: { errorToast: false },
+    queryFn: async ({ signal }) =>
+      requireServerSuccess<{ data: string[] }>(
+        (
+          await api.get(`${adminBase}/partners`, {
+            params: { keyword },
+            signal,
+            skipErrorHandler: true,
+          })
+        ).data
+      ).data,
+  })
+  let partnerFeedback = t('No results found')
+  if (!searchReady || partners.isPending) {
+    partnerFeedback = t('Loading…')
+  } else if (partners.isError) {
+    partnerFeedback = getServerErrorMessage(partners.error)
+  }
   const [enabled, setEnabled] = useState(link?.enabled ?? true)
   const [tiers, setTiers] = useState<Tier[]>(() =>
     link?.tiers?.length
@@ -567,6 +616,7 @@ function PromotionLinkEditor({
   const validTiers = tiers.every(
     (tier, index) => tier.through_month > (tiers[index - 1]?.through_month ?? 0)
   )
+  const canSave = !searching && (!partner || validTiers)
   return (
     <ConsoleDialog
       open
@@ -577,14 +627,15 @@ function PromotionLinkEditor({
         className='grid gap-4'
         onSubmit={(event) => {
           event.preventDefault()
+          if (pending || !canSave) return
           const form = new FormData(event.currentTarget)
           save({
             id: link?.id ?? 0,
             code: form.get('code'),
             channel: form.get('channel'),
-            partner_username: username.trim(),
+            partner_username: partner ?? '',
             enabled,
-            tiers: username.trim() ? tiers : [],
+            tiers: partner ? tiers : [],
           })
         }}
       >
@@ -610,17 +661,58 @@ function PromotionLinkEditor({
             maxLength={80}
           />
         </div>
-        <div className='grid gap-2'>
+        <div ref={partnerAnchor} className='grid gap-2'>
           <Label htmlFor='promotion-link-partner'>
             {t('Partner username')}
           </Label>
-          <Input
-            id='promotion-link-partner'
-            value={username}
-            readOnly={Boolean(link)}
-            onChange={(event) => setUsername(event.target.value)}
-            aria-describedby='promotion-partner-help'
-          />
+          {link ? (
+            <Input
+              id='promotion-link-partner'
+              value={partnerInput}
+              readOnly
+              aria-describedby='promotion-partner-help'
+            />
+          ) : (
+            <Combobox<string>
+              value={partner}
+              inputValue={partnerInput}
+              items={searchReady ? (partners.data ?? []) : []}
+              filter={null}
+              disabled={pending}
+              onInputValueChange={(input, details) => {
+                if (details.reason === 'input-change') {
+                  setPartner(null)
+                  setPartnerInput(input)
+                }
+              }}
+              onValueChange={(username) => {
+                setPartner(username)
+                setPartnerInput(username ?? '')
+              }}
+            >
+              <ComboboxInput
+                id='promotion-link-partner'
+                className='h-9 w-full'
+                placeholder={t('Search by username')}
+                showTrigger={false}
+                autoComplete='off'
+                maxLength={40}
+                aria-describedby='promotion-partner-help'
+              />
+              {searching && (
+                <ComboboxContent anchor={partnerAnchor}>
+                  <ComboboxEmpty>{partnerFeedback}</ComboboxEmpty>
+                  <ComboboxList>
+                    {(username: string) => (
+                      <ComboboxItem key={username} value={username}>
+                        {username}
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxContent>
+              )}
+            </Combobox>
+          )}
           <p
             id='promotion-partner-help'
             className='text-muted-foreground text-xs'
@@ -628,7 +720,7 @@ function PromotionLinkEditor({
             {t('Leave blank to track a channel without commission.')}
           </p>
         </div>
-        {username.trim() && (
+        {partner && (
           <fieldset className='grid gap-2'>
             <legend className='mb-2 text-sm font-medium'>
               {t('Commission tiers')}
@@ -727,7 +819,7 @@ function PromotionLinkEditor({
           close={close}
           save={t('Save')}
           pending={pending}
-          saveDisabled={Boolean(username.trim()) && !validTiers}
+          saveDisabled={!canSave}
         />
       </form>
     </ConsoleDialog>

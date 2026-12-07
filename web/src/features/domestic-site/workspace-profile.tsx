@@ -31,6 +31,7 @@ import { CopyButton } from '@/components/copy-button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { AccountActionCard } from '@/features/security/components/account-action-card'
 import { api } from '@/lib/api'
 import {
   getServerErrorMessage,
@@ -130,6 +131,20 @@ export function DomesticWorkspaceProfile({ userId }: { userId: number }) {
           )}
           userId={userId}
           editable={scope.isOwner || membership?.role === 'admin'}
+        />
+      )}
+      {user?.id === userId && (
+        <AccountActionCard
+          key={user.id}
+          action='password'
+          username={user.username}
+          hasPassword={user.has_password}
+          onUpdate={() => {
+            const auth = useAuthStore.getState().auth
+            if (auth.user?.id === userId && auth.user.has_password !== true) {
+              auth.setUser({ ...auth.user, has_password: true })
+            }
+          }}
         />
       )}
     </section>
@@ -241,7 +256,11 @@ function AccountProfileForm({
             <div className='relative mt-1 w-fit'>
               <Avatar className='domestic-account-avatar size-[60px] rounded-xl after:rounded-xl'>
                 {avatar && (
-                  <AvatarImage className='rounded-xl' src={avatar} alt={t('Account avatar')} />
+                  <AvatarImage
+                    className='rounded-xl'
+                    src={avatar}
+                    alt={t('Account avatar')}
+                  />
                 )}
                 <AvatarFallback className='rounded-xl'>
                   <Icon aria-hidden='true' />
@@ -275,12 +294,17 @@ function AccountProfileForm({
             </div>
             {editable && (
               <>
-                <p id={avatarFormatsId} className='text-muted-foreground text-xs'>
+                <p
+                  id={avatarFormatsId}
+                  className='text-muted-foreground text-xs'
+                >
                   {t('JPG, PNG, WebP or SVG up to 10 MB.')}
                 </p>
                 {avatarPending && <p role='status'>{t('Loading…')}</p>}
                 {avatarError && (
-                  <p className='text-destructive' role='alert'>{t('Failed to load image')}</p>
+                  <p className='text-destructive' role='alert'>
+                    {t('Failed to load image')}
+                  </p>
                 )}
               </>
             )}
@@ -326,7 +350,9 @@ function AccountProfileForm({
             <Button
               className='dc-primary'
               type='submit'
-              disabled={!changed || !validName || avatarPending || save.isPending}
+              disabled={
+                !changed || !validName || avatarPending || save.isPending
+              }
             >
               {save.isPending ? t('Saving…') : t('Save changes')}
             </Button>

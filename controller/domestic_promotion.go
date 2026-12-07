@@ -47,6 +47,15 @@ func GetDomesticPromotionAdmin(c *gin.Context) {
 	writeDomesticPromotionReport(c, true)
 }
 
+func SearchDomesticPromotionPartners(c *gin.Context) {
+	usernames, err := model.SearchDomesticPromotionPartners(model.DB.WithContext(c.Request.Context()), c.Query("keyword"))
+	if err != nil {
+		writeDomesticPromotionError(c, err)
+		return
+	}
+	common.ApiSuccess(c, usernames)
+}
+
 func writeDomesticPromotionReport(c *gin.Context, admin bool) {
 	var orderNumber string
 	if admin {

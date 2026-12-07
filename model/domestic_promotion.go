@@ -111,6 +111,26 @@ func MigrateDomesticPromotions(db *gorm.DB) error {
 	return db.AutoMigrate(&DomesticPromotionLink{}, &DomesticPromotionAttribution{}, &DomesticPromotionRefund{}, &DomesticPromotionWithdrawal{})
 }
 
+func domesticPromotionPartners(db *gorm.DB) *gorm.DB {
+	return db.Table("domestic_accounts AS a").
+		Joins("JOIN users AS u ON u.id = a.owner_user_id AND u.deleted_at IS NULL").
+		Where("u.status = ?", common.UserStatusEnabled)
+}
+
+// SearchDomesticPromotionPartners returns only usernames that can own a promotion link.
+func SearchDomesticPromotionPartners(db *gorm.DB, keyword string) ([]string, error) {
+	usernames := []string{}
+	keyword = strings.TrimSpace(keyword)
+	if !validDomesticPromotionText(keyword, UserNameMaxLength) {
+		return usernames, nil
+	}
+	pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword) + "%"
+	err := domesticPromotionPartners(db).
+		Where("LOWER(u.username) LIKE LOWER(?) ESCAPE '!'", pattern).
+		Order("u.username ASC").Limit(10).Pluck("u.username", &usernames).Error
+	return usernames, err
+}
+
 func SaveDomesticPromotionLink(db *gorm.DB, id int, link DomesticPromotionLink, username string) error {
 	link.Code = strings.ToUpper(strings.TrimSpace(link.Code))
 	link.Channel = strings.TrimSpace(link.Channel)
@@ -130,9 +150,8 @@ func SaveDomesticPromotionLink(db *gorm.DB, id int, link DomesticPromotionLink, 
 	link.PartnerAccountID = 0
 	if username != "" {
 		var partner DomesticAccount
-		err := db.Table("domestic_accounts AS a").
-			Joins("JOIN users AS u ON u.id = a.owner_user_id AND u.deleted_at IS NULL").
-			Where("u.username = ? AND u.status = ?", username, common.UserStatusEnabled).Take(&partner).Error
+		err := domesticPromotionPartners(db).
+			Select("a.id").Where("u.username = ?", username).Take(&partner).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrDomesticPromotionInput
 		}

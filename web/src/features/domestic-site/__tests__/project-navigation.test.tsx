@@ -246,6 +246,23 @@ test('the project overview link restores the current project from an unscoped pa
   ).toBeVisible()
 })
 
+test('an enterprise member opens the password dialog for their own login', async () => {
+  useAuthStore.getState().auth.setUser({
+    id: 3,
+    username: 'operator',
+    role: 1,
+    has_password: true,
+  })
+  await openUsagePage('/portal/account/profile?account_id=28', 'member')
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Change Password' })
+  )
+
+  const dialog = screen.getByRole('dialog', { name: 'Change Password' })
+  expect(within(dialog).getByText('operator')).toBeVisible()
+  expect(within(dialog).getByLabelText('Current Password')).toBeVisible()
+})
+
 test('the console uses the personal default for a different user on the same browser', async () => {
   useAuthStore.getState().auth.setUser({ id: 3, username: 'operator', role: 1 })
   rememberConsoleProject(4, 28, 11)
