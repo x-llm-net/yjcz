@@ -18,11 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import i18next from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { expect, test } from 'vitest'
+
+import zh from '@/i18n/locales/zh.json'
 
 import { DomesticPublicPages } from '../public-pages'
 
-function renderHome(endsAt: number) {
+function renderHome(endsAt: number, i18n = i18next) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   })
@@ -49,11 +53,28 @@ function renderHome(endsAt: number) {
     ]
   )
   return render(
-    <QueryClientProvider client={client}>
-      <DomesticPublicPages view='home' />
-    </QueryClientProvider>
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <DomesticPublicPages view='home' />
+      </QueryClientProvider>
+    </I18nextProvider>
   )
 }
+
+test('the Chinese first slide presents the platform title in two lines above the slogan', async () => {
+  const i18n = i18next.createInstance()
+  await i18n.init({ lng: 'zh', resources: { zh } })
+  renderHome(0, i18n)
+
+  const hero = screen.getByRole('region', {
+    name: zh.translation['Homepage carousel'],
+  })
+  const title = within(hero).getByRole('heading', { level: 1 })
+  expect(title.textContent).toBe('国产大模型\n服务平台')
+  expect(title.nextElementSibling).toHaveTextContent(
+    '光年之外的想象，今天就能实现。'
+  )
+})
 
 test('the homepage links to live model information and online testing', () => {
   renderHome(0)
@@ -69,6 +90,16 @@ test('the homepage links to live model information and online testing', () => {
   expect(
     screen.getByRole('heading', { name: 'Intelligent conversational apps' })
   ).toBeVisible()
+})
+
+test('the featured model slide exposes previous and next controls', () => {
+  renderHome(0)
+
+  const hero = screen.getByRole('region', { name: 'Homepage carousel' })
+  expect(
+    within(hero).getByRole('button', { name: 'Previous slide' })
+  ).toBeVisible()
+  expect(within(hero).getByRole('button', { name: 'Next slide' })).toBeVisible()
 })
 
 test('an active offer above the carousel links to its published model price', () => {

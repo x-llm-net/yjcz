@@ -1,4 +1,4 @@
-export const domesticBrandName = '光年之内'
+export const domesticBrandName = '光年以内'
 export const domesticBrandMark = '/yunjichuangzhi-mark.png'
 
 export function DomesticBrand() {

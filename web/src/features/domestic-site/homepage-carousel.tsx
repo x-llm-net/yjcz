@@ -8,6 +8,8 @@ import {
   Carousel,
   CarouselContent,
   CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
   type CarouselApi,
 } from '@/components/ui/carousel'
 
@@ -209,39 +211,55 @@ export function HomepageCarousel(props: {
           ))}
         </CarouselContent>
         {count > 1 && (
-          <div className='home-slide-controls'>
-            {[
-              ['platform', t('Platform overview')] as const,
-              ...slides.map(([key, slide]) => [key, slide.title] as const),
-            ].map(([key, title], index) => (
-              <Button
-                key={key}
-                type='button'
+          <div className='home-wrap home-slide-controls'>
+            <div className='home-slide-indicators'>
+              {[
+                ['platform', t('Platform overview')] as const,
+                ...slides.map(([key, slide]) => [key, slide.title] as const),
+              ].map(([key, title], index) => (
+                <Button
+                  key={key}
+                  type='button'
+                  variant='ghost'
+                  className='home-slide-dot'
+                  aria-label={title}
+                  aria-pressed={current === index}
+                  onClick={() => {
+                    setPaused(true)
+                    api?.scrollTo(index)
+                  }}
+                />
+              ))}
+              {!reducedMotion && (
+                <Button
+                  type='button'
+                  variant='ghost'
+                  className='home-slide-toggle'
+                  aria-label={
+                    paused ? t('Resume carousel') : t('Pause carousel')
+                  }
+                  onClick={() => setPaused(!paused)}
+                >
+                  {paused ? (
+                    <Play aria-hidden='true' />
+                  ) : (
+                    <Pause aria-hidden='true' />
+                  )}
+                </Button>
+              )}
+            </div>
+            <div className='home-slide-arrows'>
+              <CarouselPrevious
                 variant='ghost'
-                className='home-slide-dot'
-                aria-label={title}
-                aria-pressed={current === index}
-                onClick={() => {
-                  setPaused(true)
-                  api?.scrollTo(index)
-                }}
+                className='static translate-none'
+                aria-label={t('Previous slide')}
               />
-            ))}
-            {!reducedMotion && (
-              <Button
-                type='button'
+              <CarouselNext
                 variant='ghost'
-                className='home-slide-toggle'
-                aria-label={paused ? t('Resume carousel') : t('Pause carousel')}
-                onClick={() => setPaused(!paused)}
-              >
-                {paused ? (
-                  <Play aria-hidden='true' />
-                ) : (
-                  <Pause aria-hidden='true' />
-                )}
-              </Button>
-            )}
+                className='static translate-none'
+                aria-label={t('Next slide')}
+              />
+            </div>
           </div>
         )}
       </Carousel>

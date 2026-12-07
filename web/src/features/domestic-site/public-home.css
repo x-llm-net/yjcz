@@ -628,6 +628,15 @@
   content: '';
   background: linear-gradient(90deg, #061122bd, #0611224a 48%, transparent 76%);
 }
+.domestic-homepage .home-platform-slide {
+  background: #051022;
+}
+.domestic-homepage .home-platform-slide .home-slide-art {
+  object-position: 60% 58%;
+}
+.domestic-homepage .home-platform-slide::after {
+  background: linear-gradient(90deg, #02091570, transparent 74%);
+}
 .domestic-homepage .home-model-slide {
   background: #130f17;
 }
@@ -654,6 +663,24 @@
   line-height: 1.62;
   overflow-wrap: anywhere;
 }
+.domestic-homepage .home-platform-slide .home-slide-copy {
+  padding-block: 48px clamp(114px, 27svh, 264px);
+}
+.domestic-homepage .home-platform-slide h1 {
+  max-width: 12ch;
+  color: #f9fbff;
+  font-size: clamp(54px, 6.1vw, 104px);
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+  white-space: pre-line;
+}
+.domestic-homepage .home-platform-slide .home-slide-copy p {
+  max-width: min(47ch, 58%);
+  margin-top: clamp(17px, 2.5svh, 26px);
+  color: #edf3fa;
+  font-size: clamp(16px, 1.65vw, 27px);
+}
 .domestic-homepage .hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -674,6 +701,17 @@
 .domestic-homepage .hero-actions .home-primary:hover {
   background: #d7edff;
 }
+.domestic-homepage .home-platform-slide .hero-actions {
+  margin-top: clamp(24px, 4svh, 42px);
+}
+.domestic-homepage .home-platform-slide .hero-actions .home-primary {
+  padding-inline: clamp(15px, 2vw, 28px);
+  color: #0b172a;
+  background: #f8fafc;
+}
+.domestic-homepage .home-platform-slide .hero-actions .home-primary:hover {
+  background: #e2edfb;
+}
 .domestic-homepage .home-model-slide .hero-actions .home-primary {
   color: #271807;
   background: #ffdaa5;
@@ -693,10 +731,20 @@
 .domestic-homepage .home-slide-controls {
   position: absolute;
   z-index: 1;
-  bottom: 15px;
-  left: 50%;
-  translate: -50% 0;
+  inset: auto 0 clamp(12px, 3.2svh, 32px);
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.domestic-homepage :is(.home-slide-indicators, .home-slide-arrows) {
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+}
+.domestic-homepage .home-slide-arrows {
+  flex: none;
+  gap: 10px;
 }
 .domestic-homepage .home-slide-controls button {
   min-width: 37px;
@@ -711,6 +759,18 @@
 }
 .domestic-homepage .home-slide-controls button svg {
   width: 12px;
+}
+.domestic-homepage .home-slide-arrows button {
+  width: 44px;
+  border: 1px solid #e4eeff6b;
+  background: #06112245;
+}
+.domestic-homepage .home-slide-arrows button:hover {
+  background: #d5e6fb24;
+}
+.domestic-homepage .home-slide-arrows button svg {
+  width: 18px;
+  height: 18px;
 }
 .domestic-homepage .home-slide-dot::before {
   content: '';
@@ -770,6 +830,18 @@
       transparent 75%
     );
   }
+  .domestic-homepage .home-platform-slide .home-slide-art {
+    height: 73%;
+    object-position: 67% center;
+  }
+  .domestic-homepage .home-platform-slide::after {
+    background: linear-gradient(
+      180deg,
+      #051022 16%,
+      #0510224d 58%,
+      transparent 80%
+    );
+  }
   .domestic-homepage .home-model-slide::after {
     background: linear-gradient(
       180deg,
@@ -790,6 +862,16 @@
     margin-top: 21px;
     font-size: 15px;
   }
+  .domestic-homepage .home-platform-slide .home-slide-copy {
+    padding-block: clamp(48px, 10svh, 78px) 76px;
+  }
+  .domestic-homepage .home-platform-slide h1 {
+    font-size: clamp(37px, 11vw, 62px);
+  }
+  .domestic-homepage .home-platform-slide .home-slide-copy p {
+    max-width: 100%;
+    font-size: clamp(15px, 4vw, 18px);
+  }
   .domestic-homepage .hero-actions {
     gap: 5px 13px;
     margin-top: 28px;
@@ -798,15 +880,20 @@
     min-height: 44px;
   }
   .domestic-homepage .home-slide-controls {
-    bottom: 4px;
+    bottom: 10px;
   }
-}
-@media (max-width: 360px) {
-  .domestic-homepage .home-slide-controls button {
-    min-width: 33px;
+  .domestic-homepage .home-slide-indicators {
+    flex-wrap: wrap;
+  }
+  .domestic-homepage .home-slide-indicators button {
+    width: 24px;
+    min-width: 24px;
   }
   .domestic-homepage .home-slide-dot::before {
-    width: 24px;
+    width: 16px;
+  }
+  .domestic-homepage .home-slide-arrows {
+    gap: 6px;
   }
 }
 
