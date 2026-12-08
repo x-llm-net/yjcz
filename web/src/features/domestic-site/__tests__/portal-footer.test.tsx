@@ -54,7 +54,7 @@ test('the portal entry returns users to the customer console after sign-in', asy
   expect(brand).toHaveAttribute('href', '/portal')
   expect(brand.querySelector('img')).toHaveAttribute(
     'src',
-    '/yunjichuangzhi-mark.png'
+    '/gnyn-folded-mark.png'
   )
 
   expect(
