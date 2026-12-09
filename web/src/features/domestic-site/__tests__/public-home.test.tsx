@@ -61,7 +61,7 @@ function renderHome(endsAt: number, i18n = i18next) {
   )
 }
 
-test('the Chinese first slide presents the platform title in two lines above the slogan', async () => {
+test('the Chinese first slide makes the platform the headline and the slogan its subtitle', async () => {
   const i18n = i18next.createInstance()
   await i18n.init({ lng: 'zh', resources: { zh } })
   renderHome(0, i18n)
@@ -69,23 +69,25 @@ test('the Chinese first slide presents the platform title in two lines above the
   const hero = screen.getByRole('region', {
     name: zh.translation['Homepage carousel'],
   })
-  const title = within(hero).getByRole('heading', { level: 1 })
-  expect(title.textContent).toBe('国产大模型\n服务平台')
+  const title = within(hero).getByRole('heading', {
+    level: 1,
+    name: '国产大模型服务平台',
+  })
+  expect(title).toHaveTextContent('国产大模型服务平台')
   expect(title.nextElementSibling).toHaveTextContent(
     '光年之外的想象，今天就能实现。'
   )
 })
 
-test('the homepage links to live model information and online testing', () => {
+test('the homepage presents online testing before model pricing in the first slide', () => {
   renderHome(0)
 
   const hero = screen.getByRole('region', { name: 'Homepage carousel' })
-  expect(
-    within(hero).getByRole('link', { name: 'View models and pricing' })
-  ).toHaveAttribute('href', '/portal/models')
-  expect(
-    within(hero).getByRole('link', { name: 'Try models online' })
-  ).toHaveAttribute('href', '/portal/playground')
+  const [tryModels, viewPricing] = within(hero).getAllByRole('link')
+  expect(tryModels).toHaveAccessibleName('Try models online')
+  expect(tryModels).toHaveAttribute('href', '/portal/playground')
+  expect(viewPricing).toHaveAccessibleName('View models and pricing')
+  expect(viewPricing).toHaveAttribute('href', '/portal/models')
   expect(screen.getByText('Illustrative example')).toBeVisible()
   expect(
     screen.getByRole('heading', { name: 'Intelligent conversational apps' })

@@ -159,24 +159,31 @@ export function HomepageCarousel(props: {
               fetchPriority='high'
             />
             <div className='home-wrap home-slide-copy'>
-              <h1>{t('Domestic AI model platform')}</h1>
-              <p>{t('What you imagine light-years away is possible today.')}</p>
+              <h1 aria-label={t('Domestic AI model platform')}>
+                <span className='home-platform-title-accent'>
+                  {t('Domestic AI models')}
+                </span>
+                <span>{t('Service platform')}</span>
+              </h1>
+              <p className='home-platform-slogan'>
+                {t('What you imagine light-years away is possible today.')}
+              </p>
               <div className='hero-actions'>
                 <a
                   className={buttonVariants({ className: 'home-primary' })}
+                  href='/portal/playground'
+                >
+                  {t('Try models online')} <ArrowUpRight aria-hidden='true' />
+                </a>
+                <a
+                  className={buttonVariants({
+                    variant: 'outline',
+                    className: 'home-secondary',
+                  })}
                   href='/portal/models'
                 >
                   {t('View models and pricing')}{' '}
                   <ArrowUpRight aria-hidden='true' />
-                </a>
-                <a
-                  className={buttonVariants({
-                    variant: 'ghost',
-                    className: 'home-secondary',
-                  })}
-                  href='/portal/playground'
-                >
-                  {t('Try models online')} <ArrowUpRight aria-hidden='true' />
                 </a>
               </div>
             </div>

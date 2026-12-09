@@ -629,13 +629,16 @@
   background: linear-gradient(90deg, #061122bd, #0611224a 48%, transparent 76%);
 }
 .domestic-homepage .home-platform-slide {
+  align-items: start;
   background: #051022;
 }
 .domestic-homepage .home-platform-slide .home-slide-art {
-  object-position: 60% 58%;
+  object-position: 72% bottom;
 }
 .domestic-homepage .home-platform-slide::after {
-  background: linear-gradient(90deg, #02091570, transparent 74%);
+  background:
+    linear-gradient(180deg, #030b1e22, #030b1e52 38%, transparent 66%),
+    linear-gradient(0deg, #030b1e80, transparent 28%);
 }
 .domestic-homepage .home-model-slide {
   background: #130f17;
@@ -664,22 +667,30 @@
   overflow-wrap: anywhere;
 }
 .domestic-homepage .home-platform-slide .home-slide-copy {
-  padding-block: 48px clamp(114px, 27svh, 264px);
+  padding-block: clamp(70px, 21svh, 235px) 100px;
+  text-align: center;
 }
 .domestic-homepage .home-platform-slide h1 {
-  max-width: 12ch;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 0.12em;
+  max-width: 100%;
   color: #f9fbff;
-  font-size: clamp(54px, 6.1vw, 104px);
-  line-height: 1.16;
-  letter-spacing: -0.035em;
+  font-size: clamp(53px, 6.25vw, 104px);
+  line-height: 1.13;
+  letter-spacing: -0.04em;
   font-weight: 700;
-  white-space: pre-line;
 }
-.domestic-homepage .home-platform-slide .home-slide-copy p {
-  max-width: min(47ch, 58%);
-  margin-top: clamp(17px, 2.5svh, 26px);
-  color: #edf3fa;
-  font-size: clamp(16px, 1.65vw, 27px);
+.domestic-homepage .home-platform-title-accent {
+  color: #a8d6ff;
+}
+.domestic-homepage .home-platform-slide .home-slide-copy .home-platform-slogan {
+  max-width: 50ch;
+  margin: clamp(16px, 2.5svh, 25px) auto 0;
+  color: #dbe7f7;
+  font-size: clamp(17px, 1.5vw, 23px);
+  text-wrap: balance;
 }
 .domestic-homepage .hero-actions {
   display: flex;
@@ -702,15 +713,29 @@
   background: #d7edff;
 }
 .domestic-homepage .home-platform-slide .hero-actions {
-  margin-top: clamp(24px, 4svh, 42px);
+  justify-content: center;
+  gap: 10px 14px;
+  margin-top: clamp(24px, 3.6svh, 38px);
+}
+.domestic-homepage .home-platform-slide .hero-actions a {
+  min-width: min(100%, clamp(128px, 12vw, 180px));
+  min-height: 52px;
+  height: auto;
+  gap: 10px;
+  padding-inline: clamp(14px, 1.6vw, 24px);
+  border-radius: 999px;
+  font-weight: 650;
+}
+.domestic-homepage .home-platform-slide .hero-actions a:focus-visible {
+  outline: 2px solid #e7f3ff;
+  outline-offset: 4px;
 }
 .domestic-homepage .home-platform-slide .hero-actions .home-primary {
-  padding-inline: clamp(15px, 2vw, 28px);
-  color: #0b172a;
-  background: #f8fafc;
+  color: #09203b;
+  background: #f2f7ff;
 }
 .domestic-homepage .home-platform-slide .hero-actions .home-primary:hover {
-  background: #e2edfb;
+  background: #cae4ff;
 }
 .domestic-homepage .home-model-slide .hero-actions .home-primary {
   color: #271807;
@@ -719,14 +744,14 @@
 .domestic-homepage .home-model-slide .hero-actions .home-primary:hover {
   background: #ffe8c8;
 }
-.domestic-homepage .hero-actions .home-secondary {
-  padding-inline: 6px;
+.domestic-homepage .home-platform-slide .hero-actions .home-secondary {
+  border-color: #adcaee9e;
   color: #edf7ff;
-  background: transparent;
+  background: #07183054;
 }
-.domestic-homepage .hero-actions .home-secondary:hover {
-  text-decoration: underline;
-  text-underline-offset: 5px;
+.domestic-homepage .home-platform-slide .hero-actions .home-secondary:hover {
+  border-color: #d5e8ff;
+  background: #44689154;
 }
 .domestic-homepage .home-slide-controls {
   position: absolute;
@@ -806,11 +831,6 @@
 .domestic-homepage .featured-models .model-arrow {
   width: 17px;
 }
-@media (max-width: 1080px) {
-  .domestic-homepage .home-slide-copy h1 {
-    max-width: 12em;
-  }
-}
 @media (max-width: 690px) {
   .domestic-homepage .home-slide {
     align-items: start;
@@ -831,16 +851,13 @@
     );
   }
   .domestic-homepage .home-platform-slide .home-slide-art {
-    height: 73%;
-    object-position: 67% center;
+    height: 77%;
+    object-position: 72% bottom;
   }
   .domestic-homepage .home-platform-slide::after {
-    background: linear-gradient(
-      180deg,
-      #051022 16%,
-      #0510224d 58%,
-      transparent 80%
-    );
+    background:
+      linear-gradient(180deg, #051022 18%, #05102270 42%, transparent 68%),
+      linear-gradient(0deg, #030b1e66, transparent 24%);
   }
   .domestic-homepage .home-model-slide::after {
     background: linear-gradient(
@@ -863,21 +880,28 @@
     font-size: 15px;
   }
   .domestic-homepage .home-platform-slide .home-slide-copy {
-    padding-block: clamp(48px, 10svh, 78px) 76px;
+    padding-block: clamp(56px, 13svh, 115px) 76px;
   }
   .domestic-homepage .home-platform-slide h1 {
-    font-size: clamp(37px, 11vw, 62px);
+    font-size: clamp(38px, 11vw, 56px);
   }
-  .domestic-homepage .home-platform-slide .home-slide-copy p {
+  .domestic-homepage
+    .home-platform-slide
+    .home-slide-copy
+    .home-platform-slogan {
     max-width: 100%;
-    font-size: clamp(15px, 4vw, 18px);
+    margin-top: 18px;
+    font-size: 16px;
   }
   .domestic-homepage .hero-actions {
     gap: 5px 13px;
-    margin-top: 28px;
+    margin-top: 32px;
   }
   .domestic-homepage .hero-actions a {
     min-height: 44px;
+  }
+  .domestic-homepage .home-platform-slide .hero-actions a {
+    min-height: 46px;
   }
   .domestic-homepage .home-slide-controls {
     bottom: 10px;
