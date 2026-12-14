@@ -94,6 +94,22 @@ test('the homepage presents online testing before model pricing in the first sli
   ).toBeVisible()
 })
 
+test('services link directly to the catalog, playground and project console', () => {
+  renderHome(0)
+  const services = within(
+    screen.getByRole('region', { name: 'From model selection to integration' })
+  )
+  expect(
+    services.getByRole('link', { name: /Domestic model services/ })
+  ).toHaveAttribute('href', '/portal/models')
+  expect(
+    services.getByRole('link', { name: /Try models online/ })
+  ).toHaveAttribute('href', '/portal/playground')
+  expect(
+    services.getByRole('link', { name: /Enterprise project management/ })
+  ).toHaveAttribute('href', '/sign-in?redirect=%2Fportal%2Faccount')
+})
+
 test('the featured model slide exposes previous and next controls', () => {
   renderHome(0)
 

@@ -6,15 +6,16 @@ import {
 } from '@tanstack/react-router'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DomesticPortalLayout } from '../portal-shell'
 
-afterEach(() =>
+afterEach(() => {
+  vi.unstubAllGlobals()
   useSystemConfigStore.getState().setConfig({ footerHtml: undefined })
-)
+})
 
 test('model search opens in a dialog and returns focus to the navigation trigger on Escape', async () => {
   const user = userEvent.setup()
@@ -63,6 +64,7 @@ test('the portal entry returns users to the customer console after sign-in', asy
 })
 
 test('the public portal appends sanitized footer disclosures to its existing links', async () => {
+  vi.stubGlobal('location', new URL('https://gnyn.cn/portal'))
   const root = createRootRoute({
     component: () => <DomesticPortalLayout>Portal</DomesticPortalLayout>,
   })
@@ -100,10 +102,44 @@ test('the public portal appends sanitized footer disclosures to its existing lin
     'href'
   )
   expect(footer.queryByText(/fixtureMarker/)).not.toBeInTheDocument()
-  expect(footer.getAllByRole('link')).toHaveLength(4)
+  expect(footer.getAllByRole('link')).toHaveLength(6)
+
+  expect(
+    footer.getByRole('link', { name: '苏ICP备2026013670号-5' })
+  ).toHaveAttribute('href', 'https://beian.miit.gov.cn/')
+  const policeFiling = footer.getByRole('link', {
+    name: '苏公网安备32059002008842号',
+  })
+  expect(policeFiling).toHaveAttribute(
+    'href',
+    'https://beian.mps.gov.cn/#/query/webSearch?code=32059002008842'
+  )
+  expect(policeFiling.querySelector('img')).toHaveAttribute(
+    'src',
+    '/gnyn-police-filing.png'
+  )
+  expect(policeFiling).toHaveAttribute('target', '_blank')
+  expect(policeFiling).toHaveAttribute('rel', 'noopener noreferrer')
 
   act(() => {
     useSystemConfigStore.getState().setConfig({ footerHtml: ' ' })
   })
-  expect(footer.getAllByRole('link')).toHaveLength(3)
+  expect(footer.getAllByRole('link')).toHaveLength(5)
+})
+
+test('the shared portal does not show gnyn.cn filings on afarfold.cn', async () => {
+  vi.stubGlobal('location', new URL('https://afarfold.cn/portal'))
+  const root = createRootRoute({
+    component: () => <DomesticPortalLayout>Portal</DomesticPortalLayout>,
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+
+  const footer = await screen.findByRole('contentinfo')
+  expect(footer).not.toHaveTextContent(/苏ICP备|苏公网安备/)
+  expect(footer).toHaveTextContent('光年以内')
 })

@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight, Folders, Layers3, MessagesSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { buttonVariants } from '@/components/ui/button'
@@ -50,51 +50,46 @@ export function PublicHome(props: {
           </h2>
         </div>
         <div className='platform-layout'>
-          <article className='platform-model'>
+          <a href='/portal/models'>
+            <Layers3 aria-hidden='true' />
             <h3>{t('Domestic model services')}</h3>
             <p>{t('Choose a model for your task and try it online.')}</p>
-            <div className='featured-models'>
-              {featured.map((model) => (
-                <a key={model.id} href={modelHref(model.id)}>
-                  <strong>{model.name}</strong>
-                  <span>
-                    {model.id === homepageFeaturedModel
-                      ? t('Frequent conversations and content generation')
-                      : t('Complex analysis and reasoning')}
-                  </span>
-                  <ArrowUpRight className='model-arrow' aria-hidden='true' />
-                </a>
-              ))}
-            </div>
-            {featured.length === 0 && props.notice}
-            <a className='text-link' href='/portal/models'>
-              {t('View models and pricing')}
-              <ArrowUpRight size={16} aria-hidden='true' />
-            </a>
-          </article>
-          <div className='service-actions'>
-            <a href='/portal/playground'>
-              <div>
-                <h3>{t('Try models online')}</h3>
-                <p>
-                  {t('Compare how models perform on the same business task.')}
-                </p>
-              </div>
-              <ArrowUpRight size={16} aria-hidden='true' />
-            </a>
-            <a href={consoleHref}>
-              <div>
-                <h3>{t('Enterprise project management')}</h3>
-                <p>
-                  {t(
-                    'Assign projects to teams and manage members, keys, and usage.'
-                  )}
-                </p>
-              </div>
-              <ArrowUpRight size={16} aria-hidden='true' />
-            </a>
-          </div>
+            <ArrowUpRight aria-hidden='true' />
+          </a>
+          <a href='/portal/playground'>
+            <MessagesSquare aria-hidden='true' />
+            <h3>{t('Try models online')}</h3>
+            <p>{t('Compare how models perform on the same business task.')}</p>
+            <ArrowUpRight aria-hidden='true' />
+          </a>
+          <a href={consoleHref}>
+            <Folders aria-hidden='true' />
+            <h3>{t('Enterprise project management')}</h3>
+            <p>
+              {t(
+                'Assign projects to teams and manage members, keys, and usage.'
+              )}
+            </p>
+            <ArrowUpRight aria-hidden='true' />
+          </a>
         </div>
+        {featured.length > 0 ? (
+          <div className='featured-models'>
+            {featured.map((model) => (
+              <a key={model.id} href={modelHref(model.id)}>
+                <strong>{model.name}</strong>
+                <span>
+                  {model.id === homepageFeaturedModel
+                    ? t('Frequent conversations and content generation')
+                    : t('Complex analysis and reasoning')}
+                </span>
+                <ArrowUpRight className='model-arrow' aria-hidden='true' />
+              </a>
+            ))}
+          </div>
+        ) : (
+          props.notice
+        )}
       </section>
 
       <section

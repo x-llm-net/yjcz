@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, Pause, Play } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Pause, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -173,7 +173,7 @@ export function HomepageCarousel(props: {
                   className={buttonVariants({ className: 'home-primary' })}
                   href='/portal/playground'
                 >
-                  {t('Try models online')} <ArrowUpRight aria-hidden='true' />
+                  {t('Try models online')} <ArrowRight aria-hidden='true' />
                 </a>
                 <a
                   className={buttonVariants({
@@ -182,8 +182,7 @@ export function HomepageCarousel(props: {
                   })}
                   href='/portal/models'
                 >
-                  {t('View models and pricing')}{' '}
-                  <ArrowUpRight aria-hidden='true' />
+                  {t('View models and pricing')}
                 </a>
               </div>
             </div>

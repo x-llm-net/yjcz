@@ -292,6 +292,30 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
             <a href='/privacy-policy'>{t('Privacy Policy')}</a>
             <a href='https://github.com/QuantumNous/new-api'>{t('New API')}</a>
           </div>
+          {globalThis.location?.hostname === 'gnyn.cn' && (
+            <div className='domestic-footer-filings'>
+              <a
+                href='https://beian.miit.gov.cn/'
+                target='_blank'
+                rel='noopener noreferrer'
+              >
+                苏ICP备2026013670号-5
+              </a>
+              <a
+                href='https://beian.mps.gov.cn/#/query/webSearch?code=32059002008842'
+                target='_blank'
+                rel='noopener noreferrer'
+              >
+                <img
+                  src='/gnyn-police-filing.png'
+                  alt=''
+                  width={18}
+                  height={20}
+                />
+                苏公网安备32059002008842号
+              </a>
+            </div>
+          )}
           {footerHtml?.trim() && (
             <HtmlContent
               content={footerHtml}
