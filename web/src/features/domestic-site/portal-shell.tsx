@@ -290,7 +290,6 @@ export function DomesticPortalLayout({ children }: { children?: ReactNode }) {
           <div className='domestic-footer-links'>
             <a href='/user-agreement'>{t('User Agreement')}</a>
             <a href='/privacy-policy'>{t('Privacy Policy')}</a>
-            <a href='https://github.com/QuantumNous/new-api'>{t('New API')}</a>
           </div>
           {globalThis.location?.hostname === 'gnyn.cn' && (
             <div className='domestic-footer-filings'>

@@ -84,10 +84,9 @@ test('the public portal appends sanitized footer disclosures to its existing lin
     'href',
     '/privacy-policy'
   )
-  expect(footer.getByRole('link', { name: 'New API' })).toHaveAttribute(
-    'href',
-    'https://github.com/QuantumNous/new-api'
-  )
+  expect(
+    footer.queryByRole('link', { name: 'New API' })
+  ).not.toBeInTheDocument()
 
   act(() => {
     useSystemConfigStore.getState().setConfig({
@@ -102,7 +101,7 @@ test('the public portal appends sanitized footer disclosures to its existing lin
     'href'
   )
   expect(footer.queryByText(/fixtureMarker/)).not.toBeInTheDocument()
-  expect(footer.getAllByRole('link')).toHaveLength(6)
+  expect(footer.getAllByRole('link')).toHaveLength(5)
 
   expect(
     footer.getByRole('link', { name: '苏ICP备2026013670号-5' })
@@ -124,7 +123,7 @@ test('the public portal appends sanitized footer disclosures to its existing lin
   act(() => {
     useSystemConfigStore.getState().setConfig({ footerHtml: ' ' })
   })
-  expect(footer.getAllByRole('link')).toHaveLength(5)
+  expect(footer.getAllByRole('link')).toHaveLength(4)
 })
 
 test('the shared portal does not show gnyn.cn filings on afarfold.cn', async () => {
