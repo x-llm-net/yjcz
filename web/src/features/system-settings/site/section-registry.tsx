@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { LegalDocumentsSection } from '../general/legal-documents-section'
 import { SystemInfoSection } from '../general/system-info-section'
 import {
   parseHeaderNavModules,
@@ -46,10 +47,18 @@ const SITE_SECTIONS = [
           general_setting: {
             docs_link: settings['general_setting.docs_link'],
           },
-          legal: {
-            user_agreement: settings['legal.user_agreement'],
-            privacy_policy: settings['legal.privacy_policy'],
-          },
+        }}
+      />
+    ),
+  },
+  {
+    id: 'legal-documents',
+    titleKey: 'Legal documents',
+    build: (settings: SiteSettings) => (
+      <LegalDocumentsSection
+        defaultValues={{
+          userAgreement: settings['legal.user_agreement'],
+          privacyPolicy: settings['legal.privacy_policy'],
         }}
       />
     ),
