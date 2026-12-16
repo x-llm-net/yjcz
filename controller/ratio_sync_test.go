@@ -149,3 +149,45 @@ func TestPricingSyncCompleteSourcesAndArrayFormats(t *testing.T) {
 	assert.NotContains(t, response.Data.Prices, "sync-invalid-expression")
 	assert.NotContains(t, response.Data.Differences, "sync-already")
 }
+
+func TestPricingSyncAddsDeepSeek1214AliasOnlyForOfficialPreset(t *testing.T) {
+	expression := `tier("standard", p * 0.15 + c * 0.6)`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		encoded, err := common.Marshal(map[string]any{
+			"success": true,
+			"data": map[string]any{
+				"billing_mode": map[string]string{"deepseek-flash": "tiered_expr"},
+				"billing_expr": map[string]string{"deepseek-flash": expression},
+			},
+		})
+		require.NoError(t, err)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(encoded)
+	}))
+	defer server.Close()
+
+	var response struct {
+		Success bool
+		Data    struct {
+			Prices map[string]struct {
+				Upstreams map[string]map[string]any
+			}
+		}
+	}
+	body := map[string]any{
+		"include_unchanged": true,
+		"upstreams": []map[string]any{
+			{"id": officialRatioPresetID, "name": "Official", "base_url": server.URL, "endpoint": "/ratio_config"},
+			{"id": 7, "name": "Channel", "base_url": server.URL, "endpoint": "/ratio_config"},
+		},
+	}
+	recorder := modelManagementRequest(t, FetchUpstreamRatios, http.MethodPost, "/api/ratio_sync/fetch", body, &response)
+	require.True(t, response.Success, recorder.Body.String())
+
+	upstreams := response.Data.Prices["deepseek-v4.1-flash-1214"].Upstreams
+	assert.Equal(t, map[string]any{
+		"billing_mode": "tiered_expr",
+		"billing_expr": expression,
+	}, upstreams["Official(-100)"])
+	assert.NotContains(t, upstreams, "Channel(7)")
+}

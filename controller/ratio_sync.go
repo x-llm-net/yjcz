@@ -444,6 +444,9 @@ func FetchUpstreamRatios(c *gin.Context) {
 					}
 				}
 				if isType1 {
+					if chItem.ID == officialRatioPresetID {
+						addOfficialDeepSeekFlashAlias(type1Data)
+					}
 					ch <- upstreamResult{Name: uniqueName, Data: type1Data}
 					return
 				}
@@ -653,6 +656,30 @@ func FetchUpstreamRatios(c *gin.Context) {
 			"test_results": testResults,
 		},
 	})
+}
+
+func addOfficialDeepSeekFlashAlias(data map[string]any) {
+	const (
+		pricingModel = "deepseek-flash"
+		channelModel = "deepseek-v4.1-flash-1214"
+	)
+
+	for _, field := range []string{
+		billing_setting.BillingModeField,
+		billing_setting.BillingExprField,
+	} {
+		values := valueMap(data[field])
+		if values == nil {
+			continue
+		}
+		if _, exists := values[channelModel]; exists {
+			continue
+		}
+		if value, exists := values[pricingModel]; exists {
+			values[channelModel] = value
+			data[field] = values
+		}
+	}
 }
 
 func buildDifferences(localData map[string]any, successfulChannels []struct {

@@ -76,6 +76,44 @@ const PAGE_SIZE = 20
 
 type Editor = { preset: DomesticChannelPreset; channel?: Channel }
 
+function ChannelModelsCell(props: { models: string }) {
+  const models = parseModelsString(props.models)
+  if (models.length === 0) return <>—</>
+
+  const preview = models.slice(0, 2)
+  const remainingCount = models.length - preview.length
+
+  return (
+    <details className='group min-w-0'>
+      <summary className='flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden'>
+        <span className='line-clamp-2 min-w-0 text-sm [overflow-wrap:anywhere]'>
+          {preview.join(', ')}
+        </span>
+        {remainingCount > 0 && (
+          <span className='text-muted-foreground mt-0.5 shrink-0 rounded-full border px-1.5 text-xs leading-5'>
+            +{remainingCount}
+          </span>
+        )}
+      </summary>
+      {remainingCount > 0 && (
+        <div className='bg-background mt-2 max-h-36 overflow-y-auto rounded-md border p-2'>
+          <div className='flex flex-wrap gap-1.5'>
+            {models.map((model) => (
+              <span
+                key={model}
+                title={model}
+                className='bg-muted/40 max-w-full rounded border px-1.5 py-0.5 text-xs break-all'
+              >
+                {model}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </details>
+  )
+}
+
 export default function DomesticChannels(props: { userId: number }) {
   const { t } = useTranslation()
   const client = useQueryClient()
@@ -320,8 +358,8 @@ export default function DomesticChannels(props: { userId: number }) {
                       ? t(domesticChannelPresets[preset].label)
                       : t(getChannelTypeLabel(channel.type))}
                   </TableCell>
-                  <TableCell className='max-w-80 [overflow-wrap:anywhere] whitespace-normal'>
-                    {parseModelsString(channel.models).join(', ') || '—'}
+                  <TableCell className='max-w-80'>
+                    <ChannelModelsCell models={channel.models} />
                   </TableCell>
                   <TableCell>
                     <span
