@@ -21,6 +21,7 @@ type WebAssets struct {
 func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.HandlerFunc) {
 	frontendFS := common.EmbedFolder(assets.BuildFS, "web/dist")
 	compress := gzip.Gzip(gzip.DefaultCompression)
+	discovery := domesticDiscovery(assets.IndexPage)
 
 	router.NoRoute(
 		pluginDispatcher,
@@ -41,6 +42,25 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				return
 			}
 			c.Header("Cache-Control", "no-cache")
+			path := c.Request.URL.Path
+			if doc, ok := discovery[path]; ok {
+				if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+					c.Header("Allow", "GET, HEAD")
+					c.Status(http.StatusMethodNotAllowed)
+					return
+				}
+				c.Header("Content-Type", doc.contentType)
+				if c.Request.Method == http.MethodHead {
+					c.Status(http.StatusOK)
+					return
+				}
+				c.Data(http.StatusOK, doc.contentType, doc.body)
+				return
+			}
+			if strings.HasPrefix(path, "/portal/account") || strings.HasPrefix(path, "/portal/auth") ||
+				strings.HasPrefix(path, "/sign-") || strings.HasPrefix(path, "/console") || strings.HasPrefix(path, "/admin") {
+				c.Header("X-Robots-Tag", "noindex")
+			}
 			c.Data(http.StatusOK, "text/html; charset=utf-8", assets.IndexPage)
 		},
 	)
