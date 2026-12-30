@@ -19,19 +19,20 @@ func domesticDiscovery(index []byte) map[string]discoveryDocument {
 	const origin = "https://gnyn.cn"
 	const home = origin + "/portal"
 	const plain = "text/plain; charset=utf-8"
+	// Specific rules first also work with crawlers that stop at the first match.
 	const robots = `User-agent: *
-Allow: /
 Disallow: /portal/account
 Disallow: /portal/auth
 Disallow: /sign-in
 Disallow: /sign-up
 Disallow: /console
 Disallow: /admin
-Disallow: /api/
 Allow: /api/status
 Allow: /api/domestic/homepage
 Allow: /api/domestic/catalog
+Disallow: /api/
 Disallow: /v1/
+Allow: /
 
 Sitemap: ` + origin + "/sitemap.xml\n"
 
