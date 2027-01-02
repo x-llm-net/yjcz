@@ -36,6 +36,12 @@ export const domesticChannelPresets = {
     type: 23,
     baseURL: 'https://tokenhub.tencentmaas.com',
   },
+  xllm: {
+    label: 'x-llm',
+    type: CHANNEL_TYPE_NEW_API,
+    baseURL: 'https://x-llm.net',
+    matchBaseURL: true,
+  },
   siliconflow: {
     label: 'SiliconFlow',
     type: 40,
