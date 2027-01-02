@@ -485,7 +485,6 @@ export default function DomesticChannels(props: { userId: number }) {
               search: { model },
             })
           }}
-          allowDeletingFailedModels={false}
         />
       )}
       {editor && (
